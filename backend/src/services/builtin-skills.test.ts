@@ -139,13 +139,38 @@ describe("ensureBuiltinSkillsMaterialized", () => {
     const guide = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
     expect(guide).toContain("](references/app-control.md)");
     const chapter = fs.readFileSync(path.join(root, "references/app-control.md"), "utf8");
-    const { sessionTools } = await import("./session-tools");
+    const { AjvJsonSchemaValidator } = await import("@modelcontextprotocol/sdk/validation/ajv");
+    const validator = new AjvJsonSchemaValidator();
     const examples = [...chapter.matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)].map(match => JSON.parse(match[1]));
-    for (const tool of sessionTools) {
-      const example = examples.find(entry => entry.name === tool.name);
-      expect(example, tool.name).toBeDefined();
-      for (const key of tool.inputSchema.required) expect(example.arguments).toHaveProperty(key);
-      for (const key of Object.keys(example.arguments)) expect(tool.inputSchema.properties).toHaveProperty(key);
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const { createProductToolsServer, productCommands } = await import("./product-tools");
+    const server = createProductToolsServer("fixture");
+    const client = new Client({ name: "guide-check", version: "1" });
+    const [host, peer] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(host);
+      await client.connect(peer);
+      const { tools } = await client.listTools();
+      const published = tools.flatMap(tool => {
+        const fields = tool.inputSchema.properties as { command: { enum: string[] }; args: { description: string } };
+        return fields.command.enum.map(command => {
+          expect(fields.args.description).toContain(command);
+          return `${tool.name}/${command}`;
+        });
+      });
+      expect(published).toHaveLength(productCommands.length);
+      const documented = examples.map(entry => `${entry.name}/${entry.arguments.command}`);
+      expect([...new Set(documented)].sort()).toEqual(published.sort());
+      for (const { name, arguments: input } of examples) {
+        const advertised = tools.find(tool => tool.name === name)!;
+        const tool = productCommands.find(item => item.name === input.command)!;
+        expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
+        expect(validator.getValidator(tool.inputSchema)(input.args), input.command).toMatchObject({ valid: true });
+      }
+    } finally {
+      await client.close();
+      await server.close();
     }
   });
 
@@ -167,6 +192,11 @@ it("shipping subagent guide examples parse and assemble under the current contra
     const result = parseSubagentMarkdown({ raw, sourceKind: "anywhere" });
     expect(result.diagnostics).toEqual([]); expect(result.definition).toBeDefined();
     const payload = toEnginePayload(result.definition!, { resolveSkill: () => undefined });
+    expect(payload.mcps).toEqual(["search"]);
+    expect(payload.model_selection).toBe("inheritFixed");
+    const overview = fs.readFileSync(path.join(__dirname, "../../builtin-skills/anywhere-usage-guide/references/product-overview.md"), "utf8");
+    const dispatch = JSON.parse(overview.match(/```json\r?\n([\s\S]*?)\r?\n```/)![1]);
+    expect(dispatch).toMatchObject({ template: payload.name, task: expect.stringMatching(/\S/) });
     expect(payload.tools?.every((name) => BUILTIN_SUBAGENT_TOOLS.some((tool) => tool.name === name))).toBe(true);
   }
   const { load } = await import("js-yaml");

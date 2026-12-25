@@ -8,7 +8,7 @@ product built-ins (source: builtin) are materialized at startup, read-only and a
 import type { SubagentModelReceipt } from "../../../contracts/subagent-model";
 import { Router } from "express";
 import { resolveRequestUserId } from "../middleware/auth";
-import { normalizeSubagentModelPreference, readSubagentModelScope, saveSubagentModelScope, writeSubagentModelPreference } from "../services/subagent-models";
+import { normalizeSubagentModelPreference, readSubagentModelScope, saveSubagentModelScope } from "../services/subagent-models";
 import { BUILTIN_SUBAGENT_TOOLS, localizeBuiltinTools } from "../services/engine-catalogs";
 import { PRODUCT_TOOLS_MCP_NAME } from "../services/subagents/contracts";
 import { errorMessage, requestLang, sendError } from "../i18n/errors";
@@ -47,7 +47,7 @@ router.get("/options", (req, res) => {
       // MCP service choices for a subagent's `mcps` selection (TL-38). A service enters whole or not at all, so the
       // unit offered here is the service name. The product MCP is mains-only and is never a subagent choice.
       mcps: [
-        ...listMcp(),
+        ...listMcp().filter((item) => item.enabled !== false),
         // Injected dynamically rather than persisted, so it is absent from listMcp but still selectable.
         builtinBrowserMcpItem(),
       ].filter((item) => item.name !== PRODUCT_TOOLS_MCP_NAME)
@@ -92,13 +92,28 @@ router.post("/model", (req, res) => {
   try {
     const owner = resolveRequestUserId(req);
     const { key, mode, selection } = req.body || {};
-    if (typeof key !== "string" || !listSubagentsForUi().some((item) => item.state_key === key)) {
+    const item = typeof key === "string" ? listSubagentsForUi(owner).find((candidate) => candidate.state_key === key) : undefined;
+    if (!item) {
       sendError(req, res, 404, { code: "SUBAGENT_NOT_FOUND" });
       return;
     }
+    if (item.source !== "local" || !item.editable) {
+      sendError(req, res, 403, { code: "SUBAGENT_NOT_EDITABLE" });
+      return;
+    }
     const preference = normalizeSubagentModelPreference(mode, selection, owner);
-    writeSubagentModelPreference(key, preference, owner);
-    const receipt: SubagentModelReceipt = { key, ...preference };
+    // Model identity and thinking tier are serialized into the Markdown definition. Never persist
+    // the selected provider credentials or a parallel per-account model override.
+    const { model_config: _modelConfig, ...safeDefinition } = item.definition;
+    const saved = upsertSubagent({
+      ...safeDefinition,
+      name: item.name,
+      description: item.description,
+      system_prompt: item.system_prompt,
+      model_mode: preference.mode,
+      model_selection: preference.selection,
+    }, owner);
+    const receipt: SubagentModelReceipt = { key, mode: saved.model_mode, selection: saved.model_selection };
     res.json(receipt);
   } catch (err) {
     const error = err as { status?: number; code?: string; message?: string };

@@ -1,10 +1,9 @@
 /**
   * Per-definition MCP service selection (engine TL-38), stored per account.
   *
-  * Same storage shape as the model preference (`subagent-models.ts`): the Markdown front matter does not declare
-  * `mcps` (that stays an `unsupported_field` diagnostic), so the selection lives in the `settings` table under
-  * `subagent_mcps:<state_key>`, isolated by owner. Chat assembly merges it into the engine payload in
-  * `buildGlobalSubagents`, exactly where the model preference is merged.
+  * This module only reads legacy rows written before MCP selection became a Markdown field. New saves
+  * serialize `mcps` into the subagent Markdown and delete the settings row; the reader remains so old
+  * profiles do not lose their selection before the definition is edited once.
   */
 
 import { getDb } from "../db";

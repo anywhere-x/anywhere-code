@@ -104,7 +104,7 @@
             ><span class="resource-tag">{{ t('settings.subagents.diagnosticCount', { n: diagnosticCount(row) }) }}</span></template
           >
           <template #controls>
-            <SubagentModelSelect :subagent="row" />
+            <SubagentModelSelect v-if="row.source === 'local'" :subagent="row" />
             <span v-if="row.source === 'builtin'" class="resource-readonly"
               ><el-icon><Lock /></el-icon>{{ t('settings.common.builtinBadge') }}</span
             >
@@ -117,6 +117,14 @@
             />
           </template>
           <template #actions>
+            <el-button
+              v-if="row.source === 'discovered'"
+              text
+              :icon="Edit"
+              :title="t('settings.subagents.addToCustom')"
+              :aria-label="t('settings.subagents.addToCustomAria', { name: row.name })"
+              @click="promoteDiscovered(row)"
+            >{{ t('settings.subagents.addToCustom') }}</el-button>
             <el-button
               v-if="row.editable && row.source !== 'builtin'"
               text
@@ -324,6 +332,24 @@ function openEditSubagent(row: SubagentItem) {
 function editFromDetail(row: SubagentItem) {
   showSubagentDetail.value = false
   openEditSubagent(row)
+}
+
+async function promoteDiscovered(row: SubagentItem) {
+  try {
+    const { model_config: modelConfig, ...definition } = row.definition
+    await subagentsApi.upsert({
+      ...definition,
+      name: row.name,
+      description: row.description,
+      system_prompt: row.system_prompt,
+      ...(modelConfig?.id || modelConfig?.model ? { model: modelConfig.id ?? modelConfig.model, ...(modelConfig.thinking_level ? { thinking_level: modelConfig.thinking_level } : {}) } : {}),
+      ...(row.mcp_mode === 'selected' ? { mcps: [...(row.mcp_services ?? [])] } : {}),
+    })
+    await subagentsCache.get(true)
+    ElMessage.success(t('settings.subagents.addedToCustom'))
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : t('settings.subagents.addToCustomFailed'))
+  }
 }
 
 async function deleteSubagent(name: string) {

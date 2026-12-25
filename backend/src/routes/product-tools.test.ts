@@ -2,11 +2,12 @@ import Database from "better-sqlite3";
 import express from "express";
 import http from "node:http";
 import { join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { generateKeyPairSync } from "node:crypto";
 import { applyObservationFrame, applyObservationOpening, emptyObservation, AnywhereClient, deviceFileUri, probeProductIdentity, registerProduct, signProductJwt } from "@anywhere-x/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { productCommand } from "../../test-fixtures/product-command";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
@@ -78,6 +79,7 @@ afterAll(async () => {
 
 it("real product Route → real MCP → engine SSE → product answer → original tool result; a repeat answer settles once", async () => {
   const appTurns: Array<{ wire: string; model: string }> = [];
+  let questionHelp: string | undefined;
   const modelTurns: { model: string; questionTool: boolean; output: boolean }[] = [];
   engineFixture = await startRustConversationFixture("product-question", {
     startModel: () => startRustResponsesFixture(turn => {
@@ -114,8 +116,8 @@ it("real product Route → real MCP → engine SSE → product answer → origin
           return { text: "Orchid replied to the sender" };
         }
         const target = /<product_session_id>([^<]+)<\/product_session_id>/.exec(wire)?.[1];
-        const tool = turn.tools?.find(entry => entry.name === "anywhere-app__send_message")?.name;
-        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm" } } };
+        const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use_with_approval")?.name;
+        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", args: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm" } } } };
       }
       if (/orchid-(search-probe|followup|override)/.test(wire)) {
         appTurns.push({ wire, model: turn.model });
@@ -127,7 +129,10 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       if (turn.input.some(item => item.type === "function_call_output" && item.call_id === "question-call")) {
         return { text: "收到回答，继续执行。" };
       }
-      const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use")?.name;
+      const question = turn.tools?.find(entry => entry.name === "anywhere-app__use") as
+        { name?: string; parameters?: { properties?: { args?: { description?: string } } } } | undefined;
+      questionHelp = question?.parameters?.properties?.args?.description;
+      const tool = question?.name;
       if (!tool) throw new Error("The question MCP tool is missing from the real model request");
       return { tool: { id: "question-call", name: tool, arguments: { command: "ask_user_question", args: releaseQuestion } } };
     }),
@@ -221,6 +226,9 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }
       return false;
     });
+    for (const field of ["ask_user_question", "title", "questions", "single_select", "multi_select", "options"]) {
+      expect(questionHelp).toContain(field);
+    }
     expect(pending!.block_id).toMatch(/^b-/);
     expect(pending!.block).toEqual({ kind: "question", payload: releaseQuestion });
     const waiting = await fetch(`${state.base}/api/sessions/status`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({ session_ids: [productSid] }) });
@@ -367,7 +375,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }));
       await control.connect(new StreamableHTTPClientTransport(new URL(auth.url!), { requestInit: { headers: auth.headers! } }));
       const call = async (name: string, args: Record<string, unknown>, callId = `check-${name}`) => {
-        const response = await control.callTool({ name, arguments: args, _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: callId } });
+        const response = await control.callTool({ ...productCommand(name, args), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: callId } });
         expect(response.isError, `${name} ${JSON.stringify(response.content)}`).not.toBe(true);
         return JSON.parse((response.content as Array<{ text: string }>)[0].text);
       };
@@ -386,21 +394,20 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       expect(modelList.items.map((row: { model_id: string }) => row.model_id)).toEqual(available.items.map((row: { id: string }) => row.id));
       expect(modelList.items).toContainEqual(expect.objectContaining({ model_id: "qm-orchid", model: "product-orchid", provider_name: "fixture", description: "", thinking_options: [] }));
       const beforeCreate = await catalogVersion();
-      const omitted = await control.callTool({ name: "create_session", arguments: { title: "Missing model", message: "Test", ...filter }, _meta: {
+      const omitted = await control.callTool({ ...productCommand("create_session", { title: "Missing model", message: "Test", ...filter }), _meta: {
         ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-model",
       } });
       expect(omitted.isError).toBe(true);
-      const unknown = await control.callTool({ name: "create_session", arguments: { title: "Unavailable model", model_id: "not-listed", message: "Test", ...filter }, _meta: {
+      const unknown = await control.callTool({ ...productCommand("create_session", { title: "Unavailable model", model: "not-listed", message: "Test", ...filter }), _meta: {
         ...context, session_id: source.session_id, agent_id: "source-main", call_id: "unknown-model",
       } });
       expect(unknown.isError).toBe(true);
-      const invalidPermission = await control.callTool({ name: "create_session", arguments: {
-        title: "Invalid permission", model_id: "qm", message: "Test", permission: "readonly", ...filter,
-      }, _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "invalid-permission" } });
+      const invalidPermission = await control.callTool({ ...productCommand("create_session", {
+        title: "Invalid permission", model: "qm", message: "Test", permission: "readonly", ...filter,
+      }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "invalid-permission" } });
       expect(invalidPermission).toMatchObject({ isError: true, content: [{ type: "text",
         text: 'INVALID_ARGUMENT: "permission" must be one of: workspace_default, ai_review, full_access.' }] });
-      const missingMessage = await control.callTool({ name: "create_session", arguments: { title: "Missing message", model_id: "qm", ...filter },
-        _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-message" } });
+      const missingMessage = await control.callTool({ ...productCommand("create_session", { title: "Missing message", model: "qm", ...filter }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-message" } });
       expect(missingMessage).toMatchObject({ isError: true, content: [{ type: "text",
         text: 'INVALID_ARGUMENT: Missing the required field "message".' }] });
       for (const [call_id, workspace, errorCode] of [
@@ -408,13 +415,11 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         ["standalone-device", { ...filter, standalone_device_id: "local" }, "INVALID_ARGUMENT"],
         ["private-project", { project_id: privateProject.id }, "NOT_FOUND"],
       ] as const) {
-        const rejected = await control.callTool({ name: "create_session",
-          arguments: { title: "Project required", model_id: "qm", message: "Test", ...workspace },
-          _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id } });
+        const rejected = await control.callTool({ ...productCommand("create_session", { title: "Project required", model: "qm", message: "Test", ...workspace }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id } });
         expect(rejected).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(new RegExp(`^${errorCode}: \\S`)) }] });
       }
       expect(await catalogVersion()).toBe(beforeCreate);
-      const created = await call("create_session", { connection_id: connection.connection_id, title: "Orchid", model_id: "qm-orchid", message: "orchid-search-probe", ...filter });
+      const created = await call("create_session", { connection_id: connection.connection_id, title: "Orchid", model: "qm-orchid", message: "orchid-search-probe", ...filter });
       expect(await catalogVersion()).not.toBe(beforeCreate);
       expect(created).toMatchObject({ title: "Orchid", model_id: "qm-orchid", status: "created" });
       expect(created.message.status).toBe("delivered");
@@ -450,7 +455,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       expect(older.messages[0]).toMatchObject({ text: "orchid-search-probe", from: "s1" });
       expect(await call("send_message", message)).toEqual(receipt);
       expect(appTurns.find(turn => turn.wire.includes("<![CDATA[orchid-followup]]>"))?.model).toBe("product-orchid");
-      await call("send_message", { ...target, message: "orchid-override", model_id: "qm" }, "check-override");
+      await call("send_message", { ...target, message: "orchid-override", model: "qm" }, "check-override");
       await until(async () => appTurns.some(turn => turn.wire.includes("<![CDATA[orchid-override]]>") && turn.model === "product-question"));
       expect((await call("read_session", target)).title).toBe("Orchid");
       expect((await call("list_sessions", filter)).items).toMatchObject([{ ...target, title: "Orchid" }]);
@@ -477,8 +482,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
           product_session_id: productSid, request_id: "reply-source",
         }));
         await localSender.connect(new StreamableHTTPClientTransport(new URL(localAuth.url!), { requestInit: { headers: localAuth.headers! } }));
-        const outgoing = await localSender.callTool({ name: "send_message", arguments: { ...target, message: "orchid-reply-probe" },
-          _meta: { ...context, call_id: "reply-probe" } });
+        const outgoing = await localSender.callTool({ ...productCommand("send_message", { ...target, message: "orchid-reply-probe" }), _meta: { ...context, call_id: "reply-probe" } });
         expect(outgoing.isError).not.toBe(true);
       } finally { await localSender.close(); }
       let approvedReply = false;
@@ -537,12 +541,12 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       const literalRead = await call("read_session", { cursor: literalHit.cursor });
       expect(literalRead.messages[0].text).toBe(literalQuery);
       expect(literalRead.messages[0]).not.toHaveProperty("from");
-      const attemptedOverride = await control.callTool({ name: "send_message", arguments: {
+      const attemptedOverride = await control.callTool({ ...productCommand("send_message", {
         ...target, message: "orchid-followup", permission: "full_access",
-      }, _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "permission-override" } });
+      }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "permission-override" } });
       expect(attemptedOverride).toMatchObject({ isError: true, content: [{ type: "text",
-        text: 'INVALID_ARGUMENT: Unknown field "permission". Accepted fields: session_id, product_session_id, target, message, model, model_id.' }] });
-      const kept = await call("send_message", { ...target, message: "orchid-override", model_id: "qm" }, "keep-permission");
+        text: 'INVALID_ARGUMENT: Unknown field "permission". Accepted fields: session_id, product_session_id, target, message, model.' }] });
+      const kept = await call("send_message", { ...target, message: "orchid-override", model: "qm" }, "keep-permission");
       await until(async () => (await client.readSessionInput(binding.engine_session_id, kept.request_id)).status === "read");
       const active = (await client.readSessionTimeline(binding.engine_session_id)).snapshot.agents[0];
       expect(active.model_id).toBe("qm");
@@ -554,7 +558,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       ] as const) {
         const args = {
           connection_id: connection.connection_id, ...filter, title: permission,
-          model_id: "qm", permission, message: "project-permission-probe",
+          model: "qm", permission, message: "project-permission-probe",
         };
         const first = await call("create_session", args, "create-" + permission);
         expect(first).toMatchObject({ ...filter, message: { status: "delivered" } });
@@ -585,8 +589,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         const sender = new Client({ name: "side-messages", version: "1" });
         try {
           await sender.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: config.headers! } }));
-          const response = await sender.callTool({ name: "send_message", arguments: { product_session_id: to, message: text },
-            _meta: { ...context, session_id: bound.engine_session_id, agent_id: bound.main_agent_id, call_id: text } });
+          const response = await sender.callTool({ ...productCommand("send_message", { product_session_id: to, message: text }), _meta: { ...context, session_id: bound.engine_session_id, agent_id: bound.main_agent_id, call_id: text } });
           expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
         } finally { await sender.close(); }
         await until(async () => {
@@ -600,7 +603,8 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       await until(async () => (await call("list_pending_requests", target)).items.some((item: { kind: string }) => item.kind === "question"));
       const running = await call("read_session", target);
       expect(running.status).toBe("running");
-      expect(await call("interrupt_session", { ...target, interrupt_ref: running.interrupt_ref })).toEqual({ ...target, status: "accepted" });
+      expect(await call("interrupt_session", { ...target, interrupt_ref: running.interrupt_ref })).toEqual({ ...target, status: "accepted",
+        presentation: { type: "app_command", command: "interrupt_session", status: "done" } });
       await until(async () => (await client.readSessionTimeline(binding.engine_session_id)).snapshot.agents[0].last_outcome === "interrupted");
       expect(await call("interrupt_session", { ...target, interrupt_ref: running.interrupt_ref }, "repeat-interrupt")).toMatchObject({ status: "not_active" });
     } finally { await control.close(); installEngineBackendServicesForTests(undefined); await sourceEngine.close(); }
@@ -623,8 +627,7 @@ const identity = (sessionId: string) => ({ session_id: fixtureEngineIds.get(sess
 it("an unattended session and a missing or illegal permission return an error at once without creating a product wait", async () => {
   await withClient("alice", async client => {
     for (const permission of [undefined, null, { presence: "unattended" }, { presence: "unknown" }]) {
-      const result = await client.callTool({ name: "ask_user_question", arguments: releaseQuestion,
-        _meta: { ...identity("alice-session"), permission } });
+      const result = await client.callTool({ ...productCommand("ask_user_question", releaseQuestion), _meta: { ...identity("alice-session"), permission } });
       expect(result.isError).toBe(true);
       expect(result._meta).toBeUndefined();
       if (permission?.presence === "unattended") expect(JSON.stringify(result.content)).toContain("The session is unattended");
@@ -647,12 +650,17 @@ it("the product MCP advertises session controls and the structured question cont
   await withClient("alice", async client => {
     const listed = await client.listTools();
     expect(listed._meta).toEqual({ protocol: "anywhere-v2", product_toolbox: "Anywhere" });
-    expect(listed.tools.map(tool => tool.name)).toEqual(["use", "ask_user_question", "list_environment_variables", "request_environment_variables", "create_session", "send_message", "resolve_approval", "answer_question", "rename_session", "interrupt_session", "interrupt_subagent"]);
+    expect(listed.tools.map(tool => tool.name)).toEqual(["use", "use_with_approval"]);
     const schema = listed.tools[0].inputSchema;
     expect(schema.required).toEqual(["command", "args"]);
     expect(Object.keys(schema.properties!)).toEqual(["command", "args"]);
     expect(schema.additionalProperties).toBe(false);
     expect(schema.properties?.command.enum).toContain("ask_user_question");
+    expect(schema.properties?.args.description).toContain("single_select");
+    expect(schema.properties?.args.description).toContain("options");
+    const wrongEntry = await client.callTool({ name: "use_with_approval", arguments: { command: "ask_user_question", args: releaseQuestion }, _meta: identity("alice-session") });
+    expect(wrongEntry.isError).toBe(true);
+    expect(wrongEntry._meta).toBeUndefined();
     const payload = { ...releaseQuestion, questions: [
       ...releaseQuestion.questions,
       { id: "checks", title: "Which checks?", type: "multi_select", options: ["tests", "lint"] },
@@ -665,6 +673,24 @@ it("the product MCP advertises session controls and the structured question cont
   });
 });
 
+it("accepts the shipped ask_user_question examples from the skill and reference over MCP HTTP", async () => {
+  const guide = join(__dirname, "../../builtin-skills/anywhere-usage-guide");
+  await withClient("alice", async client => {
+    for (const file of ["SKILL.md", "references/app-control.md"]) {
+      const text = readFileSync(join(guide, file), "utf8");
+      const examples = [...text.matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)].map(match => JSON.parse(match[1]));
+      const calls = (file === "SKILL.md" ? examples.map(input => ({ name: "use", arguments: input })) : examples)
+        .filter(call => call.arguments.command === "ask_user_question");
+      expect(calls.length, file).toBeGreaterThan(0);
+      for (const call of calls) {
+        const result = await client.callTool({ ...call, _meta: identity("alice-session") });
+        expect(result.isError).not.toBe(true);
+        expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: call.arguments.args } });
+      }
+    }
+  });
+});
+
 it("no account credential, a cross-account session or a missing engine identity can create a wait", async () => {
   expect((await fetch(`${state.base}/api/product-tools/mcp`, { method: "POST" })).status).toBe(401);
   await withClient("alice", async client => {
@@ -672,7 +698,7 @@ it("no account credential, a cross-account session or a missing engine identity 
       { arguments: releaseQuestion, _meta: identity("bob-session") },
       { arguments: releaseQuestion },
     ]) {
-      const result = await client.callTool({ name: "ask_user_question", ...args });
+      const result = await client.callTool({ ...productCommand("ask_user_question", args.arguments), _meta: args._meta });
       expect(result.isError).toBe(true);
       expect(result._meta).toBeUndefined();
     }
@@ -713,7 +739,7 @@ it("invalid structured questions and legacy arguments fail without creating a wa
   ];
   await withClient("alice", async client => {
     for (const args of invalid) {
-      const result = await client.callTool({ name: "ask_user_question", arguments: args, _meta: identity("alice-session") });
+      const result = await client.callTool({ ...productCommand("ask_user_question", args), _meta: identity("alice-session") });
       expect(result.isError, JSON.stringify(args)).toBe(true);
       expect(result._meta, JSON.stringify(args)).toBeUndefined();
     }

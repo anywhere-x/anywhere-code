@@ -127,7 +127,7 @@ function parseAnywhere(input: ParseSubagentInput, data: Record<string, unknown>,
       diagnostics.push(
         diagnostic("invalid_field", "disabled_tools has been removed; exclude built-in tools with a tools entry like \"!Bash\" instead", input.sourcePath, field),
       );
-    } else if (["context_config", "mcps", "hooks"].includes(field)) {
+    } else if (["context_config", "hooks"].includes(field)) {
       diagnostics.push(diagnostic("unsupported_field", `The current engine does not support subagent field ${field}; remove it before saving`, input.sourcePath, field));
     } else if (!ANYWHERE_KNOWN_KEYS.has(field)) {
       diagnostics.push(
@@ -176,6 +176,21 @@ function parseAnywhere(input: ParseSubagentInput, data: Record<string, unknown>,
     if (data.skills === null) definition.skills = [];
     else if (skills) definition.skills = skills;
     else if (data.skills !== "$inherit") diagnostics.push(diagnostic("invalid_field", "skills must be an array or $inherit", input.sourcePath, "skills"));
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "mcps")) {
+    const mcps = asStringArray(data.mcps);
+    if (data.mcps === null || data.mcps === "$inherit") {
+      // Omitted and explicit inheritance are the same wire meaning; do not emit a field.
+    } else if (mcps && mcps.every((name) => name.trim().length > 0)) {
+      const normalized = mcps.map((name) => name.trim());
+      if (new Set(normalized).size !== normalized.length) {
+        diagnostics.push(diagnostic("invalid_field", "mcps must not repeat a service name", input.sourcePath, "mcps"));
+      } else {
+        definition.mcps = normalized;
+      }
+    } else {
+      diagnostics.push(diagnostic("invalid_field", "mcps must be an array of non-empty service names or $inherit", input.sourcePath, "mcps"));
+    }
   }
   if (Object.prototype.hasOwnProperty.call(data, "permission")) {
     const permission = asObject<SubagentPermission>(data.permission);

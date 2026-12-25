@@ -17,7 +17,7 @@ new/get 仅在所属产品会话处于前台时展开并切换右侧浏览器标
 const screenshots = `# 截图
 
 只有布局、样式、渲染、画布或用户要求等需要视觉证据时才截图。普通阅读优先 domSnapshot，不默认同时请求两种完整证据。
-在同一次 js 调用中显式输出：
+在同一次浏览器工具调用中显式输出：
 
 \`\`\`js
 nodeRepl.emitImage(await tab.screenshot());
@@ -38,7 +38,7 @@ export function renderBrowserAPI(): string {
     "# Anywhere 浏览器 JavaScript API", "",
     `能力登记版本：${manifest.version}。后端：${manifest.backend.id}（${manifest.backend.name}）。`, "",
     "每次调用初始化：", "", "```js", manifest.bootstrap, "```", "",
-    `唯一模型工具：mcp__${manifest.tool.server}__${manifest.tool.name}({code,title,timeout_ms?})。默认 ${manifest.tool.defaultTimeoutMs}ms，最大 ${manifest.tool.maxTimeoutMs}ms；每次新建 Worker，页面不随脚本结束关闭。`, "",
+    `唯一模型工具：${manifest.tool.server}__${manifest.tool.name}({code,title,timeout_ms?})。默认 ${manifest.tool.defaultTimeoutMs}ms，最大 ${manifest.tool.maxTimeoutMs}ms；每次新建 Worker，页面不随脚本结束关闭。`, "",
   ];
   for (const [name, members] of Object.entries(manifest.objects)) {
     sections.push(`## ${name}`, "", ...members.map(member => `- \`${member}\``), "");

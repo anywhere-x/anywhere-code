@@ -9,7 +9,7 @@ const { setupBrowserRuntime } = await import('anywhere:browser');
 await setupBrowserRuntime({ globals: globalThis });
 ```
 
-唯一模型工具：mcp__anywhere-browser__use({code,title,timeout_ms?})。默认 60000ms，最大 120000ms；每次新建 Worker，页面不随脚本结束关闭。
+唯一模型工具：anywhere-browser__use({code,title,timeout_ms?})。默认 60000ms，最大 120000ms；每次新建 Worker，页面不随脚本结束关闭。
 
 ## agent.browsers
 

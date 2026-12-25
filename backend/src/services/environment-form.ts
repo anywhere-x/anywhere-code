@@ -15,7 +15,7 @@ export const requestEnvironmentTool = {
   // Calling the tool only opens a prompt. Only the separate user confirmation writes settings.
   annotations: { readOnlyHint: true },
   name: "request_environment_variables", title: "chat.appTools.request_environment_variables",
-  description: "Ask the user to set or replace encrypted script environment variables. Supply only keys and one scope. For device scope use a selected workspace device_id. Never request secret values in chat or tool arguments. Wait for confirmation before using them in a subsequent script. Do not print secrets.",
+  description: `Ask the user to set or replace encrypted script environment variables. Attended only. Supply keys as 1–${AGENT_ENV_LIMITS.keys} distinct variable names, never values. For public scope omit device_id; for device scope use a device_id from list_environment_variables. Wait for confirmation before using them in a script. Do not print secrets.`,
   inputSchema: { type: "object" as const, additionalProperties: false, required: ["scope", "keys"], properties: {
     scope: { type: "string", enum: ["public", "device"] }, device_id: { type: "string", minLength: 1 },
     keys: { type: "array", uniqueItems: true, minItems: 1, maxItems: AGENT_ENV_LIMITS.keys,

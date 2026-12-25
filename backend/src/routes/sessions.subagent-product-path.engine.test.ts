@@ -8,6 +8,7 @@
  * Mirrors the engine's own `catalogue_dispatch_sends_the_selected_model_and_thinking_level`, but through the product.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { productCommand } from "../../test-fixtures/product-command";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { buildProductToolsMcp, PRODUCT_TOOLS_MCP_NAME } from "../services/product-tools";
 import Database from "better-sqlite3";
@@ -378,7 +379,7 @@ it.each(["approval", "interrupt"])("another main agent can discover and resolve 
   try {
     await controller.connect(new StreamableHTTPClientTransport(new URL(auth.url!), { requestInit: { headers: auth.headers! } }));
     const invoke = async (name: string, args: Record<string, unknown>) => {
-      const result = await controller.callTool({ name, arguments: args, _meta: {
+      const result = await controller.callTool({ ...productCommand(name, args), _meta: {
         role: "main", session_id: source.engine_session_id, agent_id: source.main_agent_id, call_id: name,
       } });
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true);

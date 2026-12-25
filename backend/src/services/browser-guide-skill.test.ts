@@ -179,7 +179,7 @@ describe("shipping browser manual contract", () => {
     expect(schema.properties.timeout_ms).toMatchObject({ type: "integer", default: 60000, maximum: 120000 });
 
     const manual = fs.readFileSync(seedPath, "utf8");
-    expect([...new Set(manual.match(/mcp__anywhere-browser__[a-z_]+/g))]).toEqual([`mcp__anywhere-browser__${tools[0].name}`]);
+    expect([...new Set(manual.match(/\b(?:mcp__)?anywhere-browser__[a-z_]+\b/g))]).toEqual([`anywhere-browser__${tools[0].name}`]);
     expect(manual).toContain("60000");
     expect(manual).toContain("120000");
     expect(manual).toContain("references/api.md");

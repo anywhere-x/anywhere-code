@@ -87,7 +87,19 @@ describe("parseSubagentMarkdown", () => {
     expect(parsed.definition!.permission).toMatchObject({ preset: "readonly" });
   });
 
-  it.each(["context_config", "mcps", "hooks"])("a legacy Markdown field %s gets an explicit diagnostic and never counts as a valid definition", (field) => {
+  it.each([
+    ["[search]", ["search"]], ["[]", []], ["$inherit", undefined], ["null", undefined],
+  ] as const)("keeps the documented mcps: %s selection through a Markdown round trip", (value, expected) => {
+    const parsed = parseSubagentMarkdown({ raw: `---\nname: worker\ndescription: worker\nmcps: ${value}\n---\nRun the task.\n`, sourceKind: "anywhere" });
+    expect(parsed.diagnostics).toEqual([]);
+    const restored = parseSubagentMarkdown({ raw: serializeAnywhereSubagent(parsed.definition!), sourceKind: "anywhere" });
+    expect(restored.diagnostics).toEqual([]);
+    const payload = toEnginePayload(restored.definition!, { resolveSkill: () => undefined });
+    if (expected === undefined) expect(payload).not.toHaveProperty("mcps");
+    else expect(payload.mcps).toEqual(expected);
+  });
+
+  it.each(["context_config", "hooks"])("a legacy Markdown field %s gets an explicit diagnostic and never counts as a valid definition", (field) => {
         const parsed = parseSubagentMarkdown({ raw: `---\nname: worker\ndescription: worker\n${field}: []\n---\nRun the task.\n`, sourceKind: "anywhere" });
     expect(parsed.definition).toBeUndefined();
         expect(parsed.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported_field", field, message: expect.stringContaining("does not support") }));

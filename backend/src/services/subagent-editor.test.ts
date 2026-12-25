@@ -72,7 +72,7 @@ it("rolls the model selection back and keeps the old file when installing the de
   expect(() => upsertSubagent({ ...base, description: "must not be saved", model_selection: { model_id: "m", thinking: "off" } }, "local-user")).toThrow("disk write failed");
   rename.mockRestore();
   expect(fs.readFileSync(target, "utf8")).toBe(previous);
-  expect(readSubagentModelPreferences("local-user").get("product/reader")).toEqual({ mode: "inheritFixed", selection: null });
+  expect(readSubagentModelPreferences("local-user").get("product/reader")).toBeUndefined();
   expect(fs.readdirSync(path.dirname(target))).toEqual(["reader.md"]);
 });
 
@@ -110,14 +110,12 @@ it("account model selection takes precedence over the file, including explicit i
   expect(payload()).toMatchObject({ model: "model-from-file", thinking_level: "high" });
   expect(shown()).toMatchObject({ model_source: "definition" });
   writeLegacy.run(JSON.stringify({ model_id: "m", thinking: "off" }));
-  expect(payload()).toMatchObject({ model_config: { id: "m", thinking_level: "off" } });
-  expect(payload()).not.toHaveProperty("model");
-  expect(payload()).not.toHaveProperty("thinking_level");
-  writeLegacy.run("null");
+  // Legacy settings no longer override the Markdown definition.
+  expect(payload()).toMatchObject({ model: "model-from-file", thinking_level: "high" });
   expect(payload()).not.toHaveProperty("model_config");
-  expect(payload()).not.toHaveProperty("model");
-  expect(payload()).not.toHaveProperty("thinking_level");
-  expect(shown()).toMatchObject({ model_source: "inherit" });
+  writeLegacy.run("null");
+  expect(payload()).toMatchObject({ model: "model-from-file", thinking_level: "high" });
+  expect(shown()).toMatchObject({ model_source: "definition" });
 });
 
 it("reads legacy model settings without rewriting them and persists distinct account modes through the model route", async () => {
@@ -148,19 +146,18 @@ it("reads legacy model settings without rewriting them and persists distinct acc
   const key = "product/file-fixed";
   const save = (body: object) => request(app).post("/api/subagents/model").set("X-User-Id", "local-user").send({ key, ...body });
   for (const [mode, selection] of [["fixed", model], ["inheritFixed", null], ["automatic", undefined]] as const) {
-    await save({ mode, selection }).expect(200, { key, mode, selection: selection ?? null });
-    expect((await read("local-user"))["file-fixed"]).toMatchObject({ model_mode: mode, model_selection: selection ?? null });
+    const response = await save({ mode, selection }).expect(200);
+    expect(response.body).toMatchObject({ key, mode, selection: null });
+    expect((await read("local-user"))["file-fixed"]).toMatchObject({ model_mode: mode, model_selection: null, model_source: mode === "fixed" ? "definition" : "inherit" });
     const payload = buildGlobalSubagents(undefined, "local-user").find((item) => item.name === "file-fixed");
     expect(payload).toMatchObject({ model_selection: mode });
-    if (mode === "fixed") expect(payload).toMatchObject({ model_config: { id: "m" } });
-    else expect(payload).not.toHaveProperty("model_config");
   }
   const saved = persisted();
   for (const body of [{ mode: "unknown" }, { mode: "automatic", selection: model }, { mode: "fixed", selection: null }, {}]) {
     await save(body).expect(400);
   }
   expect(persisted()).toEqual(saved);
-  expect((await read("other-user"))["file-fixed"]).toMatchObject({ model_mode: "fixed", model_source: "definition" });
+  expect((await read("other-user"))["file-fixed"]).toMatchObject({ model_mode: "automatic", model_source: "inherit" });
 });
 
 it("upsert atomically saves a mode override and can restore the Markdown fixed model", async () => {
@@ -176,15 +173,24 @@ it("upsert atomically saves a mode override and can restore the Markdown fixed m
   const target = path.join(state.root, "subagents/file-fixed.md");
   const previous = fs.readFileSync(target, "utf8");
   const rename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => { throw new Error("disk write failed"); });
-  await save({ model_mode: "fixed", description: "must not be saved" }).expect(500);
+  await save({ model_mode: "fixed", model_selection: { model_id: "m", thinking: "off" }, description: "must not be saved" }).expect(500);
   rename.mockRestore();
   expect(fs.readFileSync(target, "utf8")).toBe(previous);
   expect(listSubagentsForUi("local-user").find((item) => item.name === base.name)).toMatchObject({ model_mode: "automatic" });
-  expect((await save({ model_mode: "fixed" }).expect(200)).body).toMatchObject({ model_mode: "fixed", model_source: "definition", model_selection: null });
+  expect((await save({ model_mode: "fixed", model_selection: { model_id: "m", thinking: "off" } }).expect(200)).body).toMatchObject({ model_mode: "fixed", model_source: "definition", model_selection: null });
   expect((await save({ model_mode: "fixed", model_selection: { model_id: "m", thinking: "off" } }).expect(200)).body)
-    .toMatchObject({ model_mode: "fixed", model_source: "selection", model_selection: { model_id: "m", thinking: "off" } });
+    .toMatchObject({ model_mode: "fixed", model_source: "definition", model_selection: null });
   await save({ name: "no-model", model_mode: "fixed" }).expect(400);
   expect(fs.existsSync(path.join(state.root, "subagents/no-model.md"))).toBe(false);
+});
+
+it("writes MCP and model choices into the custom Markdown and emits them from the same definition", async () => {
+  const { upsertSubagent, buildGlobalSubagents } = await import("./subagents-service");
+  upsertSubagent({ name: "markdown-configured", description: "Configured in Markdown", system_prompt: "Use the declared resources", mcps: ["aop-dev-api"], model_mode: "fixed", model_selection: { model_id: "m", thinking: "off" } }, "local-user");
+  const file = fs.readFileSync(path.join(state.root, "subagents/markdown-configured.md"), "utf8");
+  expect(file).toContain("mcps:"); expect(file).toContain("aop-dev-api"); expect(file).toContain("model: m"); expect(file).toContain("thinking_level: 'off'");
+  expect(state.db.prepare("SELECT COUNT(*) AS n FROM settings WHERE owner_user_id=? AND (key LIKE 'subagent_model:%' OR key LIKE 'subagent_mcps:%')").get("local-user")).toEqual({ n: 0 });
+  expect(buildGlobalSubagents(undefined, "local-user").find((item) => item.name === "markdown-configured")).toMatchObject({ mcps: ["aop-dev-api"], model: "m", thinking_level: "off" });
 });
 
 it.each([

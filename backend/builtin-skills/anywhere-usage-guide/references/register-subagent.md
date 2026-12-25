@@ -5,7 +5,7 @@
 `<project>/.agents/agents/<name>.md`。本机用户目录中发现的 Cursor/Claude 定义映射稳定核心字段。
 Cursor 的 readonly 会转换成路径限制，审批仍继承主代理。
 
-下面是可直接解析的项目定义：
+下面的项目定义只选择 [注册 MCP](register-mcp.md) 示例中的 `search` 服务。请把它换成本轮会话实际可用的服务名。
 
 ```markdown
 ---
@@ -14,6 +14,7 @@ label: 测试编写
 description: 为当前改动补最小必要测试。用户要求补覆盖时派遣。
 tools: [Read, Grep, Glob, Write, Bash, Skill]
 skills: []
+mcps: [search]
 model: $inherit
 thinking_level: $inherit
 limit_config:
@@ -24,18 +25,42 @@ limit_config:
 根据父代理交付的范围补测试，报告验证命令和结果。
 ```
 
-name、description 和正文必填。tools 使用当前内置工具的完整名称，子代理可用工具
-还受引擎角色限制。tools 缺失、`$inherit`、null 或空数组时继承父级可用工具，非空数组表示白名单。
+## 内置工具、技能与预算
+
+填写 `name`、`description` 和正文。`tools` 只填内置工具名，不填 MCP 服务名或工具名。
+在 Anywhere Markdown 中，省略 `tools`、写 `$inherit`、`null` 或 `[]` 都不会下发内置工具限制，实际清单仍受角色限制。
+`tools: [Read, Grep]` 只选列出的工具；`tools: ["!Bash"]` 从角色的内置工具中排除 Bash。两种写法不能混用。
 文件写入只填 `Write`，引擎按当前模型提供 `apply_patch` 或 `Write` 和 `Edit`。
-skills 缺失或写 `$inherit` 时使用主代理本轮可用技能清单，并在每轮资源重新扫描后更新。
-显式 null 或空数组表示不使用技能，非空数组只选择已声明技能中的指定子集。
-设备过滤后没有可用技能时，下发空清单，不自动补回父级技能。limit_config 仅支持 max_iters 和 max_wall_s 两个
-正整数，模型输出 token 上限属于模型配置，不能写成子代理运行预算。
-MCP 来自主代理当前配置。设置页保存过模型选择时，以账号选择为准，包括显式继承。
-Markdown 的 `model` 填产品模型目录里的 ID，`thinking_level` 填该模型配置中的档位名。
-两项都缺失或写 `$inherit` 时沿用父代理的模型和档位。只填档位时使用父模型的指定档位。
-只填模型时使用所选模型的默认档位。派遣时冻结选择，向同一子代理续发时沿用。
-也可以单独声明内联 `model_config`。文件中的密钥属于敏感配置，应限制文件权限。
+
+`skills` 缺失或写 `$inherit` 时使用主代理本轮可用技能清单。`null` 或 `[]` 表示不使用技能，非空数组按技能名选择。
+设备过滤后没有可用技能时，仍下发空清单。`limit_config` 仅支持正整数 `max_iters` 和 `max_wall_s`。
+模型输出 token 上限属于模型配置，不能写成子代理运行预算。
+
+## MCP 服务选择
+
+`mcps` 选择整个服务，不能单独选择服务内的工具。服务地址、启动命令和凭据由 MCP 配置管理，不写在子代理文件里。
+
+| Anywhere Markdown 写法 | 子代理可用的服务 |
+|---|---|
+| 省略 `mcps`、`mcps: $inherit` 或 `mcps: null` | 默认继承本轮会话允许子代理使用的服务 |
+| `mcps: [search]` | 只选名为 `search` 的服务。多个名称用逗号分隔，不可重复 |
+| `mcps: []` | 不使用任何 MCP 服务 |
+
+**选中不等于启用。** 发送时，产品只保留本轮会话实际提供的服务，并排除主代理专用的 `anywhere-app`。
+如果只选了 `search`，但它已停用且本轮没有同名服务，子代理收到的是空清单，不会改成继承全部。
+先检查服务是否启用、当前设备和连接是否可用，再发一条消息派遣子代理，核对它实际收到的工具清单和调用结果。
+引擎接口接受的 `"all"` 不是 Markdown 写法；在文件中使用上表的继承写法。
+
+## 模型选择
+
+自定义子代理的模型和 MCP 选择随定义保存在 Markdown 中。发现的子代理需先在设置页添加为自定义，才能编辑模型。
+如果旧账号已有单独保存的偏好，而文件中没有对应选择，产品仍可能沿用旧值。在设置页核对两项选择并保存定义后，再检查文件。
+
+- 省略 `model` 和 `thinking_level`，且未配置 `model_config`：默认自动选模。派遣时按本轮可选目录指定 `model`，格式为 `模型ID:档位名`。
+- 两项都写 `$inherit` 或 `null`：首次派遣时沿用主代理的模型和档位并固定，如上例。
+- `model` 填产品模型目录中的 ID，`thinking_level` 填档位名。只填模型时使用该模型的默认档位；只填档位时使用主模型的该档位。
+
+固定模型或继承并固定时，派遣参数里不再传 `model`。内联 `model_config` 与目录选择分开使用，优先引用目录 ID，不在 Markdown 中填写密钥。
 
 ## 权限预设引用与权限显示名
 
@@ -79,23 +104,24 @@ permission:
 直接写子规则仍只能 `ask` 或 `deny`；`presence`、`attitude`、`reviewer` 不属于子代理覆盖片段。
 预设已有说明可沿用，显式修改路径等权限含义时提供 `description`。
 填了未知 `preset` 就明确报配置错误，不能把它当产品标签、静默忽略，或只复制预设路径而丢掉规则。
-旧别名不接受；也不支持 disabled_tools、context_config、mcps、hooks 和嵌套 subagents。
+Anywhere Markdown 不接受旧权限别名、`disabled_tools`、`context_config`、`hooks` 或嵌套的 `subagents`。
 非法存量权限会在设置页显示待修复诊断，普通编辑不能静默改成继承。
 
-写入后让用户再发一条消息，使用 DispatchSubagent 的 `{name,task}` 派遣本轮清单中
-的定义。工具参数以当前 schema 为准，名字未知时明确报错。
+写入后让用户再发一条消息。调用 `DispatchSubagent` 时，`template` 填本轮清单中的定义名，`task` 填任务正文；
+可选的 `name` 只给这次派出的子代理起名，不能代替 `template`。见[派遣示例](product-overview.md)。
 
 字段权威是引擎仓 `semantic/specs/03-tools/permissions.md` 的 PM-25、PM-26、PM-28。
 字段承担引用或回显职责，不直接参与判定不是删除它的理由。
 
 ## 产品模型身份
 
-产品将所选模型记录身份写入 `model.id`，引擎原样保存、重载和回传。`model.name` 仍是实际调用型号，`model.provider` 仍是调用协议；`id` 不参与模型调用。主代理与子代理同样处理：未指定子模型继承完整父模型，显式子模型保留自己的 `id`，不补父身份。前端只按声明的 `id` 回显选择；缺失或为空保持未选择，目录已删除保留原身份提示重选，不能按型号或协议反查。
+产品将所选模型记录身份写入 `model.id`，引擎原样保存、重载和回传。`model.name` 仍是实际调用型号，`model.provider` 仍是调用协议；`id` 不参与模型调用。继承并固定时保留主模型身份；自动选择或固定其他模型时保留实际选中模型的 `id`，不补父身份。前端只按声明的 `id` 回显选择；缺失或为空保持未选择，目录已删除保留原身份提示重选，不能按型号或协议反查。
 
 ## 术语表
 
 | 术语 | 含义 |
 |---|---|
+| MCP 服务名 | `mcpServers` 下的名称，例如 `search`，不是服务地址或工具名 |
 | 权限预设引用 | `permission.preset`，引擎查表完整展开且保留回显的引用 |
 | 权限显示名 | `permission.name`，产品模式标识，不参与引擎权限计算 |
 | 有效权限 | 展开与显式配置合并、通过父权限上限校验后实际用于判定的权限 |

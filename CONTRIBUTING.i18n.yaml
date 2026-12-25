@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for CONTRIBUTING.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write CONTRIBUTING.md
+/contributing-to-anywhere-code:
+  en: 4f38bd5fc668e4c7
+  zh: efeb82f6670b1fd7
+/contributing-to-anywhere-code/what-this-repository-is:
+  en: b04a566aed633e2e
+  zh: b50ecde50522ac38
+/contributing-to-anywhere-code/setting-up:
+  en: 596633eb38958bce
+  zh: b9726e9063f651ac
+/contributing-to-anywhere-code/where-things-live:
+  en: 26a6b3e458fb2294
+  zh: b55fb9e4d17fcf2f
+/contributing-to-anywhere-code/how-a-change-goes/1-work-out-what-you-are-changing:
+  en: 81770b9168471705
+  zh: 4161b002ba1968f5
+/contributing-to-anywhere-code/how-a-change-goes/2-change-the-code-and-its-tests:
+  en: 3726894b298015d9
+  zh: dfd7bedb1aa9d528
+/contributing-to-anywhere-code/how-a-change-goes/3-verify:
+  en: 97099720893ebe98
+  zh: 1b9678e16cca5385
+/contributing-to-anywhere-code/how-a-change-goes/4-update-the-documentation:
+  en: f6cc68c9147737c2
+  zh: ea3e0713d9ca7d0f
+/contributing-to-anywhere-code/verification-commands:
+  en: b86327cfb45bf298
+  zh: 38bd3d06dd54154e
+/contributing-to-anywhere-code/verification-commands/day-to-day:
+  en: 0d9624733cdab3f6
+  zh: 3c9e762a31492ba1
+/contributing-to-anywhere-code/verification-commands/the-complete-product-check:
+  en: 529cdd6423410e94
+  zh: 0f8d26e0611e2a48
+/contributing-to-anywhere-code/verification-commands/browser-and-electron-regressions:
+  en: cc565e93811abf40
+  zh: aba1d59d79ebb500
+/contributing-to-anywhere-code/changing-documentation:
+  en: 7d54e6c472dd0036
+  zh: 875b21c8912e7a0f
+/contributing-to-anywhere-code/a-few-rules-to-know:
+  en: 3e729a4a5b743f3e
+  zh: fa40547e5d6514f8
+/contributing-to-anywhere-code/glossary:
+  en: c9598bf3f00a26b3
+  zh: e8e443c97f9d7c2d

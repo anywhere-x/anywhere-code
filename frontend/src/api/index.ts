@@ -1175,6 +1175,8 @@ export interface SubagentItem extends SubagentModelFields {
     /** Safe model metadata; credentials and arbitrary parameter buckets stay server-side. */
     model_config?: { id?: string; provider?: string; model?: string; api_format?: string; thinking_level?: string; context_size?: number; input_types?: string[]; supports_custom_tools?: boolean };
     skills?: string[];
+    /** MCP service names declared in the Markdown front matter. */
+    mcps?: string[];
   };
 }
 export const subagentsApi = {

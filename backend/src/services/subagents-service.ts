@@ -206,11 +206,12 @@ function subagentUiItem(item: SubagentItem): SubagentItem {
 type SubagentUiItem = SubagentItem & SubagentModelFields & SubagentMcpFields;
 
 function subagentUiModel(definition: EngineSubagentDefinition, preference?: SubagentModelPreference): SubagentModelFields {
-  const mode = preference?.mode ?? definitionModelMode(definition);
+  const hasMarkdownModel = Object.hasOwn(definition, "model") || Object.hasOwn(definition, "thinking_level") || Object.hasOwn(definition, "model_config");
+  const mode = hasMarkdownModel ? definitionModelMode(definition) : preference?.mode ?? definitionModelMode(definition);
   return {
     model_mode: mode,
-    model_selection: preference?.selection ?? null,
-    model_source: mode === "fixed" ? (preference ? "selection" : "definition") : "inherit",
+    model_selection: hasMarkdownModel ? null : preference?.selection ?? null,
+    model_source: mode === "fixed" ? (hasMarkdownModel || !preference ? "definition" : "selection") : "inherit",
   };
 }
 
@@ -226,10 +227,12 @@ export function listSubagentsForUi(owner?: string): SubagentUiItem[] {
 
 /**
   * The per-definition MCP service selection (TL-38), projected onto the UI item.
-  * A saved account selection wins; otherwise a definition that already carries `mcps` keeps it.
+  * Markdown is authoritative; a legacy account selection is only a compatibility fallback.
   */
 function subagentUiMcps(definition: EngineSubagentDefinition, selection: SubagentMcpSelection | undefined): SubagentMcpFields {
-  const effective = selection?.services ?? definition.mcps;
+  // Markdown is authoritative. The settings row is only a compatibility fallback for definitions
+  // written before `mcps` became a Markdown field.
+  const effective = Object.prototype.hasOwnProperty.call(definition, "mcps") ? definition.mcps : selection?.services;
   return { mcp_mode: effective ? "selected" : "inherit", mcp_services: effective ? [...effective] : [] };
 }
 
@@ -256,6 +259,8 @@ export function upsertSubagent(input: {
   model_selection?: unknown;
   avatar?: unknown;
   model_config?: Record<string, unknown>;
+  model?: string | null;
+  thinking_level?: string | null;
   limit_config?: EngineSubagentDefinition["limit_config"];
   skills?: string[] | null;
   subagents?: unknown;
@@ -318,6 +323,19 @@ export function upsertSubagent(input: {
     else throw Object.assign(new Error("permission must be an object; pass null to inherit"), { status: 400 });
   }
   if (Object.hasOwn(definition, "permission")) definition.permission = normalizeSubagentPermission(definition.permission);
+  if (Object.prototype.hasOwnProperty.call(input, "model") || Object.prototype.hasOwnProperty.call(input, "thinking_level")) {
+    if (input.model !== undefined) {
+      if (input.model === null) definition.model = null;
+      else if (typeof input.model === "string" && input.model.trim()) definition.model = input.model.trim();
+      else throw Object.assign(new Error("model must be a non-empty string or null"), { status: 400, code: "INVALID_ARGUMENT" });
+    }
+    if (input.thinking_level !== undefined) {
+      if (input.thinking_level === null) definition.thinking_level = null;
+      else if (typeof input.thinking_level === "string" && input.thinking_level.trim()) definition.thinking_level = input.thinking_level.trim();
+      else throw Object.assign(new Error("thinking_level must be a non-empty string or null"), { status: 400, code: "INVALID_ARGUMENT" });
+    }
+    delete definition.model_config;
+  }
   if (input.model_config) definition.model_config = mergeDefinitionModel(definition.model_config, input.model_config);
   if (Object.prototype.hasOwnProperty.call(input, "limit_config") && input.limit_config !== undefined) {
     definition.limit_config = normalizeSubagentLimits(input.limit_config);
@@ -326,18 +344,30 @@ export function upsertSubagent(input: {
   if (Object.hasOwn(definition, "limit_config")) definition.limit_config = normalizeSubagentLimits(definition.limit_config);
 
   const hasModel = input.model_mode !== undefined || input.model_selection !== undefined;
-  let preference: SubagentModelPreference | null | undefined;
   if (hasModel) {
     if (!owner) throw Object.assign(new Error("Model selection is missing the user identity"), { status: 400 });
     const useDefinition = input.model_mode === "fixed" && input.model_selection === undefined && definitionModelMode(definition) === "fixed";
-    preference = useDefinition ? null : normalizeSubagentModelPreference(input.model_mode, input.model_selection, owner);
+    if (!useDefinition) {
+      const preference = normalizeSubagentModelPreference(input.model_mode, input.model_selection, owner);
+      if (preference.mode === "fixed") {
+        definition.model = preference.selection.model_id;
+        definition.thinking_level = preference.selection.thinking;
+      } else if (preference.mode === "inheritFixed") {
+        definition.model = null;
+        definition.thinking_level = null;
+      } else {
+        delete definition.model;
+        delete definition.thinking_level;
+      }
+      delete definition.model_config;
+    }
   }
-  // An explicit `mcps` key writes the account selection; null restores inheritance. Omitting it leaves a saved selection alone.
-  const hasMcps = Object.prototype.hasOwnProperty.call(input, "mcps") && input.mcps !== undefined;
-  let mcpSelection: SubagentMcpSelection | null | undefined;
-  if (hasMcps) {
-    if (!owner) throw Object.assign(new Error("MCP selection is missing the user identity"), { status: 400 });
-    mcpSelection = input.mcps === null ? null : normalizeSubagentMcpSelection(input.mcps);
+  // `mcps` is part of the Markdown definition. Omission means inherit and removes the
+  // old settings-row override so the file remains the only authoritative definition.
+  if (Object.prototype.hasOwnProperty.call(input, "mcps") && input.mcps !== undefined && input.mcps !== null) {
+    definition.mcps = normalizeSubagentMcpSelection(input.mcps).services;
+  } else {
+    delete definition.mcps;
   }
   const dir = subagentsDir();
   fs.mkdirSync(dir, { recursive: true });
@@ -361,12 +391,16 @@ export function upsertSubagent(input: {
   try {
     fs.writeFileSync(temporary, serializeAnywhereSubagent(definition), { mode: 0o600 });
     const install = () => {
-      if (preference !== undefined) writeSubagentModelPreference(`product/${safeName}`, preference, owner!);
-      if (mcpSelection !== undefined) writeSubagentMcpSelection(`product/${safeName}`, mcpSelection, owner!);
+      // Remove the pre-Markdown overrides whenever this definition is saved.
+      // The serialized file is now the source of truth.
+      if (owner) {
+        writeSubagentModelPreference(`product/${safeName}`, null, owner);
+        writeSubagentMcpSelection(`product/${safeName}`, null, owner);
+      }
       fs.renameSync(temporary, target);
       installed = true;
     };
-    if (hasModel || hasMcps) getDb().transaction(install)();
+    if (hasModel || owner) getDb().transaction(install)();
     else install();
   } catch (err) {
     if (installed) {
@@ -396,7 +430,7 @@ export function upsertSubagent(input: {
       permission_policy: definition.permission ? "custom" : "inherit",
     }),
     ...subagentUiModel(definition),
-    ...subagentUiMcps(definition, mcpSelection ?? undefined),
+    ...subagentUiMcps(definition, undefined),
   };
 }
 
@@ -433,16 +467,18 @@ export function buildGlobalSubagents(
     seen.add(s.name);
     const payload = toEnginePayload(s.definition, resolver);
     const preference = preferences?.get(s.state_key);
-    if (preference) {
+    const hasMarkdownModel = Object.hasOwn(s.definition, "model") || Object.hasOwn(s.definition, "thinking_level") || Object.hasOwn(s.definition, "model_config");
+    if (preference && !hasMarkdownModel) {
       payload.model_selection = preference.mode;
       delete payload.model;
       delete payload.thinking_level;
       if (preference.mode === "fixed") payload.model_config = resolveSubagentModel(preference.selection, owner!);
       else delete payload.model_config;
     }
-    // TL-38: the account selection overrides the definition. An absent selection leaves `mcps` unset, which the engine reads as inheritance.
+    // TL-38: Markdown is authoritative. Keep the old account selection only for definitions
+    // created before the field was accepted in Markdown.
     const mcpSelection = mcpSelections?.get(s.state_key);
-    if (mcpSelection) payload.mcps = [...mcpSelection.services];
+    if (!Object.prototype.hasOwnProperty.call(payload, "mcps") && mcpSelection) payload.mcps = [...mcpSelection.services];
     result.push(payload);
   }
   return result;

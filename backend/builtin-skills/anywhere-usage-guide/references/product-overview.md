@@ -12,13 +12,13 @@ Anywhere 是桌面智能体产品。每个会话可绑定多台设备，文件�
 | 外部工具 | 调用当前清单中的 MCP 工具 |
 | 后台进程 | ShellTaskList 查看，ShellTaskKill 停止，日志按返回路径用 Read 读取 |
 
-派遣示例（工具名 DispatchSubagent，参数对象）：
+派遣[注册 Subagent](register-subagent.md) 中的 `test-writer`（继承并固定主代理模型）时，给 `DispatchSubagent` 传入：
 
 ```json
-{"name":"test-writer","task":"为当前改动补最小必要测试","task_title":"补测试","inherit_context":false}
+{"template":"test-writer","task":"为当前改动补最小必要测试","task_title":"补测试","inherit_context":false}
 ```
 
-`name` 必须是本轮声明的子智能体定义名。任务正文应包含范围、目标和验收要求。
+`template` 必须是本轮声明的子智能体定义名；可选的 `name` 是本次派出的子智能体名称。任务正文应包含范围、目标和验收要求。
 派遣返回 agent_id；后续工具按各自 schema 使用该编号。子代理可用 SendParentMessage
 回报，主代理可用 SendSubagentMessage 续发任务、SubagentStatus/ListSubagents 查看状态。
 
@@ -27,3 +27,10 @@ Anywhere 是桌面智能体产品。每个会话可绑定多台设备，文件�
 
 上下文面板显示当前快照与最近一次成功调用。尚未测得的占用和速度保持未知；
 会话流水、上下文详情与系统提示词分别展示各自当前读面提供的事实。
+
+## 术语表
+
+| 术语 | 含义 |
+|---|---|
+| 定义名 | 派遣时用 `template` 指定的子智能体模板名称 |
+| 子代理编号 | 派遣后返回的 `agent_id`，用于续发和查询 |

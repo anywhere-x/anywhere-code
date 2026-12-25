@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { productCommand } from "../../test-fixtures/product-command";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
@@ -43,7 +44,7 @@ async function withClient(context: EngineContext | undefined, run: (client: Clie
 const meta = () => ({ session_id: "same-engine-session", agent_id: "main", call_id: "question-call", role: "main", permission: { presence: "attended" } });
 it("answers legitimate callbacks for distinct product IDs even when two deployments return the same Engine session ID", async () => {
   for (const context of contexts) await withClient(context, async (client, token) => {
-    const result = await client.callTool({ name: "ask_user_question", arguments: question, _meta: meta() });
+    const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: meta() });
     expect(result.isError).not.toBe(true); expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: question } });
     const claims = JSON.parse(Buffer.from(token.slice(7).split(".")[1], "base64url").toString());
     expect(claims.scope).toMatchObject({ owner_user_id: "alice", connection_id: context.connection.connection_id, product_id: context.connection.product_id, product_session_id: context.target.scope === "agent_session" ? context.target.product_session_id : "", engine_session_id: "same-engine-session" });
@@ -52,7 +53,7 @@ it("answers legitimate callbacks for distinct product IDs even when two deployme
 it("rejects wrong owner, connection, deployment, product and either session namespace instead of accepting body overrides", async () => {
   await withClient(contexts[0], async client => {
     for (const wrong of [{ owner_user_id: "bob" }, { connection_id: contexts[1].connection.connection_id }, { product_id: contexts[1].connection.product_id }, { product_session_id: "product-session-b" }, { session_id: "product-session-a" }, { engine_session_id: "other-engine-session" }]) {
-      const result = await client.callTool({ name: "ask_user_question", arguments: question, _meta: { ...meta(), ...wrong } });
+      const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: { ...meta(), ...wrong } });
       expect(result.isError).toBe(true); expect(result._meta).toBeUndefined();
     }
   });
@@ -61,20 +62,20 @@ it("keeps every product tool including questions exclusive to the bound main age
   await withClient(contexts[0], async client => {
     const child = { ...meta(), role: "subagent", agent_id: "child" };
     for (const tool of (await client.listTools()).tools) {
-      const result = await client.callTool({ name: tool.name, arguments: tool.name === "ask_user_question" ? question : {}, _meta: child });
+      const result = await client.callTool({ ...productCommand(tool.name === "use" ? "ask_user_question" : "rename_session", tool.name === "use" ? question : { target: "current", title: "not allowed" }), _meta: child });
       expect(result.isError, tool.name).toBe(true);
       expect(result._meta).toBeUndefined();
     }
     for (const identity of [{ ...child, role: "main" }, { ...meta(), role: undefined }, { ...meta(), role: "unknown" }]) {
-      const result = await client.callTool({ name: "ask_user_question", arguments: question, _meta: identity });
+      const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: identity });
       expect(result.isError).toBe(true);
       expect(result._meta).toBeUndefined();
     }
-    const targetChild = await client.callTool({ name: "send_message", arguments: {
+    const targetChild = await client.callTool({ ...productCommand("send_message", {
       product_session_id: "product-session-b", agent_id: "child", message: "invalid destination",
-    }, _meta: meta() });
+    }), _meta: meta() });
     expect(targetChild.isError).toBe(true);
-    expect(targetChild.content).toEqual([{ type: "text", text: 'INVALID_ARGUMENT: Unknown field "agent_id". Accepted fields: session_id, product_session_id, target, message, model, model_id.' }]);
+    expect(targetChild.content).toEqual([{ type: "text", text: 'INVALID_ARGUMENT: Unknown field "agent_id". Accepted fields: session_id, product_session_id, target, message, model.' }]);
   });
 });
 it("does not mint callback authority before binding exists and rejects a callback after its authorized binding disappears", async () => {
@@ -82,7 +83,7 @@ it("does not mint callback authority before binding exists and rejects a callbac
   expect(() => buildProductToolsMcp("alice", createContext)).toThrow();
   await withClient(contexts[0], async client => {
     state.db.prepare("DELETE FROM engine_session_bindings WHERE product_session_id='product-session-a'").run();
-    const result = await client.callTool({ name: "ask_user_question", arguments: question, _meta: meta() });
+    const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: meta() });
     expect(result.isError).toBe(true); expect(result._meta).toBeUndefined();
     expect(() => buildProductToolsMcp("alice", contexts[0])).toThrow();
   });
@@ -95,8 +96,8 @@ it("keeps credentials stable for the same callback tuple, separates other tuples
     expect(first.headers!.Authorization === other.headers!.Authorization).toBe(false);
   } finally { clock.mockRestore(); }
   await withClient(undefined, async client => {
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(["use", "ask_user_question", "list_environment_variables", "request_environment_variables", "create_session", "send_message", "resolve_approval", "answer_question", "rename_session", "interrupt_session", "interrupt_subagent"]);
-    const result = await client.callTool({ name: "ask_user_question", arguments: question, _meta: meta() });
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(["use", "use_with_approval"]);
+    const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: meta() });
     expect(result.isError).toBe(true); expect(result._meta).toBeUndefined();
   });
 });
@@ -112,7 +113,7 @@ it("searches through each owned binding and never trusts tool arguments to selec
   const get = vi.spyOn(services.clients, "get").mockReturnValue({ searchSessions: search, readSessionTimeline: async () => ({ items: [{ item_id: "msg", input: { text: "你好" } }] }) } as unknown as ReturnType<typeof services.clients.get>);
   try {
     await withClient(contexts[0], async client => {
-      const invoke = (args: Record<string, unknown>, role = "main") => client.callTool({ name: "search_sessions", arguments: args, _meta: { ...meta(), role } });
+      const invoke = (args: Record<string, unknown>, role = "main") => client.callTool({ ...productCommand("search_sessions", args), _meta: { ...meta(), role } });
       expect((await invoke({ query: "你好", owner: "bob" })).isError).toBe(true);
       expect((await invoke({ query: "你好" }, "subagent")).isError).toBe(true);
       expect(search).not.toHaveBeenCalled();
@@ -126,7 +127,7 @@ it("searches through each owned binding and never trusts tool arguments to selec
         expect(JSON.stringify(result.content)).not.toContain(id);
         for (const name of ["read_session", "send_message", "rename_session", "list_pending_requests"]) {
           const args = { session_id: id, ...(name === "send_message" ? { message: "probe" } : name === "rename_session" ? { title: "Probe" } : {}) };
-          expect((await client.callTool({ name, arguments: args, _meta: meta() })).isError).toBe(true);
+          expect((await client.callTool({ ...productCommand(name, args), _meta: meta() })).isError).toBe(true);
         }
       }
       expect(get).toHaveBeenCalledTimes(2);
@@ -148,7 +149,7 @@ it("reads complete older runs and continues within a long Unicode message withou
   const get = vi.spyOn(services.clients, "get").mockReturnValue({ readSessionTimeline: read } as unknown as ReturnType<typeof services.clients.get>);
   try {
     await withClient(contexts[0], async client => {
-      const invoke = (args: Record<string, unknown>) => client.callTool({ name: "read_session", arguments: args, _meta: meta() });
+      const invoke = (args: Record<string, unknown>) => client.callTool({ ...productCommand("read_session", args), _meta: meta() });
       const page = async (args: Record<string, unknown>) => {
         const result = await invoke(args);
         expect(result.isError).not.toBe(true);
@@ -162,7 +163,7 @@ it("reads complete older runs and continues within a long Unicode message withou
       expect(await invoke({ ...target, ...latest.next })).toMatchObject({ isError: true, content: [{ text:
         'INVALID_ARGUMENT: "cursor" continues a reference read, so it cannot be combined with "session_id". Pass the cursor alone or with "max_chars".' }] });
       await withClient(contexts[1], async other => {
-        const response = await other.callTool({ name: "read_session", arguments: latest.next, _meta: meta() });
+        const response = await other.callTool({ ...productCommand("read_session", latest.next), _meta: meta() });
         expect(response).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/^REFERENCE_EXPIRED: \S/) }] });
       });
       const first = await page(latest.next);
@@ -182,7 +183,7 @@ it("names the offending field instead of returning a bare error code, so a rejec
   try {
     await withClient(contexts[0], async client => {
       const errorText = async (name: string, args: Record<string, unknown>) => {
-        const result = await client.callTool({ name, arguments: args, _meta: meta() });
+        const result = await client.callTool({ ...productCommand(name, args), _meta: meta() });
         expect(result.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
         const text = (result.content as Array<{ text: string }>)[0].text;
         // A code alone forces the model to guess: every rejection states the code and the reason.
@@ -199,7 +200,7 @@ it("names the offending field instead of returning a bare error code, so a rejec
         .toContain('"include_messages": false returns product metadata alone, so "limit" cannot be combined with it');
       expect(await errorText("send_message", { product_session_id: "product-session-a", message: "probe", permission: "full_access" }))
         .toContain('Unknown field "permission"');
-      expect(await errorText("create_session", { title: "T", model_id: "qm", message: "M" })).toContain("Missing the required field \"project_id\"");
+      expect(await errorText("create_session", { title: "T", model: "qm", message: "M" })).toContain("Missing the required field \"project_id\"");
       expect(await errorText("list_pending_requests", { product_session_id: "product-session-a", offset: 32 }))
         .toContain('"offset" cannot be combined with a session target');
       expect(await errorText("answer_question", { product_session_id: "product-session-b", agent_id: "main", block_id: "b", answers: [] }))
@@ -215,7 +216,7 @@ it("resolves the caller's own Engine ID only through its signed binding and fail
   const get = vi.spyOn(services.clients, "get").mockReturnValue({ readSessionTimeline: read } as unknown as ReturnType<typeof services.clients.get>);
   try {
     await withClient(contexts[0], async client => {
-      const invoke = (args: Record<string, unknown>, name = "read_session") => client.callTool({ name, arguments: args, _meta: meta() });
+      const invoke = (args: Record<string, unknown>, name = "read_session") => client.callTool({ ...productCommand(name, args), _meta: meta() });
       const engineId = meta().session_id;
       const ambiguous = await invoke({ session_id: engineId });
       expect(ambiguous.isError).toBe(true);
@@ -251,7 +252,7 @@ it("answers current project and workspace from the owner directory without readi
       .run(JSON.stringify([{ id: "w", device_id: "local", path: "/design", name: "Source" }]));
     await withClient(contexts[0], async client => {
       const lookup = async () => {
-        const reply = await client.callTool({ name: "read_session", arguments: { target: "current", include_messages: false }, _meta: meta() });
+        const reply = await client.callTool({ ...productCommand("read_session", { target: "current", include_messages: false }), _meta: meta() });
         expect(reply.isError).not.toBe(true);
         return JSON.parse((reply.content as Array<{ text: string }>)[0].text);
       };
@@ -291,7 +292,7 @@ it("routes decisions to the exact other session and agent, checking pending stat
   });
   try {
     await withClient(contexts[0], async client => {
-      const invoke = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args, _meta: meta() });
+      const invoke = (name: string, args: Record<string, unknown>) => client.callTool({ ...productCommand(name, args), _meta: meta() });
       const coord = { ...target, agent_id: approval.agent_id, block_id: approval.block_id };
       const decision = { ...coord, decision: "rejected", reason: "Keep the file" };
       const answers = [{ id: "target", answer: "prod" }, { id: "checks", answer: ["build", "test"] }, { id: "description", answer: "Ready" }];
@@ -334,7 +335,7 @@ it("renames current and cross-engine sessions through the product catalog withou
   const before = revision();
   try {
     await withClient(contexts[0], async client => {
-      const rename = (args: Record<string, unknown>) => client.callTool({ name: "rename_session", arguments: args, _meta: meta() });
+      const rename = (args: Record<string, unknown>) => client.callTool({ ...productCommand("rename_session", args), _meta: meta() });
       expect((await rename({ session_id: "same-engine-session", title: "Ambiguous" })).isError).toBe(true);
       expect((await rename({ target: "current", title: "@file[example]" })).isError).toBe(true);
       expect(revision()).toEqual(before);
@@ -375,7 +376,7 @@ it("lists a bounded child directory per session and preserves its agent through 
   try {
     await withClient(contexts[0], async client => {
       const invoke = async (name: string, args: Record<string, unknown>) => {
-        const result = await client.callTool({ name, arguments: args, _meta: meta() });
+        const result = await client.callTool({ ...productCommand(name, args), _meta: meta() });
         expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
         return JSON.parse((result.content as Array<{ text: string }>)[0].text);
       };
@@ -419,7 +420,7 @@ it("interrupts the observed main run or a specific child on the selected engine 
   try {
     await withClient(contexts[0], async client => {
       const target = { product_session_id: "product-session-b" };
-      const invoke = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args, _meta: meta() });
+      const invoke = (name: string, args: Record<string, unknown>) => client.callTool({ ...productCommand(name, args), _meta: meta() });
       const call = async (name: string, args: Record<string, unknown>) => {
         const answer = await invoke(name, args);
         expect(answer.isError).not.toBe(true);
@@ -428,13 +429,13 @@ it("interrupts the observed main run or a specific child on the selected engine 
       const old = await call("read_session", target);
       activeRun = "active";
       const read = await call("read_session", target);
-      expect(read).toEqual({ session_id: target.product_session_id, title: "", messages: [], status: "running", interrupt_ref: expect.any(String) });
+      expect(read).toEqual({ presentation: { type: "app_command", command: "read_session", status: "done" }, session_id: target.product_session_id, title: "", messages: [], status: "running", interrupt_ref: expect.any(String) });
       expect(old.interrupt_ref).not.toBe(read.interrupt_ref);
       expect((await invoke("read_session", { cursor: read.interrupt_ref })).isError).toBe(true);
       expect((await invoke("interrupt_session", target)).isError).toBe(true);
       expect((await invoke("interrupt_subagent", { ...target, agent_id: "main" })).isError).toBe(true);
       expect((await invoke("interrupt_session", { target: "current", interrupt_ref: read.interrupt_ref })).isError).toBe(true);
-      expect(await call("interrupt_session", { ...target, interrupt_ref: old.interrupt_ref })).toEqual({ session_id: target.product_session_id, status: "not_active" });
+      expect(await call("interrupt_session", { ...target, interrupt_ref: old.interrupt_ref })).toEqual({ session_id: target.product_session_id, status: "not_active", presentation: { type: "app_command", command: "interrupt_session", status: "done" } });
       expect(await call("interrupt_session", { ...target, interrupt_ref: read.interrupt_ref })).toMatchObject({ status: "accepted" });
       expect(await call("interrupt_subagent", { ...target, agent_id: "child-1" })).toMatchObject({ agent_id: "child-1", status: "stopping" });
       expect(stopMain.mock.calls).toEqual([[{ session_id: "same-engine-session", run_id: "old" }], [{ session_id: "same-engine-session", run_id: "active" }]]);
@@ -455,7 +456,7 @@ it("keeps sides out of discovery and resolves explicit product and engine identi
   try {
     await withClient(contexts[0], async client => {
       const invoke = async (name: string, args: Record<string, unknown>) => {
-        const result = await client.callTool({ name, arguments: args, _meta: meta() });
+        const result = await client.callTool({ ...productCommand(name, args), _meta: meta() });
         expect(result.isError).not.toBe(true);
         return JSON.parse((result.content as Array<{ text: string }>)[0].text);
       };
@@ -465,7 +466,7 @@ it("keeps sides out of discovery and resolves explicit product and engine identi
       expect(await invoke("read_session", { session_id: "side-engine", include_messages: false }))
         .toMatchObject({ session_id: side, side_chat_host_id: host });
       state.db.prepare("UPDATE sessions SET archived=1 WHERE id=?").run(host);
-      expect((await client.callTool({ name: "read_session", arguments: { product_session_id: side, include_messages: false }, _meta: meta() })).isError).toBe(true);
+      expect((await client.callTool({ ...productCommand("read_session", { product_session_id: side, include_messages: false }), _meta: meta() })).isError).toBe(true);
     });
   } finally { get.mockRestore(); installEngineBackendServicesForTests(undefined); }
 });
@@ -484,8 +485,9 @@ it("gives the agent conversation text without card coordinates or repeated sessi
   }) } as unknown as ReturnType<typeof services.clients.get>);
   try {
     await withClient(contexts[0], async client => {
-      const reply = await client.callTool({ name: "read_session", arguments: { target: "current" }, _meta: meta() });
+      const reply = await client.callTool({ ...productCommand("read_session", { target: "current" }), _meta: meta() });
       expect(JSON.parse((reply.content as Array<{text:string}>)[0].text)).toEqual({
+        presentation: { type: "app_command", command: "read_session", status: "done" },
         session_id: "product-session-a", title: "", status: "idle", sources: { s1: "side-source" },
         messages: [{ kind: "input", text: "hello" }, { kind: "assistant_message", text: "hi" },
           { kind: "input", text: "note 3", from: "s1" }, { kind: "input", text: "note 4", from: "s1" }],
@@ -499,11 +501,11 @@ it("lists only variable metadata and parks attended forms without accepting valu
     .run("alice", JSON.stringify({ EXISTING: { secret: false, value: "synthetic-private-setting" } }), "now");
   await withClient(contexts[0], async client => {
     const identity = { ...meta(), run_id: "run-env" };
-    const listed = await client.callTool({ name: "list_environment_variables", arguments: {}, _meta: identity });
+    const listed = await client.callTool({ ...productCommand("list_environment_variables", {}), _meta: identity });
     expect(JSON.stringify(listed)).toContain("EXISTING");
     expect(JSON.stringify(listed)).not.toContain("synthetic-private-setting");
     const request = { scope: "public", keys: ["EXISTING", "NEW_KEY"] };
-    const call = (args: Record<string, unknown>, presence = "attended") => client.callTool({ name: "request_environment_variables", arguments: args, _meta: { ...identity, permission: { presence } } });
+    const call = (args: Record<string, unknown>, presence = "attended") => client.callTool({ ...productCommand("request_environment_variables", args), _meta: { ...identity, permission: { presence } } });
     expect((await call(request))._meta).toMatchObject({ outcome: "suspended", block: { kind: "question", payload: { ...request, form: "environment", replacing: ["EXISTING"] } } });
     for (const bad of [{ ...request, value: "x" }, { ...request, keys: ["X", "X"] }, { ...request, device_id: "local" }, { scope: "device", keys: ["X"] }]) {
       expect((await call(bad)).isError).toBe(true);
@@ -524,14 +526,15 @@ it("limits environment lists and forms to the signed session's current workspace
   setWorkspaces.run(JSON.stringify([{ id: "w", device_id: "unselected", path: "/other" }]), "product-session-b");
   const identity = { ...meta(), run_id: "run-env", workspace: { device: "unselected" } };
   const list = async (client: Client) => {
-    const result = await client.callTool({ name: "list_environment_variables", arguments: {}, _meta: identity });
+    const result = await client.callTool({ ...productCommand("list_environment_variables", {}), _meta: identity });
     expect(result.isError).not.toBe(true);
-    return JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    const response = JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    expect(response.presentation).toEqual({ type: "environment_list", command: "list_environment_variables", status: "done" });
+    return response.data;
   };
   const item = (id: string) => ({ device_id: id, variables: [{ key: id.toUpperCase(), encrypted: false }] });
   await withClient(contexts[0], async client => {
-    const request = (device_id: string) => client.callTool({ name: "request_environment_variables",
-      arguments: { scope: "device", device_id, keys: [device_id.toUpperCase()] }, _meta: identity });
+    const request = (device_id: string) => client.callTool({ ...productCommand("request_environment_variables", { scope: "device", device_id, keys: [device_id.toUpperCase()] }), _meta: identity });
     const result = await list(client);
     expect(result.devices).toHaveLength(2);
     expect(result.devices).toEqual(expect.arrayContaining([item("one"), item("two")]));

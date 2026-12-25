@@ -84,7 +84,7 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
   const browserReferences = path.join(root, 'backend/builtin-skills/browser-guide/references');
   await fs.access(path.join(browserReferences, 'api.md'));
   const browserCapabilities = JSON.parse(await fs.readFile(path.join(browserReferences, 'capabilities.json'), 'utf8'));
-  assert.equal(browserCapabilities.tool.name, 'js');
+  assert.equal(browserCapabilities.tool.name, 'use');
   assert.equal(browserCapabilities.backend.id, 'iab');
   await fs.access(path.join(root, 'frontend/public/branding/app-icon.ico'));
   const { nativeEngineManifestName, readNativeEngineArtifacts } = await import('./remote-device-runtime-engine.mjs');

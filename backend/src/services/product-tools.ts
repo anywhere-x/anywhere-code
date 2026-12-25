@@ -19,40 +19,6 @@ const PRODUCT_TOOLS_NAME = PRODUCT_TOOLS_MCP_NAME;
 const ASK_USER_QUESTION_NAME = "ask_user_question";
 export { PRODUCT_TOOLS_MCP_NAME };
 
-// The entire product MCP, including AskUserQuestion, belongs to session mains only.
-const productCommandNames = [
-  listEnvironmentTool.name, requestEnvironmentTool.name, ASK_USER_QUESTION_NAME,
-  ...sessionTools.map(tool => tool.name),
-];
-const approvalTools = sessionTools.filter(tool => tool.annotations?.readOnlyHint === false);
-const noApprovalCommandNames = [
-  listEnvironmentTool.name, requestEnvironmentTool.name, ASK_USER_QUESTION_NAME,
-  ...sessionTools.filter(tool => tool.annotations?.readOnlyHint !== false).map(tool => tool.name),
-];
-function commandTool(name: "use" | "use_with_approval", title: string, commands: string[], readOnlyHint: boolean, description: string) {
-  return {
-    name, title,
-    description: `${description} Commands: ${commands.join(", ")}. Put the command arguments inside args.`,
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        command: { type: "string", enum: commands, description: "Product command to execute." },
-        args: { type: "object", description: "Arguments for the selected product command.", additionalProperties: true },
-      },
-      required: ["command", "args"], additionalProperties: false,
-    },
-    annotations: { readOnlyHint },
-  };
-}
-const anywhereTool = commandTool(
-  "use", "Anywhere", noApprovalCommandNames, true,
-  "Use the Anywhere product toolbox for queries, user questions and commands that do not require approval.",
-);
-const anywhereApprovalTool = commandTool(
-  "use_with_approval", "产品操作", approvalTools.map(tool => tool.name), false,
-  "Use the Anywhere product toolbox for commands that require approval.",
-);
-
 export function pendingEnvironmentRequest(owner: string, item: Record<string, unknown>) {
   const scope = captureProductToolsScope(owner, currentEngineRequest()?.context);
   return scope && verifiedEnvironmentForm(signingSecret(), scope, item);
@@ -116,7 +82,7 @@ export function verifyProductToolsAuthorization(authorization: string | undefine
 const nonEmptyTextSchema = { type: "string", minLength: 1, pattern: "\\S" };
 const questionTool = {
   name: ASK_USER_QUESTION_NAME, title: "Ask the user",
-  description: "Ask the user one or more questions when their decision or missing information is needed. Provide a panel title and a list of questions with stable unique ids. Use single_select or multi_select with choices, or text for a written answer. Execution waits for the reply.",
+  description: "Attended only. Wait for the user. Give a nonblank panel title and at least one question: {id, title, type, options?}. IDs and titles must be nonblank; IDs must be unique. single_select and multi_select require options (distinct nonblank strings); text forbids options. No extra fields. Never ask for secrets here.",
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -144,6 +110,44 @@ const questionTool = {
   annotations: { readOnlyHint: true },
 };
 
+// Publish the same command declarations used by the dispatcher, without changing the two MCP entry points.
+export const productCommands = [listEnvironmentTool, requestEnvironmentTool, questionTool, ...sessionTools] as const;
+type ProductCommand = {
+  name: string;
+  description: string;
+  inputSchema: { required?: string[]; properties: Record<string, { type: string; enum?: string[] }> };
+};
+
+function commandHelp({ name, inputSchema, description }: ProductCommand): string {
+  const required = new Set(inputSchema.required);
+  const fields = Object.entries(inputSchema.properties).map(([key, field]) => {
+    const type = field.enum?.join("|") ?? field.type;
+    return `${key}${required.has(key) ? "" : "?"}: ${type}`;
+  });
+  return `${name} {${fields.join(", ")}} — ${description}`;
+}
+
+function commandTool(name: "use" | "use_with_approval", title: string, readOnlyHint: boolean) {
+  const commands = productCommands.filter(tool => tool.annotations.readOnlyHint === readOnlyHint);
+  return {
+    name, title,
+    description: `Main agent only. ${readOnlyHint ? "Queries and user prompts" : "Operations requiring approval"}. `
+      + "Pass {command, args}; use {} for no arguments. See anywhere-usage-guide/references/app-control.md for examples.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        command: { type: "string", enum: commands.map(tool => tool.name), description: "Product command to execute." },
+        args: { type: "object", additionalProperties: true,
+          description: ["Arguments by command (? = optional):", ...commands.map(commandHelp)].join("\n") },
+      },
+      required: ["command", "args"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint },
+  };
+}
+const anywhereTool = commandTool("use", "Anywhere", true);
+const anywhereApprovalTool = commandTool("use_with_approval", "产品操作", false);
+
 /** The model reads this text and nothing else, so keep the engine's one-line
  *  explanation beside the code. A bare code turns a fixable argument conflict
  *  into a retry loop, because nothing says which field is wrong. */
@@ -164,14 +168,13 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const error = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
     const { name, arguments: args, _meta: meta } = request.params;
-    const envelopeCall = name === anywhereTool.name || name === anywhereApprovalTool.name;
-    if (!envelopeCall) return error("Unknown product tool; call Anywhere/use or Anywhere/use_with_approval");
+    if (name !== anywhereTool.name && name !== anywhereApprovalTool.name) return error("Unknown product tool; call Anywhere/use or Anywhere/use_with_approval");
     const envelope = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
     const command = typeof envelope.command === "string" ? envelope.command : "";
     const commandArgs = envelope.args && typeof envelope.args === "object" && !Array.isArray(envelope.args)
       ? envelope.args as Record<string, unknown> : {};
-    if (!productCommandNames.includes(command)) return error(`Unknown Anywhere command: ${command || "(missing)"}`);
-    const allowed = name === anywhereTool.name ? noApprovalCommandNames : approvalTools.map(tool => tool.name);
+    if (!productCommands.some(tool => tool.name === command)) return error(`Unknown Anywhere command: ${command || "(missing)"}`);
+    const allowed = (name === anywhereTool.name ? anywhereTool : anywhereApprovalTool).inputSchema.properties.command.enum;
     if (!allowed.includes(command)) return error(`Use the other Anywhere tool for command: ${command}`);
     if (!meta || ![meta.session_id, meta.agent_id, meta.call_id].every(value => typeof value === "string" && value.length > 0)) {
       return error("Missing the engine caller identity");
@@ -183,7 +186,7 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
       try {
         if (command === listEnvironmentTool.name) {
           if (Object.keys(commandArgs).length) return error("No arguments expected");
-          return { content: [{ type: "text" as const, text: JSON.stringify(envelopeCall ? { data: environmentCatalogue(scope), presentation: { type: "environment_list", command, status: "done" } } : environmentCatalogue(scope)) }], _meta: { outcome: "completed" } };
+          return { content: [{ type: "text" as const, text: JSON.stringify({ data: environmentCatalogue(scope), presentation: { type: "environment_list", command, status: "done" } }) }], _meta: { outcome: "completed" } };
         }
         if ((meta.permission as McpCallMeta["permission"] | undefined)?.presence !== "attended") return error("User presence is required");
         const payload = createEnvironmentForm(signingSecret(), scope, meta.run_id, meta.call_id, commandArgs);
@@ -194,7 +197,7 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
     if (command !== questionTool.name) {
       try {
         const result = await runSessionTool(scope, command, commandArgs, JSON.stringify([meta.run_id, meta.call_id]), meta.agent_id as string);
-        const decorated = envelopeCall && result && typeof result === "object" && !Array.isArray(result)
+        const decorated = result && typeof result === "object" && !Array.isArray(result)
           ? { ...(result as Record<string, unknown>), presentation: { type: "app_command", command, status: "done" } } : result;
         if (!productToolsCallerMatches(scope, owner, meta)) return error("Session authorization expired");
         if (decorated && typeof decorated === "object" && "error" in decorated) return error(JSON.stringify(decorated));

@@ -262,12 +262,12 @@ test("public browser methods reject invalid navigation, viewport and tab-selecti
   assert.deepEqual(f.calls, []);
 });
 
-test("shipping skill names the sole js tool and references the same full runtime API", async t => {
+test("shipping skill names the sole browser tool and references the same full runtime API", async t => {
   const f = await fixture(t);
   const { tools } = await f.client.listTools();
   const root = path.resolve(__dirname, "../../../backend/builtin-skills/browser-guide");
   const skill = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
-  assert.deepEqual([...new Set(skill.match(/mcp__anywhere-browser__[a-z_]+/g))], [`mcp__anywhere-browser__${tools[0]!.name}`]);
+  assert.deepEqual([...new Set(skill.match(/\b(?:mcp__)?anywhere-browser__[a-z_]+\b/g))], [`anywhere-browser__${tools[0]!.name}`]);
   for (const name of ["api.md", "capabilities.json"]) assert.ok(fs.existsSync(path.join(root, "references", name)));
   const runtime = await call(f.client, "nodeRepl.write(await browser.documentation());");
   assert.equal(runtime.isError, undefined, JSON.stringify(runtime));

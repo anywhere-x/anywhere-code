@@ -6,7 +6,7 @@
   * Named skill references select a subset of that catalog before the engine request is assembled.
  * `disabled_tools` is removed (engine TL-37): it is neither parsed nor delivered; exclusions are expressed on `tools`.
  * `mcps` is a per-definition MCP service selection (engine TL-38): omitted = inherit the parent's services, an
- * array = the exact service-name set. Markdown front matter does not declare it (only the editor does).
+ * array = the exact service-name set. Markdown front matter is the authoritative source for this field.
  */
 
 import type { SubagentModelMode } from "../../../../contracts/subagent-model";
@@ -139,6 +139,7 @@ export const ANYWHERE_CAPABILITY_KEYS = [
   "model_config",
   "limit_config",
   "skills",
+  "mcps",
 ] as const;
 
 export const CURSOR_MAPPED_KEYS = new Set(["name", "description", "readonly"]);
