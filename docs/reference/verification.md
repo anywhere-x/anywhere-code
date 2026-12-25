@@ -52,7 +52,7 @@ The four-file probe regression on the main tree before the merge was 76/76. The 
 
 The product's `backend/src/db/baseline.sql` is the complete database creation script; `user_version` starts from v1. At startup, only a registered older version whose structure matches is backed up first and then upgraded version by version. `migrations.ts` registers the source version, the source structure digest and the incremental SQL. For an unknown database, a version mismatch, a non-contiguous increment or a failed upgrade, no connection is published and no old data is deleted. v1 contains no upgrade path from before the baseline.
 
-The desktop and the source backend call the engine's offline upgrade through the same `@anywhere-x/sdk-runtime` before starting the local embedded engine. A remote connection does not touch the engine database. For a standalone engine, operations stop it for a backup and then run `anywhere-engine db upgrade --config <deployment file>`.
+The desktop and the source backend call the engine's offline upgrade through the same `@anywhere-x/engine-runtime` before starting the local embedded engine. A remote connection does not touch the engine database. For a standalone engine, operations stop it for a backup and then run `anywhere-engine db upgrade --config <deployment file>`.
 
 ```sh
 npm --prefix backend test -- src/db/index.test.ts src/services/engine/runtime.test.ts src/services/engine-runtime-config.test.ts src/services/engine/local-launch-order.test.ts
@@ -235,7 +235,7 @@ npm --prefix backend run smoke:rust-ssh-guest < "$PRIVATE_STDIN_SOURCE"
 
 On 2026-11-30 the real product integration was completed on Debian 12 x64; the ELF of the same archive also passed the startup, authenticated capability query and normal exit of a non-root foreground HTTPS File service on a glibc 2.28 dedicated guest.
 
-The DV-39 targeted re-verification on macOS arm64 with Node 24.16.0 used separate artifacts. The Engine SHA-256 is `a5d565cfee1a72a8bb3e1c2449a4d6a9281c96ab58f31777d8ca85545371b4a9`, the Device SHA-256 is `2b5ea2e49a53006afcbe45ce186ad6f9fdb35b89342296304984bbeaced31690`. The product uses the existing shared `@anywhere-x/sdk` 0.6.0, whose `dist` digest is `b3fc8951301ba27edddd408d05a8495cef1c040b4757069c106745833f445a99`. Both of the original wrong-CA cases received `DEVICE_TLS_VERIFICATION_FAILED`; targeted 2/2, exit 0. Full installation 32/32, startup 37/37, share 12/12, 81/81 in total, exit 0. The other acceptances follow the artifacts recorded by each.
+The DV-39 targeted re-verification on macOS arm64 with Node 24.16.0 used separate artifacts. The Engine SHA-256 is `a5d565cfee1a72a8bb3e1c2449a4d6a9281c96ab58f31777d8ca85545371b4a9`, the Device SHA-256 is `2b5ea2e49a53006afcbe45ce186ad6f9fdb35b89342296304984bbeaced31690`. The product uses the existing shared `@anywhere-x/engine-sdk` 0.6.0, whose `dist` digest is `b3fc8951301ba27edddd408d05a8495cef1c040b4757069c106745833f445a99`. Both of the original wrong-CA cases received `DEVICE_TLS_VERIFICATION_FAILED`; targeted 2/2, exit 0. Full installation 32/32, startup 37/37, share 12/12, 81/81 in total, exit 0. The other acceptances follow the artifacts recorded by each.
 
 ```sh
 npm --prefix backend test -- src/routes/device-url-guard.test.ts src/routes/devices.https.test.ts

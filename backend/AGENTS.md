@@ -12,7 +12,7 @@
 ## 职责与数据归属
 
 - 产品后端拥有用户、产品配置、模型目录、项目资源发现和前端业务编排；引擎拥有 Agent 执行、会话运行状态、事件投影和设备能力。
-- 引擎是独立的 anywhere 服务；当前请求与读面契约以安装的 `@anywhere-x/sdk` 类型和 `docs/reference/engine-configuration.md` 为准。
+- 引擎是独立的 anywhere 服务；当前请求与读面契约以安装的 `@anywhere-x/engine-sdk` 类型和 `docs/reference/engine-configuration.md` 为准。
 - 不在产品后端复制引擎状态机，不从展示文案、HTTP 状态码或前端缓存反推 Agent 状态。
 - 数据库 Schema、服务层和 Route 的字段语义保持一致；历史产品配置仅在数据库或配置迁移边界转换，业务调用不保留旧引擎兼容。
 - 产品库以 `src/db/baseline.sql` 为唯一建库基线，`schema.ts` 导出 `SCHEMA_SQL` 供运行时和测试共用。新空库直接初始化为当前版本（起点 v1）；启动时仅对已登记的连续版本备份并事务升级，拒绝未知库。产品在启动内嵌引擎前通过 SDK 调用引擎独占升级，不碰远端库。验证使用临时库。

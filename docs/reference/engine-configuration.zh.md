@@ -12,7 +12,7 @@
 ## 产品直接设备调用与 Terminal
 
 产品通过 `connectProductDevice()` 获取统一 `Device`，文件、目录事实、Git、工作区资源扫描和交互终端均使用同一组方法。
-连接工厂对本机创建 `@anywhere-x/device-runtime` 的进程内 `LocalDevice`，对远程创建 `@anywhere-x/sdk` 的 HTTP `DeviceClient`；
+连接工厂对本机创建 `@anywhere-x/device-runtime` 的进程内 `LocalDevice`，对远程创建 `@anywhere-x/engine-sdk` 的 HTTP `DeviceClient`；
 两者遵循同一设备协议，HTTP Runtime 也复用 LocalDevice 的实现。本机产品操作无需启动 loopback HTTP，也无需智能体引擎在线。
 智能体的后台进程观察与停止仍经过引擎，并按 `(session_id, agent_id, process_id)` 校验归属，不使用交互终端记录代替。
 
@@ -252,7 +252,7 @@ npm run dev
 
 ## 前端读路径
 
-当前读路径使用 `@anywhere-x/sdk/browser`，正文走骨架 / 转换 / 业务展示分层：
+当前读路径使用 `@anywhere-x/engine-sdk/browser`，正文走骨架 / 转换 / 业务展示分层：
 
 ```text
 ChatView / SubagentDetailPanel

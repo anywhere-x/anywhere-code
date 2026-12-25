@@ -62,7 +62,7 @@ npm --prefix backend test -- src/services/device-probe.test.ts src/services/ws-d
 
 产品 `backend/src/db/baseline.sql` 是完整建库脚本，`user_version` 从 v1 起。启动时只对已登记且结构匹配的旧版先备份再逐版升级。`migrations.ts` 登记来源版本、来源结构摘要和增量 SQL。未知库、版本不匹配、增量不连续或升级失败时不发布连接，不删除旧数据。v1 不包含任何基线前的升级路径。
 
-桌面端和源码后端在启动本机内嵌引擎前用同一份 `@anywhere-x/sdk-runtime` 调用引擎离线升级。远端连接不触碰引擎库。独立引擎由运维停机备份后执行 `anywhere-engine db upgrade --config <部署文件>`。
+桌面端和源码后端在启动本机内嵌引擎前用同一份 `@anywhere-x/engine-runtime` 调用引擎离线升级。远端连接不触碰引擎库。独立引擎由运维停机备份后执行 `anywhere-engine db upgrade --config <部署文件>`。
 
 ```sh
 npm --prefix backend test -- src/db/index.test.ts src/services/engine/runtime.test.ts src/services/engine-runtime-config.test.ts src/services/engine/local-launch-order.test.ts
@@ -263,7 +263,7 @@ npm --prefix backend run smoke:rust-ssh-guest < "$PRIVATE_STDIN_SOURCE"
 
 2026-11-30 在 Debian 12 x64 上完成真实产品联调，同一归档的 ELF 也在 glibc 2.28 独占来宾上通过非 root 前台 HTTPS File 服务的启动、认证能力查询和正常退出。
 
-DV-39 定向复验在 macOS arm64 和 Node 24.16.0 上使用独立工件。Engine SHA-256 为 `a5d565cfee1a72a8bb3e1c2449a4d6a9281c96ab58f31777d8ca85545371b4a9`，Device SHA-256 为 `2b5ea2e49a53006afcbe45ce186ad6f9fdb35b89342296304984bbeaced31690`。产品使用现有共享 `@anywhere-x/sdk` 0.6.0，`dist` 摘要为 `b3fc8951301ba27edddd408d05a8495cef1c040b4757069c106745833f445a99`。两个原有错 CA 用例均收到 `DEVICE_TLS_VERIFICATION_FAILED`，定向 2/2，退出 0。完整安装 32/32、启动 37/37、分享 12/12，合计 81/81，退出 0。其它验收沿用各自记录的工件。
+DV-39 定向复验在 macOS arm64 和 Node 24.16.0 上使用独立工件。Engine SHA-256 为 `a5d565cfee1a72a8bb3e1c2449a4d6a9281c96ab58f31777d8ca85545371b4a9`，Device SHA-256 为 `2b5ea2e49a53006afcbe45ce186ad6f9fdb35b89342296304984bbeaced31690`。产品使用现有共享 `@anywhere-x/engine-sdk` 0.6.0，`dist` 摘要为 `b3fc8951301ba27edddd408d05a8495cef1c040b4757069c106745833f445a99`。两个原有错 CA 用例均收到 `DEVICE_TLS_VERIFICATION_FAILED`，定向 2/2，退出 0。完整安装 32/32、启动 37/37、分享 12/12，合计 81/81，退出 0。其它验收沿用各自记录的工件。
 
 ```sh
 npm --prefix backend test -- src/routes/device-url-guard.test.ts src/routes/devices.https.test.ts

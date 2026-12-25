@@ -18,8 +18,8 @@
   en: 01c6783a9b9c06ea
   zh: 4ae3d46fde83c20a
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/product-database-startup-upgrade:
-  en: 8d347f6501de55c9
-  zh: b25b8caadb40ba19
+  en: c5e54e20231e0b96
+  zh: 72665954d2376ce5
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/same-generation-first-send-receipt-recovery-and-subtask-model-selection:
   en: 92e1447e6a38015b
   zh: f3e40a48fc3c6a40
@@ -45,8 +45,8 @@
   en: 79f1a4d02aac57fc
   zh: 82d37a197291d01f
 /product-verification-guide/https-device-installation-and-verification/product-integration-on-an-isolated-linux-guest:
-  en: 68705e8d1b6ead9a
-  zh: 9b3920584d1ada75
+  en: 464dbd30f94697a1
+  zh: eacb33191c2abe69
 /product-verification-guide/read-only-path-tail-preservation:
   en: f5195176742405e6
   zh: e9213776e651439e
