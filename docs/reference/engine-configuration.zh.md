@@ -200,7 +200,7 @@ npm run dev
 `npm run dev`。宿主从 `ANYWHERE_ENGINE_BIN` 读取 Rust 可执行文件，配套的 Device 程序在同一目录。
 源码 `start.sh`、未打包桌面与开发后端默认使用当前用户主目录下的 `~/.anywhere-code-dev`，打包 App 默认使用当前用户的 `~/.anywhere-code`。每个 profile 的 `product.db` 在根目录，内嵌引擎在 `engine/`，本机设备在 `devices/local/`；桌面 KV、保险箱与日志同属所选 profile。目录由应用创建，YAML 的相对数据路径从仓库根解析。`ANYWHERE_PRODUCT_DATA_ROOT` 可明确覆盖根，源码与打包桌面都显式传给后端。后端无显式根时始终使用 `~/.anywhere-code-dev`；`NODE_ENV=production` 只参与仓库 YAML 选择，不选择 App profile，也不使后端读取 `~/.anywhere-code/product.yaml`。同一数据根内的启动方式复用持久密钥材料，不生成彼此不兼容的独立密钥；不同 profile 彼此隔离，不删除或重建存量密钥。独立部署的引擎保持原有 cwd 下 `engine.db` 默认行为。产品配置只读取所选 profile，不隐式读取其他 profile，桌面不会强制指定不存在的生产 YAML。
 
-桌面安装包交付配套的 Rust Engine、Device 与 Node SDK。构建和验证入口见[产品 README](../README.md)。
+桌面安装包交付配套的 Rust Engine、Device 与 Node SDK。构建和验证入口见[产品 README](../README.zh.md)。
 
 桌面登录使用密码认证，Web 保留现有扫码 OAuth。桌面主窗口的 origin 守卫保持启用；
 当前没有桌面 OAuth 回流能力，不展示桌面扫码入口，不向外站授予产品 preload。
