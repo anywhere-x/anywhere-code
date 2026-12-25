@@ -220,10 +220,11 @@ describe("development readiness and owned-process supervision", () => {
   });
 });
 
-function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = []) {
+function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = [], backendEntries: string[] = []) {
   expect(fs.readdirSync(repository).sort()).toEqual([...(hasEnvFile ? [".env"] : []), "backend", "frontend", "start.sh", "tools"]);
   expect(fs.readdirSync(path.join(repository, "tools")).sort()).toEqual(["dev.mjs"]);
-  expect(fs.readdirSync(path.join(repository, "backend"))).toEqual([]);
+  // The backend directory holds exactly what the test put there: nothing, or a platform package the launcher may only read.
+  expect(fs.readdirSync(path.join(repository, "backend"))).toEqual(backendEntries);
   expect(fs.readdirSync(path.join(repository, "frontend"))).toEqual([]);
   expect(fs.readdirSync(home).sort()).toEqual(homeEntries);
   expect(fs.existsSync(path.join(records, "forbidden.log"))).toBe(false);
@@ -233,6 +234,7 @@ function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = []) 
 
 function assertApplicationCalls(result: ReturnType<typeof launch>, root: string, options: {
   port?: string; frontendPort?: string; vite?: string; runtime?: string; hasEnvFile?: boolean; redisPassword?: string; homeEntries?: string[];
+  backendEntries?: string[];
 } = {}) {
   expect(result.error, result.stderr).toBeUndefined();
   expect(result.signal, result.stderr).toBeNull();
@@ -256,7 +258,7 @@ function assertApplicationCalls(result: ReturnType<typeof launch>, root: string,
   expect(JSON.parse(fs.readFileSync(path.join(records, "before-ready.json"), "utf8"))).toEqual({ frontendExists: false });
   expect(fs.readFileSync(path.join(records, "frontend.terminated"), "utf8")).toBe("SIGTERM");
   expect(fs.existsSync(root)).toBe(false);
-  assertNoInitialization(options.hasEnvFile, options.homeEntries);
+  assertNoInitialization(options.hasEnvFile, options.homeEntries, options.backendEntries);
 }
 
 describe("development launcher delegates application startup without initializing a profile", () => {
@@ -326,6 +328,46 @@ describe("development launcher delegates application startup without initializin
     const root = path.join(directory, "environment-profile");
     assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root, DATA: path.join(directory, "unused-data"), ANYWHERE_ENGINE_RUNTIME: "0", VITE_BACKEND_URL: "http://fixture.invalid" }), root, { runtime: "0", vite: "http://fixture.invalid" });
     expect(fs.existsSync(path.join(directory, "unused-data"))).toBe(false);
+  });
+
+  // The launcher no longer builds an engine, so the question "is there a local engine to start" has
+  // two answers: the host named one, or the backend's own node_modules holds the platform package.
+  // A checkout with neither is a client of a remote engine and must not start runtime mode.
+  function installBundledEngineFixture(platform: string) {
+    const scope = path.join(repository, "backend", "node_modules", "@anywhere-x");
+    const entry = path.join(scope, "engine");
+    const platformPackage = path.join(scope, `engine-${platform}`);
+    fs.mkdirSync(path.join(entry, "src"), { recursive: true });
+    fs.mkdirSync(path.join(platformPackage, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(entry, "package.json"), JSON.stringify({ name: "@anywhere-x/engine", type: "module", exports: { ".": "./src/index.js" } }));
+    fs.writeFileSync(path.join(platformPackage, "manifest.json"), JSON.stringify({ platform: platform.split("-")[0], arch: platform.split("-")[1] }));
+    // The resolver's contract is what matters here: it succeeds exactly when the platform package it names is installed.
+    fs.writeFileSync(path.join(entry, "src", "index.js"), [
+      "import { createRequire } from 'node:module';",
+      "const require = createRequire(import.meta.url);",
+      "export async function engineExecutable() {",
+      "  const name = `@anywhere-x/engine-${process.platform}-${process.arch}`;",
+      "  return require.resolve(`${name}/manifest.json`).replace(/manifest\.json$/, 'bin/anywhere-engine');",
+      "}",
+    ].join("\n"));
+  }
+
+  it("starts runtime mode by default when the backend holds the engine platform package of this machine", () => {
+    const root = path.join(directory, "bundled-engine-profile");
+    installBundledEngineFixture(`${process.platform}-${process.arch}`);
+    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root }), root, { runtime: "1", backendEntries: ["node_modules"] });
+  });
+
+  it("stays out of runtime mode when the only installed platform package is for another machine", () => {
+    const root = path.join(directory, "foreign-platform-profile");
+    installBundledEngineFixture(process.arch === "arm64" ? "linux-x64" : "win32-arm64");
+    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root }), root, { runtime: "0", backendEntries: ["node_modules"] });
+  });
+
+  it("an explicit ANYWHERE_ENGINE_RUNTIME wins over an installed platform package in either direction", () => {
+    const root = path.join(directory, "explicit-runtime-profile");
+    installBundledEngineFixture(`${process.platform}-${process.arch}`);
+    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root, ANYWHERE_ENGINE_RUNTIME: "0" }), root, { runtime: "0", backendEntries: ["node_modules"] });
   });
 
   it("expands an explicit tilde only against the isolated HOME", () => {

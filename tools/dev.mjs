@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /** Development application supervisor. Profile creation and initialization belong to the backend. */
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 
 const filename = fileURLToPath(import.meta.url);
@@ -25,7 +26,7 @@ function loadRepositoryEnvironment(env) {
   }
 }
 
-function configureEnvironment() {
+async function configureEnvironment() {
   const env = process.env;
   loadRepositoryEnvironment(env);
   const homeDir = homedir();
@@ -36,11 +37,27 @@ function configureEnvironment() {
   env.NODE_ENV ||= "development";
   const engineBinary = env.ANYWHERE_ENGINE_BIN;
   if (engineBinary?.trim()) env.ANYWHERE_ENGINE_BIN = path.resolve(root, engineBinary);
-  env.ANYWHERE_ENGINE_RUNTIME = env.ANYWHERE_ENGINE_RUNTIME
-    || (env.ANYWHERE_ENGINE_BIN?.trim() ? "1" : "0");
+  // Runtime mode stays on when the host has not decided and this checkout has an engine to
+  // start: one the host named, or the platform package installed under backend/node_modules.
+  // A checkout that only talks to a remote engine sets ANYWHERE_ENGINE_RUNTIME=0 itself.
   env.PORT ||= "9001";
   env.VITE_BACKEND_URL ||= `http://127.0.0.1:${env.PORT}`;
   env.FRONTEND_PORT ||= "9002";
+  if (!env.ANYWHERE_ENGINE_RUNTIME) {
+    env.ANYWHERE_ENGINE_RUNTIME = env.ANYWHERE_ENGINE_BIN?.trim() || (await hasBundledEngine(path.join(root, "backend"))) ? "1" : "0";
+  }
+}
+
+/** Whether the backend's own node_modules resolves an engine for this machine, through @anywhere-x/engine. */
+async function hasBundledEngine(backendRoot) {
+  try {
+    // Resolved from the backend's own package.json, as the backend itself resolves it when it starts the engine.
+    const entry = createRequire(path.join(backendRoot, "package.json")).resolve("@anywhere-x/engine");
+    await (await import(pathToFileURL(entry).href)).engineExecutable();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function duration(name, fallback) {
@@ -133,7 +150,7 @@ async function supervise() {
   let shutdownTimeout;
   let backendPort;
   try {
-    configureEnvironment();
+    await configureEnvironment();
     backendPort = Number(process.env.PORT);
     readinessTimeout = duration("DEV_READY_TIMEOUT_MS", 45000);
     shutdownTimeout = duration("DEV_SHUTDOWN_TIMEOUT_MS", 3000);
