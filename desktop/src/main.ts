@@ -453,7 +453,7 @@ const startupTask = app.whenReady().then(async () => {
     console.log(`[desktop] 浏览器桥: http://127.0.0.1:${browserBridge.port}`);
 
     // The desktop app owns both the executable choice and its loopback port for this launch.
-    const engineExecutable = resolveEngineExecutable(app.isPackaged);
+    const engineExecutable = await resolveEngineExecutable(app.isPackaged);
     if (isWin) setupWindowsSandboxAccountIpc(ipcMain, mainWindow.webContents, productOrigin, engineExecutable);
     let enginePort: number;
     do {
@@ -479,7 +479,7 @@ const startupTask = app.whenReady().then(async () => {
     await startupGate.wait(environmentReady);
     startupGate.assertActive();
     // The packaged SDK is owned by the backend. Resolve the same copy in source and installed layouts.
-    const { upgradeEngineDatabase } = createRequire(backendEntry())("@anywhere-x/sdk-runtime") as {
+    const { upgradeEngineDatabase } = createRequire(backendEntry())("@anywhere-x/engine-runtime") as {
       upgradeEngineDatabase(options: { executablePath: string; dataDir: string; sqlitePath: string }): Promise<void>;
     };
     await startupTimings.measure("engine_database", () => upgradeEngineDatabase({
