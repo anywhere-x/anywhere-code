@@ -316,6 +316,12 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     const world = await productWithPlatformPackages(t);
     await fs.mkdir(path.dirname(path.join(root, 'backend')), { recursive: true });
     await fs.cp(path.join(world.product, 'backend'), path.join(root, 'backend'), { recursive: true });
+    // The dependency check a release runs first: a stand-in that records each call, and fails on request.
+    const pinCalls = path.join(directory, 'pin-calls.jsonl');
+    await fs.mkdir(path.join(root, 'scripts'), { recursive: true });
+    await fs.writeFile(path.join(root, 'scripts', 'check-engine-pin.mjs'),
+      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(pinCalls)}, 'check\\n');\nif (process.env.FIXTURE_PIN_FAILS) { console.error('FIXTURE_PIN_FAILS: dependency is not a locked registry version'); process.exit(1); }\n`);
+    const pinCount = async () => (await fs.readFile(pinCalls, 'utf8').catch(() => '')).split('\n').filter(Boolean).length;
     // A compiler that must never be reached stands first on PATH.
     const unused = path.join(directory, 'unused-bin');
     await fs.mkdir(unused);
@@ -325,7 +331,13 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     }
     // Run from another directory to check that default paths are resolved from the checkout.
     const run = (...args) => spawnSync(process.execPath, [path.join(copied, entry), ...args], {
-      cwd: directory, encoding: 'utf8', windowsHide: true, env: { ...process.env, PATH: `${unused}${path.delimiter}${process.env.PATH}` },
+      cwd: directory, encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, PATH: `${unused}${path.delimiter}${process.env.PATH}` },
+    });
+    // Same entry point, with the dependency check made to fail: the release must stop before building anything.
+    const runWithFailingPin = (...args) => spawnSync(process.execPath, [path.join(copied, entry), ...args], {
+      cwd: directory, encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, PATH: `${unused}${path.delimiter}${process.env.PATH}`, FIXTURE_PIN_FAILS: '1' },
     });
     const check = '--check-rust-device-runtime';
     const explicit = '--rust-device-runtime-dir';
@@ -369,6 +381,20 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     assert.equal(foreign.status, 1, foreign.stdout);
     assert.match(foreign.stderr, /does not match the engine/);
 
+    if (entry === 'package-mac.mjs') {
+      // A release first checks that the @anywhere-x dependencies are exact, locked and registry-resolved. When that
+      // check fails the release stops at once: nothing is staged, installed or built.
+      const pinBefore = await pinCount();
+      const badDependencies = runWithFailingPin('--out', path.join(directory, 'never-built-bad-deps'));
+      assert.equal(badDependencies.status, 1, badDependencies.stdout);
+      assert.match(`${badDependencies.stdout}\n${badDependencies.stderr}`, /FIXTURE_PIN_FAILS/);
+      assert.doesNotMatch(badDependencies.stdout, /→ npm |→ codesign|→ tsc/);
+      assert.equal(await pinCount(), pinBefore + 1, 'the release runs the dependency check');
+    }
+    // The Windows entry runs the same check after its Linux Device requirement and its native-host guard, so on a
+    // macOS host a release is refused before the check is reached. That a Windows release runs it is therefore not
+    // exercised here; only that a preview does not.
+
     // The release preflight, before anything is staged or built.
     const output = path.join(directory, 'never-built');
     const releaseWithoutRust = run('--out', output);
@@ -379,12 +405,17 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
       // that package is not installed on this macOS host, so the release is refused and says why.
       assert.match(releaseWithoutRust.stderr, /未安装 @anywhere-x\/device-linux-x64 平台包|--rust-device-runtime-dir/);
       // --check-app may omit the package: it is a local test install, never demanded as a release input.
+      const beforePreview = await pinCount();
       const previewWithoutRust = run('--check-app');
       assert.doesNotMatch(previewWithoutRust.stderr, /发布包必须携带配对的 Rust Linux x64 Device/);
+      assert.equal(await pinCount(), beforePreview, 'a local --check-app install does not run the dependency check');
     } else {
       // Windows keeps the release requirement: a missing package is refused before the native guard.
       assert.match(releaseWithoutRust.stderr, /发布包必须携带配对的 Rust Linux x64 Device/);
       assert.doesNotMatch(releaseWithoutRust.stderr, /Native Windows x64 packaging is required/);
+      const beforePreview = await pinCount();
+      const preview = run('--acceptance-preview');
+      assert.equal(await pinCount(), beforePreview, 'a local --acceptance-preview install does not run the dependency check');
     }
     await assert.rejects(fs.access(output), { code: 'ENOENT' });
     // An explicit package that is unavailable is refused first, on every host.

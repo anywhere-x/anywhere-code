@@ -197,6 +197,10 @@ try {
   const source = await readEngineSource(root);
   // A release always carries the Rust Linux Device; only --check-app, a local test install, may omit it.
   if (!checkAppOnly) {
+    // A release is built from registry packages only: every @anywhere-x dependency must be an exact, locked,
+    // registry-resolved version with integrity, the same in all three workspaces. Checked before anything is
+    // snapshotted or built, as the Windows entry does; a local --check-app install may skip it.
+    run(process.execPath, [path.join(root, 'scripts/check-engine-pin.mjs')]);
     // Both Linux Device inputs are checked before a snapshot is taken or anything is built, so a release that
     // cannot carry its Device fails in seconds: the explicit package must pair, or the linux platform package
     // must be installed for the release to build the package from.
