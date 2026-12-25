@@ -34,7 +34,8 @@
     "typescript": "5.7"
   },
   "dependencies": {
-    "@anywhere-x/device-protocol": "0.1.2",
+    "@anywhere-x/device-protocol": "0.1.0",
+    "@anywhere-x/engine": "0.1.0",
     "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@types/js-yaml": "^4.0.9",
