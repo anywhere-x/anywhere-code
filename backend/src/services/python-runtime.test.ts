@@ -56,7 +56,7 @@ it("locates and starts the packaged Rust Engine and its matching Device from the
     for (const key of ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "ANYWHERE_PYTHON", "ANYWHERE_SDK_TEST_PYTHON"]) vi.stubEnv(key, unavailable);
     vi.stubEnv("ANYWHERE_SDK_TEST_PYTHONPATH", undefined);
 
-    const executable = bundledPaths(resources, sourceEngine).resolveEngineExecutable(true);
+    const executable = await bundledPaths(resources, sourceEngine).resolveEngineExecutable(true);
     expect(executable).toBe(path.join(bin, engineName));
     const port = await randomFreePort();
     const { configPath } = writeEngineConfig(path.join(root, "profile"), port);
