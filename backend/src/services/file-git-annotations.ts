@@ -10,7 +10,7 @@
  * exec or a timeout only omits the annotations and never fails the file listing itself.
  */
 
-import type { DeviceExecResult } from '@anywhere-x/sdk'
+import type { DeviceExecResult } from '@anywhere-x/engine-sdk'
 
 import { GIT_REPOSITORY_ENV, NO_REPOSITORY, NO_REPOSITORY_AT_MOUNT, STOPPED_AT_MOUNT } from '../routes/gitFactsScript'
 

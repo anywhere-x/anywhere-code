@@ -1,6 +1,6 @@
 /** Forward observation frames and acknowledge each frame after the client accepts it. */
 import { Response } from "express";
-import { AGENT_STREAM_LIMITS, EngineError, type SseConnection } from "@anywhere-x/sdk";
+import { AGENT_STREAM_LIMITS, EngineError, type SseConnection } from "@anywhere-x/engine-sdk";
 
 import { getClient } from "./connection";
 import { engineErrorHttpStatus } from "./http-timeout";

@@ -1,5 +1,5 @@
 import { Router, type Request } from "express";
-import { TransportError, ProtocolError } from "@anywhere-x/sdk";
+import { TransportError, ProtocolError } from "@anywhere-x/engine-sdk";
 import type { CreateEngineConnectionInput, EditEngineConnectionInput, EngineConnectionCandidateInput, StoredEngineConnectionTestInput } from "../../../contracts/engine-connections";
 import { productConfig } from "../config";
 import { defaultUserId } from "../services/default-user";

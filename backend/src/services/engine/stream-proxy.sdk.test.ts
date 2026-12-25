@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
-import { AnywhereClient, generateKeyPair, jwtAuth } from "@anywhere-x/sdk";
+import { AnywhereClient, generateKeyPair, jwtAuth } from "@anywhere-x/engine-sdk";
 import { expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ client: null as unknown as AnywhereClient }));

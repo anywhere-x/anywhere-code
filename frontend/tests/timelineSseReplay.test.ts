@@ -15,7 +15,7 @@ import { chatViewPolicy } from "../src/view/timelinePolicy.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveOp, emptyLiveDocument, type LiveDocument, type LiveEvent, type TimelineItem } from "@anywhere-x/sdk/browser";
+import { applyLiveOp, emptyLiveDocument, type LiveDocument, type LiveEvent, type TimelineItem } from "@anywhere-x/engine-sdk/browser";
 import { TimelineSync } from "../src/composables/timelineSync.ts";
 
 // 状态类条目（与连接器 NOTICE_KINDS 同一集合；测试自持一份防循环依赖）

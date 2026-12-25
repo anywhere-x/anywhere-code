@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import { connectLocalDevice, FileWriteError, newRequestId, type AuthAuthContext, type Device,
-  type LocalDevice, type LocalDeviceReady, type OwnerScope } from '@anywhere-x/sdk';
+  type LocalDevice, type LocalDeviceReady, type OwnerScope } from '@anywhere-x/engine-sdk';
 import { productConfig } from '../config';
 import { LocalDeviceScope, localDeviceFailure as failure } from './local-device-scope';
 

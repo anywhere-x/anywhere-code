@@ -2,7 +2,7 @@
  * The send/accept path never waits on these live probes. */
 
 import { assertDeviceFactsV11, DeviceContractError, EngineError, ProtocolError, TransportError, signProductJwt,
-  fetchProductIdentity, newRequestId, type ProbeResponse, type V11Facts } from "@anywhere-x/sdk";
+  fetchProductIdentity, newRequestId, type ProbeResponse, type V11Facts } from "@anywhere-x/engine-sdk";
 import type { LocalDeviceCapability, LocalCapabilityFailureCode } from "../../../contracts/device-status";
 export type { LocalDeviceCapability } from "../../../contracts/device-status";
 import { prepareHttpDeviceDefinition, toWorkspaceDefinition } from "./device-definition";

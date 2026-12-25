@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RewindSessionFromCheckpointResponse } from "@anywhere-x/sdk";
+import type { RewindSessionFromCheckpointResponse } from "@anywhere-x/engine-sdk";
 import { SCHEMA_SQL } from "../db/schema";
 import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { createEngineSessionContextMiddleware } from "./engine-session-context";

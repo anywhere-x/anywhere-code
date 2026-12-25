@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { observationPreviews, type ObservationState } from "@anywhere-x/sdk/browser";
+import { observationPreviews, type ObservationState } from "@anywhere-x/engine-sdk/browser";
 
 import {
   TIMELINE_INVALID_RESPONSE,

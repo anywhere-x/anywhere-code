@@ -1,7 +1,7 @@
 import type { ProductToolsScope } from "./product-tools-scope";
 import { sessionReference } from "./session-references";
 import type { SessionSearchResponse } from "../../../contracts/session-search";
-import type { AnywhereClient, ObservationItem, ObservationOpening } from "@anywhere-x/sdk";
+import type { AnywhereClient, ObservationItem, ObservationOpening } from "@anywhere-x/engine-sdk";
 import { visibleProductMessage } from "./app-message";
 import { engineFailure } from "./engine/context";
 

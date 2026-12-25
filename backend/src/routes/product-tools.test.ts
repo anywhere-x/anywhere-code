@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { generateKeyPairSync } from "node:crypto";
-import { applyObservationFrame, applyObservationOpening, emptyObservation, AnywhereClient, deviceFileUri, probeProductIdentity, registerProduct, signProductJwt } from "@anywhere-x/sdk";
+import { applyObservationFrame, applyObservationOpening, emptyObservation, AnywhereClient, deviceFileUri, probeProductIdentity, registerProduct, signProductJwt } from "@anywhere-x/engine-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { productCommand } from "../../test-fixtures/product-command";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";

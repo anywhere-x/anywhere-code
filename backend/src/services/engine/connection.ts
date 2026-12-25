@@ -1,5 +1,5 @@
 /** Engine access uses request-captured immutable contexts. Historical singleton credentials are read-only evidence. */
-import { AnywhereClient, jwtAuth } from "@anywhere-x/sdk";
+import { AnywhereClient, jwtAuth } from "@anywhere-x/engine-sdk";
 import { productConfig } from "../../config";
 import { getDb } from "../../db";
 import { ENGINE_SDK_TIMEOUT_MS } from "./http-timeout";

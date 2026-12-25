@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReverseDeviceOptions } from "@anywhere-x/sdk";
+import type { ReverseDeviceOptions } from "@anywhere-x/engine-sdk";
 import { SCHEMA_SQL } from "../../db/schema";
 import { EngineCredentialVault } from "./credential-vault";
 import type { EngineContext } from "./context";

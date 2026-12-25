@@ -5,7 +5,7 @@
  * out, and `ToolCallItem.vue` re-exports it so existing import paths keep working.
  */
 
-import type { EngineReminder } from "@anywhere-x/sdk";
+import type { EngineReminder } from "@anywhere-x/engine-sdk";
 import type { ToolResultAttachment } from "../../../view/items";
 
 /** Every fact of one tool card (produced by the `toToolCallView` transform layer). */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TimelineItem } from "@anywhere-x/sdk/browser";
+import type { TimelineItem } from "@anywhere-x/engine-sdk/browser";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
 import { TimelineSync } from "../src/composables/timelineSync";
 import { chatViewPolicy } from "../src/view/timelinePolicy";

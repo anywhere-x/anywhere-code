@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { connectDevice, DeviceContractError, DeviceV11HttpError, EngineError, TransportError, type ProbeResponse, type WorkspaceDefinition } from "@anywhere-x/sdk";
+import { connectDevice, DeviceContractError, DeviceV11HttpError, EngineError, TransportError, type ProbeResponse, type WorkspaceDefinition } from "@anywhere-x/engine-sdk";
 import type { RequestHandler, Response } from "express";
 import type { DeviceShareConfiguration, DeviceShareImportResult } from "../../../contracts/device-catalog";
 import { productConfig } from "../config";

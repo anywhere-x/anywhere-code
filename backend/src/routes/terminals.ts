@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import type { Device } from "@anywhere-x/sdk";
+import type { Device } from "@anywhere-x/engine-sdk";
 import { getDb } from "../db";
 import { resolveRequestUserId } from "../middleware/auth";
 import { connectProductDevice, connectTerminalDevice, forgetTerminalDevice, rememberOpenedTerminalDevice, terminalDeviceFacts } from "../services/device-runtime-client";

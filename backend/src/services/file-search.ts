@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { DeviceFiles, FileEntry } from '@anywhere-x/sdk'
+import type { DeviceFiles, FileEntry } from '@anywhere-x/engine-sdk'
 import type { FileSearchRequest, FileSearchResult } from '../../../contracts/file-search'
 import { engineErrorResponse, invalidArgument } from './engine-errors'
 

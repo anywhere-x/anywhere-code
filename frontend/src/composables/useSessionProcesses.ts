@@ -1,5 +1,5 @@
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, unref, watch, type MaybeRef } from "vue";
-import type { ProcessDirectoryEntry, ProcessDirectoryOpening } from "@anywhere-x/sdk";
+import type { ProcessDirectoryEntry, ProcessDirectoryOpening } from "@anywhere-x/engine-sdk";
 import { sessions, type ActiveProcessItem } from "../api";
 import { onEngineSelectionChange } from "../services/engineSelection";
 import { onUserScopeChange, onUserScopeReset, userScopeKnown, userScopeOwner, userScopeVersion } from "../utils/userScope";

@@ -19,7 +19,7 @@ import { Router } from "express";
 import { htmlActionText, readHtmlAction } from "../services/html-action";
 import { escapeXmlText, USER_TEXT_FORMAT_KEY, USER_XML_TEXT_FORMAT, wrapAppMessage } from "../services/app-message";
 import type { AnywhereMessageSource } from "../../../contracts/product-tools";
-import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/sdk";
+import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/engine-sdk";
 
 import { getDb } from "../db";
 import { buildModelConfigFromModelId } from "../services/model-config";
@@ -1081,7 +1081,7 @@ router.post("/subagents/stop", async (req, res) => {
     sendError(req, res, 400, { code: "AGENT_ID_REQUIRED" });
     return;
   }
-    // The engine route for stopping a subagent exists (POST /sessions/create/subagents/stop), but the @anywhere-x/sdk the product
+    // The engine route for stopping a subagent exists (POST /sessions/create/subagents/stop), but the @anywhere-x/engine-sdk the product
     // depends on does not yet have a release with stopSubagent. So the capability is probed: once the SDK is
     // upgraded this code works unchanged; today it tells the caller plainly that the capability has not shipped,
     // instead of letting them hit a route that does not exist.

@@ -11,7 +11,7 @@ import {
   type ObservationHistoryReset,
   type ObservationOpening,
   type ObservationRunDetail,
-} from "@anywhere-x/sdk/browser";
+} from "@anywhere-x/engine-sdk/browser";
 
 import { authedFetch, BASE } from "../../api";
 import { t } from "../../composables/useLocale";

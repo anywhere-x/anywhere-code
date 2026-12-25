@@ -9,7 +9,7 @@ import { chatViewPolicy } from "../src/view/timelinePolicy.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import { projectEntries } from "./fixtures/chatProjection";
 import type { TimelineNode } from "@anywhere-x/conversation-skeleton";
 

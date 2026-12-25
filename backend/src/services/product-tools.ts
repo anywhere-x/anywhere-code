@@ -8,7 +8,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { getDb } from "../db";
 import { productConfig } from "../config";
 import { PRODUCT_TOOLS_MCP_NAME, type EngineMcpConfig } from "./subagents/contracts";
-import type { McpCallMeta } from "@anywhere-x/sdk";
+import type { McpCallMeta } from "@anywhere-x/engine-sdk";
 import type { ProductQuestion } from "../../../contracts/product-tools";
 import type { EngineContext } from "./engine/context";
 import { currentEngineRequest } from "./engine/request-context";

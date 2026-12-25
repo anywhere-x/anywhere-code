@@ -1,4 +1,4 @@
-import type { DeviceResultsByOperation, ProcessLogEvent } from "@anywhere-x/sdk";
+import type { DeviceResultsByOperation, ProcessLogEvent } from "@anywhere-x/engine-sdk";
 import { captureTerminalInputRecovery } from "./terminalInputRecovery";
 
 // Device v11 limits the full JSON frame to 32 MiB, with no smaller terminal.input field limit.

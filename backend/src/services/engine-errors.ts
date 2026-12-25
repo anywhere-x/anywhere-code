@@ -1,5 +1,5 @@
 /**
-  * The HTTP outbound shape for engine exceptions: turns the three `@anywhere-x/sdk` exception kinds into the route layer's
+  * The HTTP outbound shape for engine exceptions: turns the three `@anywhere-x/engine-sdk` exception kinds into the route layer's
   * `{error, code, retryable}` response.
  *
   * Why a separate file: the device domain (files/devices) and resource publishing share one error surface, and two
@@ -13,7 +13,7 @@
  */
 
 import type { Response } from "express";
-import { EngineError, ProtocolError, TransportError, DeviceV11HttpError } from "@anywhere-x/sdk";
+import { EngineError, ProtocolError, TransportError, DeviceV11HttpError } from "@anywhere-x/engine-sdk";
 
 import { EngineNotRegisteredError } from "./engine/errors";
 import { engineErrorHttpStatus } from "./engine/http-timeout";

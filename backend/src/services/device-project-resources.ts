@@ -1,5 +1,5 @@
 import path from "node:path";
-import { DeviceClient, newRequestId, type Device } from "@anywhere-x/sdk";
+import { DeviceClient, newRequestId, type Device } from "@anywhere-x/engine-sdk";
 import { connectProductDevice } from "./device-runtime-client";
 import { ProductLocalDevice } from "./local-device-runtime";
 import { emptyProjectResources, parseFrontmatter, type ProjectResources } from "./project-resource-types";

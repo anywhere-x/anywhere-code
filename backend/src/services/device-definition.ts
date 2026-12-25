@@ -1,5 +1,5 @@
 /** Project the product catalogue into request-owned Engine device definitions. */
-import type { DeviceDefinition, WorkspaceDefinition } from "@anywhere-x/sdk";
+import type { DeviceDefinition, WorkspaceDefinition } from "@anywhere-x/engine-sdk";
 import { productConfig } from "../config";
 import { getDb } from "../db";
 import { requireDeviceDataRoot } from "./device-data-root";

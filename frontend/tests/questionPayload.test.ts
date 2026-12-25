@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProductQuestion } from "../../contracts/product-tools";
 import { parseQuestionPayload, questionAnswers, serializeQuestionAnswers } from "../src/components/chat/questionPayload";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import { projectEntries, projectWithLive } from "./fixtures/chatProjection";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
 import { toToolCallView } from "../src/view/contentAdapter";

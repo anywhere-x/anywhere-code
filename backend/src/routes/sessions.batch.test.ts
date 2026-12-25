@@ -6,7 +6,7 @@ import path from "node:path";
 import request from "supertest";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TransportError, type SessionArchiveRequest, type SessionLifecycleRequest } from "@anywhere-x/sdk";
+import { TransportError, type SessionArchiveRequest, type SessionLifecycleRequest } from "@anywhere-x/engine-sdk";
 import { SCHEMA_SQL } from "../db/schema";
 
 const state = vi.hoisted(() => ({
@@ -20,8 +20,8 @@ vi.mock("../config", async original => {
   const actual = await original<typeof import("../config")>();
   return { ...actual, productConfig: { ...actual.productConfig, auth: { ...actual.productConfig.auth, authEnabled: true } } };
 });
-vi.mock("@anywhere-x/sdk", async original => {
-  const actual = await original<typeof import("@anywhere-x/sdk")>();
+vi.mock("@anywhere-x/engine-sdk", async original => {
+  const actual = await original<typeof import("@anywhere-x/engine-sdk")>();
   return { ...actual, AnywhereClient: class {
     constructor(private readonly options: { baseUrl: string; auth(): unknown }) {}
     archiveSessionNext(input: SessionArchiveRequest) { this.options.auth(); return state.archive(this.options.baseUrl, input); }

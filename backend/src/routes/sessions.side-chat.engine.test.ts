@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { registerProduct, sealValue, type AnywhereClient, type RequestConfig } from "@anywhere-x/sdk";
+import { registerProduct, sealValue, type AnywhereClient, type RequestConfig } from "@anywhere-x/engine-sdk";
 import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { loopbackTlsFixture, startRustConversationFixture, startRustHttpsDevice } from "../../test-fixtures/rust-backend";
 import { SCHEMA_SQL } from "../db/schema";

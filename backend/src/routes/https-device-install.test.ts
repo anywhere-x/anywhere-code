@@ -6,7 +6,7 @@ import { createServer as createHttpsServer, request as httpsRequest, type Server
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
-import { AnywhereClient, registerProduct } from "@anywhere-x/sdk";
+import { AnywhereClient, registerProduct } from "@anywhere-x/engine-sdk";
 import Database from "better-sqlite3";
 import express from "express";
 import { Server as SshServer, utils, type Connection } from "ssh2";

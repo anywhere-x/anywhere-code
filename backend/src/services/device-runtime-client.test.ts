@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import type { ConnectDeviceOptions, Device } from "@anywhere-x/sdk";
+import type { ConnectDeviceOptions, Device } from "@anywhere-x/engine-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
 import { connectProductDevice, connectTerminalDevice, forgetTerminalDevice, rememberOpenedTerminalDevice, terminalDeviceFacts,
@@ -12,8 +12,8 @@ import { resolveStandaloneWorkspaceSelection } from "./standalone-workspace";
 const state = vi.hoisted(() => ({ db: undefined as Database.Database | undefined, create: vi.fn(), connect: vi.fn(), resolve: vi.fn(), token: vi.fn(), sshEndpoint: vi.fn() }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
 vi.mock("./ssh-device-host", () => ({ sshDeviceEndpoint: state.sshEndpoint }));
-vi.mock("@anywhere-x/sdk", async importOriginal => ({
-  ...await importOriginal<typeof import("@anywhere-x/sdk")>(),
+vi.mock("@anywhere-x/engine-sdk", async importOriginal => ({
+  ...await importOriginal<typeof import("@anywhere-x/engine-sdk")>(),
   connectLocalDevice: (...args: unknown[]) => state.create(...args),
   connectDevice: (...args: unknown[]) => state.connect(...args),
 }));

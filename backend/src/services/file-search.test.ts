@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Device } from '@anywhere-x/sdk'
+import type { Device } from '@anywhere-x/engine-sdk'
 import { searchDeviceFiles } from './file-search'
 const deferred = <T>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes }); return { promise, resolve } }
 const dir = (path: string) => ({ exists: true, type: 'dir', resolved_path: path })

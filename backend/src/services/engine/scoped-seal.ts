@@ -1,4 +1,4 @@
-import { sealValue } from "@anywhere-x/sdk";
+import { sealValue } from "@anywhere-x/engine-sdk";
 import { engineContextKey, engineFailure, type EngineContext } from "./context";
 import { identityFetch, type EngineIdentitySDK } from "./identity";
 interface Entry { value?: string; expiresAt: number; pending?: Promise<string> }

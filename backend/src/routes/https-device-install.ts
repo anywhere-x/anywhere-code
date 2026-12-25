@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isIPv6 } from "node:net";
 import { Router, type Request, type Response } from "express";
-import { EngineError, TransportError } from "@anywhere-x/sdk";
+import { EngineError, TransportError } from "@anywhere-x/engine-sdk";
 import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
 import type { Client } from "ssh2";
 import type { HttpsDeviceCreateAccountResult, HttpsDeviceHostCheckResult, HttpsDeviceInstallResult } from "../../../contracts/device-catalog";

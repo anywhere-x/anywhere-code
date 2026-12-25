@@ -1,4 +1,4 @@
-import type { SessionSearchHit } from "@anywhere-x/sdk";
+import type { SessionSearchHit } from "@anywhere-x/engine-sdk";
 import { escapeXmlText, visibleProductMessage } from "./app-message";
 import { randomUUID } from "node:crypto";
 import { SESSION_METADATA_FROM, SESSION_PROJECT_ID } from "../db/session-catalog";

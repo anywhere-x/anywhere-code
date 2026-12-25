@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import * as Vue from "vue";
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import * as contextDetailView from "../src/components/chat/contextDetailView";
 import type { ContextCard, ContextDetailData, ContextMedia, ContextWireProjection } from "../src/api";
 import * as locale from "../src/composables/useLocale";
@@ -112,7 +112,7 @@ function mountContextDetail(data: Vue.Ref<ContextDetailData>) {
   const Empty = Vue.defineComponent(() => () => null);
   const modules: Record<string, unknown> = {
     vue: Vue,
-    "@anywhere-x/sdk/browser": { parseDeviceFileUri },
+    "@anywhere-x/engine-sdk/browser": { parseDeviceFileUri },
     "../../icons/element": { CircleCloseFilled: Empty },
     "./ChatIcon.vue": Empty,
     "./ContextModelEntry.vue": Empty,

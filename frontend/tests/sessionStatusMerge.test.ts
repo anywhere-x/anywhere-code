@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import * as Pinia from "pinia";
 import * as Vue from "vue";
 import { mergeSessionStatuses, sessionDotState } from "../src/composables/useSessionStatus";
-import type { ObservationSnapshot, SessionStatusSummary } from "@anywhere-x/sdk";
+import type { ObservationSnapshot, SessionStatusSummary } from "@anywhere-x/engine-sdk";
 import type { SessionItem, SessionStatusItem } from "../src/api";
 import { sessionAttention, mergeSessionMetadata, sessionRunIconState } from "../src/utils/sessionStatus";
 import { sessionActivityAt, sortSessionsByActivity } from "../src/utils/sessionActivity";

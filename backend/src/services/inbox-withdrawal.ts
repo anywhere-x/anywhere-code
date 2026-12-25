@@ -1,4 +1,4 @@
-import { EngineError } from "@anywhere-x/sdk";
+import { EngineError } from "@anywhere-x/engine-sdk";
 import type { SessionWithdrawalResponseDTO } from "../../../contracts/session-withdrawal";
 import { getDb } from "../db";
 import { ownerDefaultAgentId } from "./agent-service";

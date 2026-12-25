@@ -30,8 +30,8 @@ vi.mock("../config", async importOriginal => {
   const actual = await importOriginal<typeof import("../config")>();
   return { ...actual, productConfig: { ...actual.productConfig, auth: { ...actual.productConfig.auth, authEnabled: true } } };
 });
-vi.mock("@anywhere-x/sdk", async importOriginal => {
-  const actual = await importOriginal<typeof import("@anywhere-x/sdk")>();
+vi.mock("@anywhere-x/engine-sdk", async importOriginal => {
+  const actual = await importOriginal<typeof import("@anywhere-x/engine-sdk")>();
   return { ...actual, AnywhereClient: class {
     constructor(private readonly options: { baseUrl: string; auth(): unknown }) {}
     async createSessionNext(...args: unknown[]) {

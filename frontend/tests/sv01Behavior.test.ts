@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import { findRewindCheckpoint, projectEntries, toItem } from "./fixtures/chatProjection";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
 import { answerView, thinkingView } from "../src/view/entryViews";

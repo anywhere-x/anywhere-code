@@ -3,7 +3,7 @@ import { ScopedEngineClients } from "./scoped-clients";
 import type { EngineContext } from "./context";
 import type { EngineIdentitySDK } from "./identity";
 import type { EngineCredentialVault } from "./credential-vault";
-vi.mock("@anywhere-x/sdk", async original => ({ ...await original<typeof import("@anywhere-x/sdk")>(), AnywhereClient: class { constructor(readonly options: { auth(): unknown }) {} health() { return this.options.auth(); } } }));
+vi.mock("@anywhere-x/engine-sdk", async original => ({ ...await original<typeof import("@anywhere-x/engine-sdk")>(), AnywhereClient: class { constructor(readonly options: { auth(): unknown }) {} health() { return this.options.auth(); } } }));
 function context(id: string): EngineContext {
   return { context_id: id, request_id: "r", captured_at: "", principal: { owner_user_id: "local-user", authentication_mode: "authenticated_user", principal_epoch: "1" }, connection: { connection_id: "a", owner_user_id: "local-user", name: "A", kind: "manual_remote", endpoint: "https://a.test", product_id: "prod", connection_revision: "1", product_auth_version: "2", product_key_version: "3", state: "active", credential_configured: true, configuration_sharing_allowed: false, created_at: "", updated_at: "", credential_ref: "handle", transport_key_revision: "spki", engine_api_version: "1", client_sdk_version: "0.4.0", endpoint_policy: "verified_https", principal_scope: "user", engine_subject: "remote-account" }, target: { scope: "agent_session", product_session_id: id, owner_user_id: "local-user", connection_id: "a", product_id: "prod", engine_session_id: `engine-${id}`, main_agent_id: "main", binding_revision: "1" } };
 }

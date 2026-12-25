@@ -7,7 +7,7 @@ import { get as httpsGet } from "node:https";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
-import { AnywhereClient, registerProduct } from "@anywhere-x/sdk";
+import { AnywhereClient, registerProduct } from "@anywhere-x/engine-sdk";
 import type { HttpsDeviceRuntimeAction } from "../../../contracts/device-catalog";
 import Database from "better-sqlite3";
 import express from "express";

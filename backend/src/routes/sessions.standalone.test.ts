@@ -5,7 +5,7 @@ import { rootCertificates } from "node:tls";
 import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
-import { DeviceV11HttpError, deviceFileUri } from "@anywhere-x/sdk";
+import { DeviceV11HttpError, deviceFileUri } from "@anywhere-x/engine-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
 import type { EngineRequestScope } from "../services/engine/request-context";

@@ -1,4 +1,4 @@
-import type { AnywhereClient } from "@anywhere-x/sdk";
+import type { AnywhereClient } from "@anywhere-x/engine-sdk";
 import { mapWithConcurrency } from "./concurrency";
 import { engineBackendServices } from "./engine/backend-context";
 import type { EngineContext, TrustedEnginePrincipal } from "./engine/context";

@@ -1,7 +1,7 @@
 /** Product file routes use the operations of the selected device. */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import multer from 'multer'
-import type { FileEntry, FileStat } from '@anywhere-x/sdk'
+import type { FileEntry, FileStat } from '@anywhere-x/engine-sdk'
 import { safeStreamWrite, waitForDrainOrClose } from '../services/engine/sse-write'
 import { requireDeviceForEngine } from '../services/device-resolver'
 import { rejectRetiredSshDevice } from '../services/device-definition'

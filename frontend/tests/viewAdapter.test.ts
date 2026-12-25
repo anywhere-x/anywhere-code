@@ -17,7 +17,7 @@ import { toFileView, toShellView, toToolCallView } from "../src/view/contentAdap
 import { TimelineSync } from "../src/composables/timelineSync.ts";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
 import { deriveRows } from "@anywhere-x/conversation-skeleton";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 
 function entry(kind: string, payload: Record<string, unknown>, seq = 1, runId: string | null = "r1"): TimelineItem {
   return { seq, idx: 0, entry_key: `${kind}-${seq}`, last_seq: seq, rev: 1, run_id: runId, step: null, kind, payload };

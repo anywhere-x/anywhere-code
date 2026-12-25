@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { BackgroundMessage } from "@anywhere-x/sdk";
+import type { BackgroundMessage } from "@anywhere-x/engine-sdk";
 import type { ContextDetailData, SessionConfig } from "../src/api";
 import { adoptUserScope } from "../src/utils/userScope";
 

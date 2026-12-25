@@ -8,7 +8,7 @@
  *   ANYWHERE_ENGINE_BIN=<engine> ANYWHERE_DEVICE_BIN=<device> npx vitest run --config <frozen>/vitest.frozen.mts <this>
  */
 import { afterAll, expect, it, vi } from "vitest";
-import { AnywhereClient, RequestConfigValidationError, deviceFileUri, registerProduct, sealValue } from "@anywhere-x/sdk";
+import { AnywhereClient, RequestConfigValidationError, deviceFileUri, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
 import { startRustConversationFixture } from "../../test-fixtures/rust-backend";
 import { startLoopbackModel, type LoopbackModelFixture } from "../../test-fixtures/loopback-model";
 
@@ -27,7 +27,7 @@ async function startArm(): Promise<Arm> {
   const loopback = await startLoopbackModel({ [PARENT_WIRE]: PARENT_TURNS, [CHILD_WIRE]: [{ text: CHILD_RESULT }, { text: CHILD_RESULT }] });
   const fixture = await startRustConversationFixture("spawn-arms", { startModel: async () => loopback });
   const registered = await registerProduct({ baseUrl: fixture.engineBase, name: "isolated-product-spawn-arms" });
-  const { jwtAuth, probeProductIdentity } = await import("@anywhere-x/sdk");
+  const { jwtAuth, probeProductIdentity } = await import("@anywhere-x/engine-sdk");
   const client = new AnywhereClient({ baseUrl: fixture.engineBase, authorizationContextId: "spawn-arms", auth: jwtAuth(registered.private_key_pem, registered.product_id, { productAuthVersion: "1", productKeyVersion: "1" }) });
   const publicKey = (await probeProductIdentity({ baseUrl: fixture.engineBase, privateKeyPem: registered.private_key_pem, productId: registered.product_id })).discovery.public_key_pem;
   return { fixture, loopback, client, publicKey };

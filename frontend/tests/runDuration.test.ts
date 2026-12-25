@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { formatElapsed, runElapsedMs, runFootView } from "../src/view/panelViews.ts";
 import { toItem } from "./fixtures/chatProjection";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import type { TimelineRun } from "@anywhere-x/conversation-skeleton";
 
 test("工作耗时：秒级时刻之差换成毫秒", () => {

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackgroundMessage, ContextEntriesResponse, PermissionInput } from "@anywhere-x/sdk";
+import type { BackgroundMessage, ContextEntriesResponse, PermissionInput } from "@anywhere-x/engine-sdk";
 import { SCHEMA_SQL } from "../db/schema";
 
 const state = vi.hoisted(() => ({
@@ -40,8 +40,8 @@ vi.mock("../config", async original => {
     },
   };
 });
-vi.mock("@anywhere-x/sdk", async original => {
-  const actual = await original<typeof import("@anywhere-x/sdk")>();
+vi.mock("@anywhere-x/engine-sdk", async original => {
+  const actual = await original<typeof import("@anywhere-x/engine-sdk")>();
   return { ...actual, AnywhereClient: class {
     constructor(private options: { baseUrl: string; auth(): unknown }) {}
     private call(method: string, args: unknown[]) {

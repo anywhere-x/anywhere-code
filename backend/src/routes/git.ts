@@ -1,7 +1,7 @@
 /** Git facts on the selected device. The device OS selects the fixed script, and cwd is passed separately. */
 
 import { Router } from 'express'
-import type { DeviceExecResult } from '@anywhere-x/sdk'
+import type { DeviceExecResult } from '@anywhere-x/engine-sdk'
 
 import { invalidArgument, sendEngineError } from '../services/engine-errors'
 import { resolveRequestUserId } from '../middleware/auth'

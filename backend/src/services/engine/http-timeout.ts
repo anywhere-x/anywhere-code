@@ -1,7 +1,7 @@
 /**
   * Injecting a timeout into the SDK's free functions.
  *
-  * Why this exists: the `AnywhereClient` constructor in `@anywhere-x/sdk` takes `timeoutMs`, but the three free
+  * Why this exists: the `AnywhereClient` constructor in `@anywhere-x/engine-sdk` takes `timeoutMs`, but the three free
   * functions `fetchTransportKey` / `registerProduct` / `rotateProductKey` **take no `signal` and carry no timeout
   * of their own**. When the engine accepts the TCP connection but never answers (restarting, busy with another
   * request, a front proxy is down) they never resolve, which surfaces as "sending a message spins forever" or
@@ -11,7 +11,7 @@
   * It is a separate file to avoid a `connection.ts` ↔ `seal.ts` circular dependency.
  */
 
-import { EngineError } from "@anywhere-x/sdk";
+import { EngineError } from "@anywhere-x/engine-sdk";
 
 /** Default timeout for engine calls (ms); same unit as `ENGINE_SDK_TIMEOUT_MS`. */
 export const ENGINE_SDK_TIMEOUT_MS = 60_000;

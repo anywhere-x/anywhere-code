@@ -1,4 +1,4 @@
-import type { AnywhereClient, RespondToSessionBlockRequest } from "@anywhere-x/sdk";
+import type { AnywhereClient, RespondToSessionBlockRequest } from "@anywhere-x/engine-sdk";
 import type { ProductQuestion, ProductQuestionAnswer } from "../../../contracts/product-tools";
 import { engineBackendServices } from "./engine/backend-context";
 import { getClient } from "./engine/connection";

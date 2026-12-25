@@ -5,13 +5,13 @@ import { projectActiveSubagents, projectFinishedFromSnapshot } from '../src/comp
 import { dispatchCardStatus, indexDispatchFacts } from '../src/components/chat/dispatchCardView'
 import { subagentDispatchView } from '../src/components/chat/toolCallView'
 import { resolveFocusTarget, subagentRuntimeAppearance } from '../src/components/chat/subagentView'
-import { applyObservationFrame, applyObservationOpening, emptyObservation } from "@anywhere-x/sdk/browser";
+import { applyObservationFrame, applyObservationOpening, emptyObservation } from "@anywhere-x/engine-sdk/browser";
 import { projectSessionLive } from "@anywhere-x/conversation-data/observation";
 import { projectAgent, projectSessionObservation, projectSubagentRows } from "../src/services/timeline/projection.ts";
 import { projectWithLive } from "./fixtures/chatProjection";
 import { chatViewPolicy } from "../src/view/timelinePolicy.ts";
 
-function observeCollections(fields: Partial<import("@anywhere-x/sdk/browser").ObservationSnapshot>) {
+function observeCollections(fields: Partial<import("@anywhere-x/engine-sdk/browser").ObservationSnapshot>) {
   const opening = applyObservationOpening(emptyObservation("session"), {
     observation_cursor: "collections", before: null, items: [],
     snapshot: {

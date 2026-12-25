@@ -1,6 +1,6 @@
 /** Product labels for device-discovered directories. OS discovery belongs to the device, never this backend. */
 import path from 'node:path'
-import type { Device } from '@anywhere-x/sdk'
+import type { Device } from '@anywhere-x/engine-sdk'
 import type { SupportedLang } from '../i18n/negotiate'
 import { renderError } from '../i18n/messages'
 

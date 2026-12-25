@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { Response } from "express";
-import { AGENT_STREAM_LIMITS, EngineError, ProtocolError } from "@anywhere-x/sdk";
+import { AGENT_STREAM_LIMITS, EngineError, ProtocolError } from "@anywhere-x/engine-sdk";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const { open } = vi.hoisted(() => ({ open: vi.fn() }));

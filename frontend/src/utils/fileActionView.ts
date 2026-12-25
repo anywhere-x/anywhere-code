@@ -7,7 +7,7 @@
  * Vue runtime (frontend tests use node:test + esbuild, no DOM and no mounted components).
  */
 
-import type { EngineReminder, ToolCardPayload } from "@anywhere-x/sdk";
+import type { EngineReminder, ToolCardPayload } from "@anywhere-x/engine-sdk";
 import { t } from "../composables/useLocale";
 import { parsePartialJsonObject } from "./partialJsonObject";
 

@@ -17,8 +17,8 @@ const state = vi.hoisted(() => ({ db: null as unknown as Database.Database,
   local: vi.fn(), connectHttps: vi.fn(), connectLocal: vi.fn(), httpsCapabilities: vi.fn(), endpoint: "https://runtime.example.test" }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
 vi.mock("../middleware/auth", () => ({ resolveRequestUserId: (req: express.Request) => req.get("X-User-Id") || "alice" }));
-vi.mock("@anywhere-x/sdk", async importOriginal => ({
-  ...await importOriginal<typeof import("@anywhere-x/sdk")>(),
+vi.mock("@anywhere-x/engine-sdk", async importOriginal => ({
+  ...await importOriginal<typeof import("@anywhere-x/engine-sdk")>(),
   connectDevice: state.connectHttps,
   connectLocalDevice: state.connectLocal,
 }));

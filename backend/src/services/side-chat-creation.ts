@@ -1,4 +1,4 @@
-import { parseDeviceFileUri, type BackgroundMessage, type PermissionInput } from "@anywhere-x/sdk";
+import { parseDeviceFileUri, type BackgroundMessage, type PermissionInput } from "@anywhere-x/engine-sdk";
 import type { SessionWorkspaceDTO } from "../../../contracts/session-workspaces";
 import { getDb } from "../db";
 import { buildModelConfigFromModelId } from "./model-config";

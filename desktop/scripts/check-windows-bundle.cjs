@@ -135,7 +135,7 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
     const profile = profilePaths.get('userData');
     assert.equal(profile, path.join(profileParent, '.anywhere-code'));
     const packagedRequire = createRequire(path.join(root, 'backend/package.json'));
-    const sdk = await import(pathToFileURL(packagedRequire.resolve('@anywhere-x/sdk')).href);
+    const sdk = await import(pathToFileURL(packagedRequire.resolve('@anywhere-x/engine-sdk')).href);
     await import(pathToFileURL(packagedRequire.resolve('@anywhere-x/device-protocol')).href);
     const device = await sdk.connectLocalDevice({ executablePath: native.files.device,
       deviceId: 'package-check', root: data, authContext: {

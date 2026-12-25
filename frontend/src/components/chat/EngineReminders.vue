@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import type { EngineReminder } from "@anywhere-x/sdk";
+import type { EngineReminder } from "@anywhere-x/engine-sdk";
 import { resourceFileLink } from "../../utils/markdownLinks";
 import MarkdownRenderer from "./MarkdownRenderer.vue";
 defineProps<{ notes?: EngineReminder[] }>();

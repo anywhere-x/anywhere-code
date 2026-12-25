@@ -1,4 +1,4 @@
-import { newRequestId, type Device, type EngineWsDevice } from "@anywhere-x/sdk";
+import { newRequestId, type Device, type EngineWsDevice } from "@anywhere-x/engine-sdk";
 import type { EngineConnectionDTO } from "../../../contracts/engine-connections";
 import { requireDeviceDataRoot } from "./device-data-root";
 import { toWorkspaceDefinition } from "./device-definition";

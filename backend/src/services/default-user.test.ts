@@ -20,7 +20,7 @@ vi.mock("../config", () => ({
 
 import { resolveRequestUserId } from "../middleware/auth";
 import { defaultUserId } from "./default-user";
-import { signJwt } from "@anywhere-x/sdk";
+import { signJwt } from "@anywhere-x/engine-sdk";
 
 describe("default user", () => {
   it("takes the configured defaultUserId", () => {

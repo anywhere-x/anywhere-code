@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHostedDevice } from "@anywhere-x/device";
-import type { ReverseDeviceOptions } from "@anywhere-x/sdk";
+import type { ReverseDeviceOptions } from "@anywhere-x/engine-sdk";
 import { SCHEMA_SQL } from "../../db/schema";
 import type { EngineIdentitySDK } from "./identity";
 import { closeEngineReverseDevices, engineBackendServices, hostPrincipal, installEngineBackendServicesForTests, startEngineReverseDevices } from "./backend-context";

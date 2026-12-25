@@ -73,7 +73,7 @@ beforeEach(async () => {
   const services = fixtureEngineServices(state.db, fixture.deviceRoot);
   installEngineBackendServicesForTests(services);
   const principal = { owner_user_id: "local-user", authentication_mode: "trusted_local_single_user", principal_epoch: "1" } as const;
-  const { registerProduct } = await import("@anywhere-x/sdk");
+  const { registerProduct } = await import("@anywhere-x/engine-sdk");
   const registered = await registerProduct({ baseUrl: fixture.engineBase, name: "isolated-product-path" });
   const connection = await services.directory.ensureBuiltin(principal, { name: "Fixture Engine", endpoint: fixture.engineBase, product_id: registered.product_id, private_key_pem: registered.private_key_pem });
   const context = services.resolver.resolveForNewSession(principal, { connection_id: connection.connection_id, window_id: "fixture", selection_revision: "1", request_id: "fixture" });

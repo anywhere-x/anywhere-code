@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
-import { EngineError } from "@anywhere-x/sdk";
+import { EngineError } from "@anywhere-x/engine-sdk";
 
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ workspace: Record<string, unknown>; request: Record<string, unknown> }>,
@@ -344,7 +344,7 @@ describe("GET /api/git/status outbound shape and parameters", () => {
   });
 
   it("engine unreachable: the error surface passes through as usual (not 200)", async () => {
-    const { TransportError } = await import("@anywhere-x/sdk");
+    const { TransportError } = await import("@anywhere-x/engine-sdk");
     state.exec = () => Promise.reject(new TransportError("connect ECONNREFUSED"));
 
     const res = await request(makeApp()).get("/api/git/status").query({ device_id: "local", path: "/repo" });

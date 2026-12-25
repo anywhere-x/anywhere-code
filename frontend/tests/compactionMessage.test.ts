@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import type { MessageItem } from "../src/api";
 import { compactionRequestView, isCompactionRequest } from "../src/components/chat/compactionMessage";
 import { projectInboxItem, pendingUserNodes } from "@anywhere-x/conversation-data";

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { connectDevice, type AuthAuthContext, type Device, type DeviceClient, type DeviceFacts, type LocalDeviceReady } from '@anywhere-x/sdk';
+import { connectDevice, type AuthAuthContext, type Device, type DeviceClient, type DeviceFacts, type LocalDeviceReady } from '@anywhere-x/engine-sdk';
 import { assertHttpDeviceCurrent, httpCredentialForDevice } from './http-device-config';
 import { normalizeDeviceTlsCa } from './device-tls-config';
 import { requireDeviceForEngine, type DeviceDetail } from './device-resolver';

@@ -3,7 +3,7 @@
  * Only field renaming and null normalization happen here; item classification and structural projection are handled by the Harness conversation packages.
  */
 
-import type { AgentPermission, MessageMetadata } from "@anywhere-x/sdk";
+import type { AgentPermission, MessageMetadata } from "@anywhere-x/engine-sdk";
 import type { SubagentTodoItem } from "../../api";
 
 /** One todo list entry (taken from `AgentSnapshot.todos`, sourced from the tool's TodoWrite state). */

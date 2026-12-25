@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EngineError, DeviceV11HttpError } from '@anywhere-x/sdk';
+import { EngineError, DeviceV11HttpError } from '@anywhere-x/engine-sdk';
 import { engineErrorResponse } from './engine-errors';
 
 describe('resource authentication errors cannot sign out the product user', () => {

@@ -1,4 +1,4 @@
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 /**
  * File reference Markdown link:
  * `[filename](file://deviceId/absolute/path[/][:line])` — deviceId occupies the host slot of a

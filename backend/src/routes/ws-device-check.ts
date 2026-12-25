@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { newRequestId } from "@anywhere-x/sdk";
+import { newRequestId } from "@anywhere-x/engine-sdk";
 import type { WsDeviceCheckFailure, WsDeviceCheckResult } from "../../../contracts/device-catalog";
 import { resolveRequestUserId } from "../middleware/auth";
 import { normalizeDeviceRoot } from "../services/device-data-root";

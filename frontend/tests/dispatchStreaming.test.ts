@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyLiveOp, emptyLiveDocument } from "@anywhere-x/sdk/browser";
+import { applyLiveOp, emptyLiveDocument } from "@anywhere-x/engine-sdk/browser";
 import { projectWithLive, toItem } from "./fixtures/chatProjection";
 import { chatViewPolicy } from "../src/view/timelinePolicy.ts";
 import { toToolCallView } from "../src/view/contentAdapter.ts";

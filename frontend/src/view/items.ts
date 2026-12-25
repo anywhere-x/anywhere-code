@@ -5,7 +5,7 @@
  * building data and writing renderers, and take no part in any skeleton decision.
  */
 
-import type { ToolCardPayload, EngineReminder, McpSourceFailure, ToolFailure } from "@anywhere-x/sdk";
+import type { ToolCardPayload, EngineReminder, McpSourceFailure, ToolFailure } from "@anywhere-x/engine-sdk";
 import type { TimelineNode, TimelineRun } from "@anywhere-x/conversation-skeleton";
 import type { ToolCall } from "../components/chat/toolcards/types";
 

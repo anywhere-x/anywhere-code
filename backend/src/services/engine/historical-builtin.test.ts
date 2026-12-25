@@ -14,7 +14,7 @@ import request from 'supertest';
 import { createEngineConnectionsRouter } from '../../routes/engine-connections';
 import { createEngineSessionContextMiddleware } from '../../routes/engine-session-context';
 const { register } = vi.hoisted(() => ({ register: vi.fn() }));
-vi.mock('@anywhere-x/sdk', async original => ({ ...await original<typeof import('@anywhere-x/sdk')>(), registerProduct: register }));
+vi.mock('@anywhere-x/engine-sdk', async original => ({ ...await original<typeof import('@anywhere-x/engine-sdk')>(), registerProduct: register }));
 vi.mock('../../config', () => ({ productConfig: { auth: { authEnabled: true } } }));
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0)) close(); register.mockReset(); });

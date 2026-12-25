@@ -1,5 +1,5 @@
 import path from "node:path";
-import { connectLocalDevice, type LocalDevice } from "@anywhere-x/sdk";
+import { connectLocalDevice, type LocalDevice } from "@anywhere-x/engine-sdk";
 import { localExecutablePath } from "../src/services/local-device-runtime";
 
 const active = new Set<LocalDevice>();

@@ -222,7 +222,7 @@
 </template>
 
 <script setup lang="ts">
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import { computed, ref } from "vue";
 import { CircleCloseFilled } from "../../icons/element";
 import type { ContextDetailData, ContextMedia } from "../../api";

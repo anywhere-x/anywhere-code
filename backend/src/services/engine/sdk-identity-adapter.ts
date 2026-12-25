@@ -1,10 +1,10 @@
-import { fetchTransportKey, createProductIdentityProbe, fetchProductIdentity, signProductJwt } from "@anywhere-x/sdk";
+import { fetchTransportKey, createProductIdentityProbe, fetchProductIdentity, signProductJwt } from "@anywhere-x/engine-sdk";
 import fs from "node:fs";
 import path from "node:path";
 import type { EngineIdentitySDK } from "./identity";
 /** Production adapter consumes only the SDK's published product identity contract. */
 export function installedEngineIdentitySDK(): EngineIdentitySDK {
-  const metadata = JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve("@anywhere-x/sdk")), "..", "package.json"), "utf8")) as { version: string };
+  const metadata = JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve("@anywhere-x/engine-sdk")), "..", "package.json"), "utf8")) as { version: string };
   return Object.freeze({
     version: metadata.version,
     discover: (input: Parameters<EngineIdentitySDK["discover"]>[0]) => fetchTransportKey(input),

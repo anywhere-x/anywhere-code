@@ -1,5 +1,5 @@
 import { createHash, createPublicKey } from "node:crypto";
-import { generateKeyPair } from "@anywhere-x/sdk";
+import { generateKeyPair } from "@anywhere-x/engine-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { installedEngineIdentitySDK } from "./sdk-identity-adapter";
 import { EngineIdentityVerifier, identityFetch } from "./identity";

@@ -69,7 +69,7 @@ test('raw HTTP optimizer traversal, encoded separators and absolute paths cannot
   const fixture = await startBrowserSourceServer({ port: 0 });
   const prefix = '/node_modules/.vite/deps/';
   const packageFile = fileURLToPath(new URL('../package.json', import.meta.url));
-  const sdkRoot = realpathSync(new URL('../node_modules/@anywhere-x/sdk', import.meta.url));
+  const sdkRoot = realpathSync(new URL('../node_modules/@anywhere-x/engine-sdk', import.meta.url));
   const traversal = path.relative(path.join(fixture.cacheDir, 'deps'), packageFile).split(path.sep).join('/');
   const rawGet = rawPath => new Promise((resolve, reject) => {
     const origin = new URL(fixture.origin);

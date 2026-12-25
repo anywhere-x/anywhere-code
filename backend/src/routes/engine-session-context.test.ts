@@ -6,7 +6,7 @@ import express from "express";
 import request from "supertest";
 import { beforeEach, afterEach, afterAll, describe, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
-import { EngineError, TransportError, deviceFileUri, type ObservationAgent, type ObservationItem, type ObservationSnapshot } from "@anywhere-x/sdk";
+import { EngineError, TransportError, deviceFileUri, type ObservationAgent, type ObservationItem, type ObservationSnapshot } from "@anywhere-x/engine-sdk";
 import { loadBrowserMcpTestRuntime, disposeBrowserMcpTestRuntime } from "../test-utils/browser-runtime";
 afterAll(disposeBrowserMcpTestRuntime);
 const backgroundMessages = [
@@ -26,8 +26,8 @@ const state = vi.hoisted(() => ({ db: null as unknown as Database.Database, call
 }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
 vi.mock("../config", async importOriginal => { const actual = await importOriginal<typeof import("../config")>(); return { ...actual, productConfig: { ...actual.productConfig, auth: { ...actual.productConfig.auth, authEnabled: true } } }; });
-vi.mock("@anywhere-x/sdk", async importOriginal => {
-  const actual = await importOriginal<typeof import("@anywhere-x/sdk")>();
+vi.mock("@anywhere-x/engine-sdk", async importOriginal => {
+  const actual = await importOriginal<typeof import("@anywhere-x/engine-sdk")>();
   return { ...actual, AnywhereClient: class {
     constructor(private readonly options: { baseUrl: string; auth(): unknown }) {}
     private call(method: string, args: unknown[]) { this.options.auth(); state.calls.push({ endpoint: this.options.baseUrl, method, args }); }

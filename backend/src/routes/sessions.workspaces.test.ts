@@ -18,7 +18,7 @@ import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SCHEMA_SQL } from "../db/schema";
-import { deviceFileUri } from "@anywhere-x/sdk";
+import { deviceFileUri } from "@anywhere-x/engine-sdk";
 
 const { testDb, client, seal } = vi.hoisted(() => ({
   testDb: { current: null as unknown as Database.Database },

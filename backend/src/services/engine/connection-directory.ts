@@ -1,4 +1,4 @@
-import { ProtocolError, TransportError } from "@anywhere-x/sdk";
+import { ProtocolError, TransportError } from "@anywhere-x/engine-sdk";
 import type { CreateEngineConnectionInput, EditEngineConnectionInput, EngineConnectionCandidateInput, EngineConnectionDTO, EngineConnectionTestDTO, StoredEngineConnectionTestInput } from "../../../../contracts/engine-connections";
 import { connectionDTO, EngineConnectionStore, type VerifiedEngineConnectionInput } from "../../db/engine-connections";
 import { EngineCredentialVault } from "./credential-vault";

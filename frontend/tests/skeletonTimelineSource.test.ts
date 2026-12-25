@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRenderer, defineComponent, ref, nextTick } from 'vue';
-import type { ObservationSnapshot } from '@anywhere-x/sdk/browser';
+import type { ObservationSnapshot } from '@anywhere-x/engine-sdk/browser';
 import { useSkeletonTimeline, type SkeletonTimelineOptions } from '../src/composables/useSkeletonTimeline';
 import { observationOpening } from './fixtures/sessionObservation.mjs';
 import { setLocale, useLocale } from '../src/composables/useLocale';

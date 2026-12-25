@@ -59,8 +59,8 @@ export interface EngineLimitConfig {
 }
 
 /** The sub-permission input shares the SDK contract; approval behavior always inherits the parent agent. */
-export type { SubagentPermissionInput as SubagentPermission } from "@anywhere-x/sdk";
-import type { SubagentPermissionInput as SubagentPermission } from "@anywhere-x/sdk";
+export type { SubagentPermissionInput as SubagentPermission } from "@anywhere-x/engine-sdk";
+import type { SubagentPermissionInput as SubagentPermission } from "@anywhere-x/engine-sdk";
 
 /**
   * Product-internal definition. Markdown/UI keep skills as name references; only the wire payload

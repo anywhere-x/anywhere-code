@@ -13,7 +13,7 @@ import { assertDeviceDefinitionCurrent, currentEngineRequest } from "../services
 import { captureProductToolsScope } from "../services/product-tools-scope";
 import { buildProductToolsMcp } from "../services/product-tools";
 import { PRODUCT_TOOLS_MCP_NAME } from "../services/subagents/contracts";
-import { newRequestId, type DeviceDefinition, type PermissionInput } from "@anywhere-x/sdk";
+import { newRequestId, type DeviceDefinition, type PermissionInput } from "@anywhere-x/engine-sdk";
 import { effectiveRuntimeLimits, runtimeMaxRunningSubagents } from "../services/runtime-policy";
 import { effectiveRuntimeContext, effectiveRuntimeContextFragment } from "../services/runtime-context-policy";
 import { ownerDefaultAgentId, runtimeMaxRetries, runtimeModelTimeout, runtimeModelOutputIdleTimeout } from "../services/agent-service";

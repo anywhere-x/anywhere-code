@@ -179,7 +179,7 @@
 </template>
 
 <script setup lang="ts">
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import EngineReminders from "../EngineReminders.vue";
 import ToolHeaderTrailing from "../ToolHeaderTrailing.vue";
 import WaitingHourglass from "./WaitingHourglass.vue";

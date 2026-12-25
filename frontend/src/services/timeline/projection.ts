@@ -1,7 +1,7 @@
 /** Engine observations and model timing → product view data. */
 
 import { projectInboxItem } from "@anywhere-x/conversation-data";
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import type {
   AgentSnapshot,
   InboxItem,
@@ -9,7 +9,7 @@ import type {
   ObservationState,
   ObservationSubagent,
   PendingItem,
-} from "@anywhere-x/sdk/browser";
+} from "@anywhere-x/engine-sdk/browser";
 
 import {
   asArray,

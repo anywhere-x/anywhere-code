@@ -99,8 +99,8 @@ export const ERROR_MESSAGES: Record<string, { en: string; "zh-CN": string }> = {
   },
   IDS_REQUIRED: { en: "ids is required", "zh-CN": "ids 必填" },
   NOT_IMPLEMENTED: {
-    en: "The engine SDK does not expose a subagent stop API yet (requires an @anywhere-x/sdk version with stopSubagent)",
-    "zh-CN": "引擎 SDK 尚未提供子代理停止接口（需要包含 stopSubagent 的 @anywhere-x/sdk）",
+    en: "The engine SDK does not expose a subagent stop API yet (requires an @anywhere-x/engine-sdk version with stopSubagent)",
+    "zh-CN": "引擎 SDK 尚未提供子代理停止接口（需要包含 stopSubagent 的 @anywhere-x/engine-sdk）",
   },
   VALIDATION_FAILED: { en: "Validation failed", "zh-CN": "校验失败" },
   INVALID_CONFIG: {

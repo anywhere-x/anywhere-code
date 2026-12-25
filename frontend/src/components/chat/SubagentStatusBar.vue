@@ -40,7 +40,7 @@
 import { computed } from "vue";
 import "./composerFooter.css";
 import { Lock, Warning } from "../../icons/element";
-import type { AgentPermission } from "@anywhere-x/sdk";
+import type { AgentPermission } from "@anywhere-x/engine-sdk";
 import type { ContextWindowSnapshot } from "../../api";
 import { permissionPresetByName, permissionSelectionId } from "../../utils/permissionGroup";
 import ContextWindowRing from "./ContextWindowRing.vue";

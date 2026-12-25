@@ -3,7 +3,7 @@ import test from "node:test";
 import { ConversationStore, type ConversationChange } from "@anywhere-x/conversation-skeleton";
 import { TimelineSync } from "../src/composables/timelineSync";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 
 const item = (key: string): TimelineItem => ({ entry_key: key, kind: "model.call.content", payload: { content: key }, rev: 1, run_id: "r", seq: 2, idx: 0, last_seq: 2, step: 1 });
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));

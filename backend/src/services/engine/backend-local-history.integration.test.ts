@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { expect, it } from "vitest";
-import { generateKeyPair } from "@anywhere-x/sdk";
+import { generateKeyPair } from "@anywhere-x/engine-sdk";
 import { CURRENT_SCHEMA_VERSION, SCHEMA_SQL } from "../../db/schema";
 import { EngineConnectionStore } from "../../db/engine-connections";
 import { EngineCredentialVault } from "./credential-vault";

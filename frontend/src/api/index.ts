@@ -15,15 +15,15 @@ import type { ModelDefinition, ModelCatalogResult, ProviderModelsResult, Provide
 export type { ModelDefinition, ModelCatalogEntry, ModelCatalogResult } from "../../../contracts/model-definition";
 /** API client — every request goes through the product backend under /api. */
 
-import { connectProcessDirectory } from "@anywhere-x/sdk/browser";
-import type { MessageMetadata, BackgroundMessage, SessionStatusReadItem, SessionStatusSummary, ContextWireProjection, ContextTokenDistribution as ContextTokenDistributionData, PermissionInput, RewindSessionFromCheckpointResponse, DeviceFacts, ProcessDirectoryChanges, ProcessDirectoryOpening, ProcessDirectoryPage, ProcessDirectoryReset, StopProcessResponse, StopSessionRunResponse, RespondToSessionBlockRequest, RespondToSessionBlockResponse } from "@anywhere-x/sdk";
+import { connectProcessDirectory } from "@anywhere-x/engine-sdk/browser";
+import type { MessageMetadata, BackgroundMessage, SessionStatusReadItem, SessionStatusSummary, ContextWireProjection, ContextTokenDistribution as ContextTokenDistributionData, PermissionInput, RewindSessionFromCheckpointResponse, DeviceFacts, ProcessDirectoryChanges, ProcessDirectoryOpening, ProcessDirectoryPage, ProcessDirectoryReset, StopProcessResponse, StopSessionRunResponse, RespondToSessionBlockRequest, RespondToSessionBlockResponse } from "@anywhere-x/engine-sdk";
 import { userScopeVersion, assertUserScope } from "../utils/userScope";
 import { locale, t } from "../composables/useLocale";
 
 /** Debug event shapes are defined by the engine SDK, independently of session state. */
-export type { JournalRow as EventJournalRow, JournalResponse as EventJournalData } from "@anywhere-x/sdk";
-import type { JournalResponse } from "@anywhere-x/sdk";
-import type { ObservationHistoryReset, ObservationSubagentPage } from "@anywhere-x/sdk";
+export type { JournalRow as EventJournalRow, JournalResponse as EventJournalData } from "@anywhere-x/engine-sdk";
+import type { JournalResponse } from "@anywhere-x/engine-sdk";
+import type { ObservationHistoryReset, ObservationSubagentPage } from "@anywhere-x/engine-sdk";
 export const BASE = "/api";
 
 /** Error type carrying an error code so the UI can differentiate its message. */
@@ -691,7 +691,7 @@ export interface ContextDetailData {
   wire?: ContextWireProjection | null;
 }
 
-export type { ContextCard, ContextContentBlock, ContextMedia, ContextModelEntry, ContextWireProjection, ContextTokenDistribution } from "@anywhere-x/sdk";
+export type { ContextCard, ContextContentBlock, ContextMedia, ContextModelEntry, ContextWireProjection, ContextTokenDistribution } from "@anywhere-x/engine-sdk";
 
 /** Tool definition inside the wire request body (shape per protocol, interpreted per provider). */
 export interface ContextWireTool {
@@ -914,7 +914,7 @@ export const sessions = {
 
 // ===== Stream (SSE) =====
 // The event stream is no longer hand-written: the read path uses `AgentStreamController` from
-// `@anywhere-x/sdk/browser` (POST plus streaming fetch parsing, with `Last-Event-ID` maintained by
+// `@anywhere-x/engine-sdk/browser` (POST plus streaming fetch parsing, with `Last-Event-ID` maintained by
 // the SDK), and every request goes through this module's `authedFetch`.
 // Development goes through the Vite proxy, production uses same-origin relative paths.
 

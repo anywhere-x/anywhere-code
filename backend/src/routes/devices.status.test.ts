@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import request from 'supertest'
-import { DEVICE_CONTRACT_DIGEST, EngineError, TransportError, type V11Facts } from '@anywhere-x/sdk'
+import { DEVICE_CONTRACT_DIGEST, EngineError, TransportError, type V11Facts } from '@anywhere-x/engine-sdk'
 import { ScopedEngineClients } from '../services/engine/scoped-clients'
 import { unsupportedEngineIdentitySDK } from '../services/engine/identity'
 import { EngineContextResolver, type EngineConnectionRecord } from '../services/engine/context'
@@ -42,7 +42,7 @@ vi.mock('../services/device-resolver', async importOriginal => ({
 }))
 vi.mock('../services/default-user', () => ({ defaultUserId: () => state.connection.owner_user_id }))
 vi.mock('../middleware/auth', () => ({ resolveRequestUserId: () => state.connection.owner_user_id }))
-vi.mock('@anywhere-x/sdk', async importOriginal => ({ ...(await importOriginal<object>()), signProductJwt: () => 'test-jwt' }))
+vi.mock('@anywhere-x/engine-sdk', async importOriginal => ({ ...(await importOriginal<object>()), signProductJwt: () => 'test-jwt' }))
 // The engine declares local-device availability; tests stub the declaration endpoint.
 const engineDeclaration = { product_id: 'prod', product_auth_version: '1', product_key_version: '1', product_revision: '1', engine_api_version: '1', supported_transports: ['http'], features: [], local_devices: { allowed: true, runtime_bound: true, available: true } }
 const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(engineDeclaration), { status: 200, headers: { 'content-type': 'application/json' } }))

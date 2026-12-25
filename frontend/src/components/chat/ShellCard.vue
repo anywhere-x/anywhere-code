@@ -98,7 +98,7 @@ import MarkdownRenderer from "./MarkdownRenderer.vue";
 import { resourceFileLink } from "../../utils/markdownLinks";
 import ToolHeaderTrailing from "./ToolHeaderTrailing.vue";
 import WaitingHourglass from "./toolcards/WaitingHourglass.vue";
-import type { EngineReminder } from "@anywhere-x/sdk";
+import type { EngineReminder } from "@anywhere-x/engine-sdk";
 import { computed, nextTick, ref, watch } from "vue";
 import DeviceDirTag from "./DeviceDirTag.vue";
 import { useAppStore } from "../../stores/app";

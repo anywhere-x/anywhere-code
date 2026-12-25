@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ row: null as { product_code: string; private_key: string; engine_url: string } | null, writes: vi.fn(), options: undefined as unknown, agents: vi.fn(), register: vi.fn(), rotate: vi.fn() }));
 vi.mock("../../config", () => ({ productConfig: { engineUrl: "https://new.test/", auth: { defaultUserId: "profile-user" } } }));
 vi.mock("../../db", () => ({ getDb: () => ({ prepare: () => ({ get: () => state.row, run: state.writes }) }) }));
-vi.mock("@anywhere-x/sdk", async importOriginal => {
-  const actual = await importOriginal<typeof import("@anywhere-x/sdk")>();
+vi.mock("@anywhere-x/engine-sdk", async importOriginal => {
+  const actual = await importOriginal<typeof import("@anywhere-x/engine-sdk")>();
   return { ...actual, jwtAuth: vi.fn(() => "jwt"), registerProduct: state.register, rotateProductKey: state.rotate, AnywhereClient: class { constructor(options: unknown) { state.options = options; } agents = state.agents; } };
 });
 import * as connection from "./connection";

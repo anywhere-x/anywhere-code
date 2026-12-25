@@ -1,4 +1,4 @@
-import { AnywhereClient } from "@anywhere-x/sdk";
+import { AnywhereClient } from "@anywhere-x/engine-sdk";
 import { engineContextKey, engineFailure, type EngineContext } from "./context";
 import type { EngineIdentitySDK } from "./identity";
 import { identityFetch } from "./identity";

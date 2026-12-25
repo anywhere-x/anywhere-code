@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BackgroundMessage } from "@anywhere-x/sdk";
+import type { BackgroundMessage } from "@anywhere-x/engine-sdk";
 import { closeSideChatBackground as closeBackground, parseSideChatChoices, sideChatSourceSessionId } from "./side-chat";
 
 const closeSideChatBackground = (background: readonly BackgroundMessage[]) => closeBackground(background, { sessionId: "source", agentId: "root" });

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/sdk";
+import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/engine-sdk";
 import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import { writeEngineConfig } from "../../../desktop/src/desktop-config";

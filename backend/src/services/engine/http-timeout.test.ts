@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EngineError } from '@anywhere-x/sdk';
+import { EngineError } from '@anywhere-x/engine-sdk';
 import { engineErrorHttpStatus } from './http-timeout';
 
 describe('engine failures preserve the product user login boundary', () => {

@@ -1,5 +1,5 @@
 import { shallowReactive, shallowRef } from "vue";
-import type { RewindSessionFromCheckpointResponse } from "@anywhere-x/sdk";
+import type { RewindSessionFromCheckpointResponse } from "@anywhere-x/engine-sdk";
 import { sessions } from "../api";
 import { storedImagesToRequest } from "../types/userImages";
 import { appStorage } from "../utils/appStorage";

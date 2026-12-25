@@ -6,7 +6,7 @@
  */
 import { createServer, type Server } from "node:http";
 import { createPublicKey, verify as verifySignature } from "node:crypto";
-import { generateKeyPair } from "@anywhere-x/sdk";
+import { generateKeyPair } from "@anywhere-x/engine-sdk";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";

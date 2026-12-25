@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TimelineItem } from "@anywhere-x/sdk";
+import type { TimelineItem } from "@anywhere-x/engine-sdk";
 import { TimelineSync } from "../src/composables/timelineSync";
 import { setLocale, t } from "../src/composables/useLocale";
 import { deriveRows } from "@anywhere-x/conversation-skeleton";

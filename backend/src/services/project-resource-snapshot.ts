@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { DeviceExecResult } from "@anywhere-x/sdk";
+import type { DeviceExecResult } from "@anywhere-x/engine-sdk";
 
 // The working directory is passed separately through Device.exec. Only fixed,
 // repository-relative paths become shell arguments.

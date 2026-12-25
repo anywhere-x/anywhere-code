@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { AnywhereClient, RequestConfigValidationError, registerProduct, sealValue } from "@anywhere-x/sdk";
+import { AnywhereClient, RequestConfigValidationError, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
 import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { startRustConversationFixture } from "../../test-fixtures/rust-backend";
 import { installEngineBackendServicesForTests } from "../services/engine/backend-context";

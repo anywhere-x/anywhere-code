@@ -1,5 +1,5 @@
 import { deviceConnectUrl } from "@anywhere-x/device";
-import type { OwnerScope, ReverseDeviceOptions, ReverseDeviceConnection } from "@anywhere-x/sdk";
+import type { OwnerScope, ReverseDeviceOptions, ReverseDeviceConnection } from "@anywhere-x/engine-sdk";
 import type { DeviceHostSelectionInput, DeviceHostSelectionFrame } from "../../../../contracts/device-host-selection";
 import { EngineContextError, engineFailure, type EngineConnectionRecord, type EngineContext, type TrustedEnginePrincipal } from "./context";
 import type { EngineCredentialVault, ReverseDeviceBinding, ReverseDeviceCredential } from "./credential-vault";

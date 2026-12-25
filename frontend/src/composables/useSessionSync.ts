@@ -7,7 +7,7 @@ import {
   type ObservationSnapshot,
   type ObservationState,
   type TimelineItem,
-} from "@anywhere-x/sdk/browser";
+} from "@anywhere-x/engine-sdk/browser";
 
 import { TIMELINE_INVALID_RESPONSE } from "../services/timeline/gateway";
 import { sessionTimelineEntries, type TimelineReadOrigin } from "@anywhere-x/conversation-data";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { LiveItem } from "@anywhere-x/sdk";
+import type { LiveItem } from "@anywhere-x/engine-sdk";
 import { projectWithLive } from "./fixtures/chatProjection";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
 import { setLocale } from "../src/composables/useLocale";

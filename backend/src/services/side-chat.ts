@@ -1,4 +1,4 @@
-import type { BackgroundMessage, PermissionInput } from "@anywhere-x/sdk";
+import type { BackgroundMessage, PermissionInput } from "@anywhere-x/engine-sdk";
 import type { SessionWorkspaceDTO } from "../../../contracts/session-workspaces";
 import { currentEngineRequest } from "./engine/request-context";
 import { engineFailure } from "./engine/context";

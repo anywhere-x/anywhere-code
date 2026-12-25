@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { deviceFileUri, ProtocolError, TransportError, type CreateSessionNextRequest, type CreateSessionNextResponse, type ForkSessionFromCheckpointRequest, type AnywhereClient, type RespondToSessionBlockRequest, type RewindSessionFromCheckpointRequest, type SessionArchiveRequest, type StopSessionRunRequest, type SubmitSessionInputRequest, type WithdrawSessionInputRequest } from "@anywhere-x/sdk";
+import { deviceFileUri, ProtocolError, TransportError, type CreateSessionNextRequest, type CreateSessionNextResponse, type ForkSessionFromCheckpointRequest, type AnywhereClient, type RespondToSessionBlockRequest, type RewindSessionFromCheckpointRequest, type SessionArchiveRequest, type StopSessionRunRequest, type SubmitSessionInputRequest, type WithdrawSessionInputRequest } from "@anywhere-x/engine-sdk";
 import type { EngineSessionBindingDTO } from "../../../../contracts/engine-connections";
 import type { InheritedSubagentSourceDTO } from "../../../../contracts/inherited-subagents";
 import { engineContextKey, engineFailure, type EngineContext, type TrustedEnginePrincipal } from "./context";

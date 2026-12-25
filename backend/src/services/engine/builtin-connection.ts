@@ -1,4 +1,4 @@
-import { registerProduct } from "@anywhere-x/sdk";
+import { registerProduct } from "@anywhere-x/engine-sdk";
 import type { EngineConnectionDTO } from "../../../../contracts/engine-connections";
 import type { engineBackendServices } from "./backend-context";
 import { engineFailure, type TrustedEnginePrincipal } from "./context";

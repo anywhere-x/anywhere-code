@@ -16,7 +16,7 @@ import Database from "better-sqlite3";
 import request from "supertest";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EngineError } from "@anywhere-x/sdk";
+import { EngineError } from "@anywhere-x/engine-sdk";
 
 import { SCHEMA_SQL } from "../db/schema";
 

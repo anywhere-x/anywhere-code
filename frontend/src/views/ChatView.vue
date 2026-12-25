@@ -683,7 +683,7 @@ const {
 // backend's `POST /api/sessions/subagents/stop`). The list row's stop button and the detail status
 // bar's stop both connect to it — the panel only emits events and keeps no second call chain for the
 // same action. Failures surface through notifyError above (a backend 501 NOT_IMPLEMENTED, say: the
-// published @anywhere-x/sdk has no stopSubagent yet) instead of silently doing nothing.
+// published @anywhere-x/engine-sdk has no stopSubagent yet) instead of silently doing nothing.
 
 /** Agent run state (`AgentSnapshot.status`, authoritative on the engine). */
 const agentStatus = computed(() => timeline.agent.value?.status ?? "idle");

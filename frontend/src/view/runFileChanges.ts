@@ -1,4 +1,4 @@
-import { parseDeviceFileUri } from "@anywhere-x/sdk/browser";
+import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import type { TimelineNode } from "@anywhere-x/conversation-skeleton";
 import type { ToolCallItem } from "./items";
 

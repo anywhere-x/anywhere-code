@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { RespondToSessionBlockRequest } from "@anywhere-x/sdk";
+import type { RespondToSessionBlockRequest } from "@anywhere-x/engine-sdk";
 
 test("answers use the session and block identity and require its receipt", async () => {
   (globalThis as Record<string, unknown>).window = {

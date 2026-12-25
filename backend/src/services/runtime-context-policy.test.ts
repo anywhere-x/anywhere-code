@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { RequestConfig } from "@anywhere-x/sdk";
+import type { RequestConfig } from "@anywhere-x/engine-sdk";
 import { startRustConversationFixture } from "../../test-fixtures/rust-backend";
 import { openEngineConfigFacts, registerConfigFixture, waitForEngineFact } from "../../test-fixtures/rust-config-facts";
 import { startRustResponsesFixture } from "../../test-fixtures/rust-responses";

@@ -102,7 +102,7 @@ it("sends all three explicit model selection rules and the shared candidate rang
   }
   expect(config.agent).toMatchObject({ model_policy: { model_id: "m", thinking_level: "off" } });
   expect(config.subagent_model_ids).toEqual(["m"]);
-  const { AnywhereClient } = await import("@anywhere-x/sdk");
+  const { AnywhereClient } = await import("@anywhere-x/engine-sdk");
   const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
     const posted = JSON.parse(String(init?.body));
     expect(posted.config).toEqual(config);

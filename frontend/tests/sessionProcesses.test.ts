@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { effectScope, ref } from "vue";
-import type { ProcessDirectoryChanges, ProcessDirectoryEntry, ProcessDirectoryEvent, ProcessDirectoryOpening, ProcessDirectoryPage, ProcessDirectoryReset, ProcessRow } from "@anywhere-x/sdk";
+import type { ProcessDirectoryChanges, ProcessDirectoryEntry, ProcessDirectoryEvent, ProcessDirectoryOpening, ProcessDirectoryPage, ProcessDirectoryReset, ProcessRow } from "@anywhere-x/engine-sdk";
 import { sessions } from "../src/api";
 import { useSessionProcesses, sessionProcessKey } from "../src/composables/useSessionProcesses";
 import { adoptUserScope, clearUserScope } from "../src/utils/userScope";

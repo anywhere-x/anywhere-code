@@ -12,7 +12,7 @@ import os from "os";
 import { resolveRequestUserId } from "../middleware/auth";
 import { BUILTIN_LOCAL_DEVICE_ID, BUILTIN_LOCAL_DEVICE_ROW_ID, catalogueDevices, deploymentDevice, isEngineHostedDevice, requireDeviceForEngine, type DeviceDetail } from "../services/device-resolver";
 import { sendError } from "../i18n/errors";
-import { newRequestId } from '@anywhere-x/sdk';
+import { newRequestId } from '@anywhere-x/engine-sdk';
 import { currentDeviceProbe, currentLocalCapability, engineReachable, probeDevicesChunked, probeEngineHostedDevice, usesEngineDeviceProbe, localDeviceCapability } from "../services/device-probe";
 import { currentEngineRequest, withEngineRequest } from "../services/engine/request-context";
 import { wsDeviceBoundConnectionId, type AvailabilityConnection } from "../services/device-availability";

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { TransportError } from '@anywhere-x/sdk'
+import { TransportError } from '@anywhere-x/engine-sdk'
 import type { DeviceDetail } from './device-resolver'
 const state = vi.hoisted(() => ({ calls: [] as string[], fail: new Set<string>(), active: 0, maxActive: 0, agents: vi.fn(), shellFacts: { shell: '/bin/sh', shell_syntax: 'Runtime POSIX syntax' } }))
 const identityState = vi.hoisted(() => ({

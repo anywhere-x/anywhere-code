@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import { newRequestId } from '@anywhere-x/sdk'
+import { newRequestId } from '@anywhere-x/engine-sdk'
 import { authService } from '../services/auth-service'
 import { defaultUserId } from '../services/default-user'
 import type { DeviceDetail } from '../services/device-resolver'

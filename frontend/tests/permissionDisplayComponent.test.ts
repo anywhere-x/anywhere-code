@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { renderToString } from '@vue/server-renderer'
-import type { AgentPermission } from '@anywhere-x/sdk'
+import type { AgentPermission } from '@anywhere-x/engine-sdk'
 import { projectAgent } from '../src/services/timeline/projection'
 import * as permissionGroup from '../src/utils/permissionGroup'
 

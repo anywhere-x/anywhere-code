@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { registerProduct, sealValue, type AnywhereClient, type RequestConfig } from "@anywhere-x/sdk";
+import { registerProduct, sealValue, type AnywhereClient, type RequestConfig } from "@anywhere-x/engine-sdk";
 import type { SessionResourceCleanupDTO } from "../../../contracts/side-chat";
 import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { startRustConversationFixture } from "../../test-fixtures/rust-backend";

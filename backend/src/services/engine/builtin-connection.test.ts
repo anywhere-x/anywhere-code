@@ -11,7 +11,7 @@ import { EngineIdentityVerifier, type EngineIdentitySDK } from "./identity";
 import { initializeBuiltinEngineConnection, ensureBuiltinReferenceForPrincipal } from "./builtin-connection";
 import type { engineBackendServices } from "./backend-context";
 const { register } = vi.hoisted(() => ({ register: vi.fn() }));
-vi.mock("@anywhere-x/sdk", async original => ({ ...await original<typeof import("@anywhere-x/sdk")>(), registerProduct: register }));
+vi.mock("@anywhere-x/engine-sdk", async original => ({ ...await original<typeof import("@anywhere-x/engine-sdk")>(), registerProduct: register }));
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); register.mockReset(); });
 function fixture() {
