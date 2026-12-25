@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /** Development application supervisor. Profile creation and initialization belong to the backend. */
 import { spawn } from "node:child_process";
-import { resolveCargo } from "./find-cargo.mjs";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,12 +10,6 @@ import { parseEnv } from "node:util";
 
 const filename = fileURLToPath(import.meta.url);
 const root = path.dirname(path.dirname(filename));
-// The sibling engine repository owns the Rust sources and the standard debug
-// output that this launcher keeps up to date.
-const engineRepository = path.join(root, "..", "anywhere-harness");
-const engineWorkspace = path.join(engineRepository, "packages", "engine");
-const engineBinaryName = process.platform === "win32" ? "anywhere-engine.exe" : "anywhere-engine";
-const deviceBinaryName = process.platform === "win32" ? "anywhere-device.exe" : "anywhere-device";
 
 function loadRepositoryEnvironment(env) {
   const envFile = path.join(root, ".env");
@@ -56,108 +49,6 @@ function duration(name, fallback) {
     throw new Error(`${name} must be a positive timer-safe integer in milliseconds`);
   }
   return Number(value);
-}
-
-// A path that names the standard debug output of the sibling engine repository.
-// Comparison is by real path so a symlinked checkout still counts; any other
-// location (a release bundle, another machine, a custom target directory) is an
-// explicit external binary and is never rebuilt here.
-function canonicalPath(target) {
-  // Resolve the deepest existing ancestor so a not-yet-built output directory
-  // (the first-build case) still normalizes symlinked parents such as /var.
-  let current = path.resolve(target);
-  const trailing = [];
-  for (;;) {
-    try {
-      return path.join(realpathSync(current), ...trailing);
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return path.join(current, ...trailing);
-      trailing.unshift(path.basename(current));
-      current = parent;
-    }
-  }
-}
-
-function isStandardEngineBinary(binary) {
-  if (!binary) return false;
-  const standard = path.join(engineWorkspace, "target", "debug", engineBinaryName);
-  return canonicalPath(binary) === canonicalPath(standard);
-}
-
-// Incrementally build anywhere-engine and anywhere-device from the engine
-// sources before the backend starts. Locked and offline: no dependency may be
-// resolved, updated or downloaded by this launcher.
-async function buildEngineBinaries(binary, ownBuild) {
-  if (!existsSync(path.join(engineWorkspace, "Cargo.toml"))) {
-    return { ok: false, message: `Engine source workspace is missing its Cargo.toml at ${engineWorkspace}` };
-  }
-  let cargo;
-  try {
-    cargo = resolveCargo({ engineRepository, workspace: engineWorkspace });
-  } catch (error) {
-    return { ok: false, message: error.message };
-  }
-  const env = {
-    ...process.env,
-    ...cargo.env,
-    // Cargo's offline flag does not govern the rustup proxy; keep it offline too.
-    RUSTUP_AUTO_INSTALL: "0",
-  };
-  const args = ["build", "--locked", "--offline", "--bin", "anywhere-engine", "--bin", "anywhere-device", "--message-format=json-render-diagnostics"];
-  console.log(`[dev] Building ${engineBinaryName} and ${deviceBinaryName} from ${engineWorkspace}`);
-  const child = spawn(cargo.command, args, {
-    cwd: engineWorkspace,
-    env,
-    detached: true,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  let spawnError;
-  child.once("error", error => { spawnError = error; });
-  const closed = new Promise(resolve => child.once("close", (status, signal) => resolve({ status, signal })));
-  ownBuild({ child, anchored: true, closed });
-  const output = [];
-  const maxOutputBytes = 64 * 1024 * 1024;
-  let bytes = 0;
-  child.stdout.on("data", chunk => {
-    bytes += chunk.length;
-    if (bytes <= maxOutputBytes) output.push(chunk);
-  });
-  const result = await closed;
-  if (spawnError) return { ok: false, message: `Could not start Cargo: ${spawnError.message}` };
-  if (result.signal) return { ok: false, message: `Cargo stopped by ${result.signal}` };
-  if (result.status !== 0) return { ok: false, message: `Cargo build failed with status ${result.status}` };
-  if (bytes > maxOutputBytes) return { ok: false, message: "Cargo build output exceeded the read limit" };
-  // Cargo reports the exact artifact even when the caller sets CARGO_TARGET_DIR.
-  let engine;
-  let device;
-  try {
-    for (const line of Buffer.concat(output).toString("utf8").split("\n").filter(Boolean)) {
-      const event = JSON.parse(line);
-      if (event.reason === "compiler-artifact" && event.target.kind.includes("bin")) {
-        if (event.target.name === "anywhere-engine") engine = event.executable;
-        else if (event.target.name === "anywhere-device") device = event.executable;
-      }
-    }
-  } catch {
-    return { ok: false, message: "Cargo produced unreadable build output" };
-  }
-  if (!engine || !device) return { ok: false, message: "Cargo did not report both anywhere-engine and anywhere-device" };
-  // Cargo reports real paths; compare canonically so a symlinked checkout
-  // (for example /var -> /private/var on macOS) is not mistaken for a mismatch.
-  if (canonicalPath(engine) !== canonicalPath(binary)) {
-    return { ok: false, message: `Cargo built ${engine} but the launcher would run ${binary}` };
-  }
-  return { ok: true };
-}
-
-// Decide whether this launch must rebuild. Only the standard sibling debug
-// output is owned by this launcher; an explicit external binary is used as is.
-// configureEnvironment() has already resolved ANYWHERE_ENGINE_BIN against root.
-function prepareEngineBinary() {
-  const binary = process.env.ANYWHERE_ENGINE_BIN?.trim();
-  if (!binary) return { build: false };
-  return isStandardEngineBinary(binary) ? { build: true, binary } : { build: false };
 }
 
 // This same executable anchors one POSIX process group. npm may exit and its
@@ -341,21 +232,6 @@ async function supervise() {
 
   process.on("SIGINT", () => void finish(130));
   process.on("SIGTERM", () => void finish(143));
-
-  // Fail before spawning the backend if the standard source build fails.
-  try {
-    const engineTarget = prepareEngineBinary();
-    if (engineTarget.build) {
-      const outcome = await buildEngineBinaries(engineTarget.binary, entry => children.push(entry));
-      if (stopping) return;
-      children.length = 0; // The Cargo process has closed and no workers have started.
-      if (!outcome.ok) throw new Error(`Engine pre-build failed; nothing was started. ${outcome.message}`);
-      console.log("[dev] Engine pre-build completed.");
-    }
-  } catch (error) {
-    await finish(2, error.message);
-    return;
-  }
 
   console.log(`[dev] Waiting for this backend to become ready (deadline ${readinessTimeout}ms).`);
   start("backend");

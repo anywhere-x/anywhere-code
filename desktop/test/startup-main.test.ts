@@ -148,7 +148,7 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     "node:path": { ...path },
     "node:module": { createRequire: (entry: string) => (name: string) => {
       assert.equal(entry, "/fixture/backend/dist/index.js");
-      assert.equal(name, "@anywhere-x/sdk-runtime");
+      assert.equal(name, "@anywhere-x/engine-runtime");
       return { upgradeEngineDatabase: async (args: Record<string, string>) => {
         assert.deepEqual({ ...args }, { executablePath: engineExecutable, dataDir: path.dirname(engineConfigPath), sqlitePath });
         calls.push("engine.upgrade");
@@ -181,7 +181,7 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     "./paths": {
       backendEntry: () => "/fixture/backend/dist/index.js",
       appIcon: () => "/fixture/app-icon.png",
-      resolveEngineExecutable(isPackaged: boolean) { assert.equal(isPackaged, false); return engineExecutable; },
+      resolveEngineExecutable: async (isPackaged: boolean) => { assert.equal(isPackaged, false); return engineExecutable; },
     },
     "./lifecycle": {
       prepareChildEnvironment(signal: AbortSignal) {

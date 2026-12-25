@@ -6,7 +6,7 @@ import { IDENTITY_FILE } from '@anywhere-code/local-engine-identity';
 
 const state = vi.hoisted(() => ({ root: '', upgrade: vi.fn(), start: vi.fn(), stop: vi.fn(), setUrl: vi.fn() }));
 // Only engine execution and operation catalogues are replaced; both real product consumers use the real shared owner.
-vi.mock('@anywhere-x/sdk-runtime', () => ({ upgradeEngineDatabase: state.upgrade, startEngine: state.start, stopEngine: state.stop }));
+vi.mock('@anywhere-x/engine-runtime', () => ({ upgradeEngineDatabase: state.upgrade, startEngine: state.start, stopEngine: state.stop }));
 vi.mock('@anywhere-x/device-protocol/v11', () => ({ DEVICE_OPERATION_GRANTS: ['mcp.open', 'terminal.resize'] }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: state.setUrl }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';

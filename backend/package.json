@@ -20,6 +20,7 @@
   "dependencies": {
     "@anywhere-x/device": "0.1.0",
     "@anywhere-x/device-protocol": "0.1.0",
+    "@anywhere-x/engine": "0.1.0",
     "@anywhere-x/engine-sdk": "0.1.0",
     "@anywhere-x/engine-runtime": "0.1.0",
     "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",

@@ -97,7 +97,7 @@ test('Windows package argument parsing accepts the Rust Device directory and sti
     { cwd: os.tmpdir(), encoding: 'utf8', windowsHide: true });
   assert.equal(refused.status, 1, refused.stdout);
   assert.match(refused.stderr, /发布包必须携带配对的 Rust Linux x64 Device.*no-such-rust-package 不可用/);
-  assert.match(refused.stderr, /build:rust-device-runtime/);
+  assert.match(refused.stderr, /--rust-device-runtime-dir/);
   assert.doesNotMatch(refused.stderr, /Native Windows x64 packaging is required/);
   assert.doesNotMatch(refused.stdout, /→ npm/);
   // The package is a release requirement, not an option: with no directory named at all the release path is
@@ -120,68 +120,6 @@ test('Windows package argument parsing accepts the Rust Device directory and sti
     assert.notEqual(unknown.status, 0, argv.join(' '));
     assert.match(unknown.stderr, /Unknown or missing Windows package argument/);
   }
-});
-
-test('Windows native packaging uses the resolved Cargo environment for host detection, build and staging', async t => {
-  const engine = await fs.mkdtemp(path.join(os.tmpdir(), 'windows-package-cargo-'));
-  t.after(() => fs.rm(engine, { recursive: true, force: true }));
-  const bin = path.join(engine, '.harness/cargo/bin');
-  const cargo = path.join(bin, process.platform === 'win32' ? 'cargo.exe' : 'cargo');
-  await fs.mkdir(bin, { recursive: true });
-  await fs.mkdir(path.join(engine, '.harness/rustup'));
-  await fs.writeFile(cargo, 'fixture executor consumes this path', { mode: 0o755 });
-  const helper = new URL('../scripts/build-mac-native-artifacts.mjs', import.meta.url).href;
-  const script = `
-    import assert from 'node:assert/strict';
-    import { mkdirSync, writeFileSync } from 'node:fs';
-    import path from 'node:path';
-    const { prepareNativeArtifacts } = await import(${JSON.stringify(helper)});
-    const engine = ${JSON.stringify(engine)};
-    const cargo = ${JSON.stringify(cargo)};
-    const calls = [];
-    const target = 'x86_64-pc-windows-gnu';
-    const buildDir = path.join(engine, 'cargo-build', target);
-    const targetDir = path.join(engine, 'cargo-output', target);
-    const release = path.join(targetDir, target, 'release');
-    const binaries = ['anywhere-engine', 'anywhere-device'];
-    const manifest = await prepareNativeArtifacts({ engine, temporary: engine, run(command, args, { cwd, env }) {
-      calls.push([command, args[0]]);
-      assert.equal(env.RUSTUP_AUTO_INSTALL, '0');
-      if (command === 'cargo') return { status: 1 };
-      assert.equal(env.PATH.split(path.delimiter)[0], path.dirname(cargo));
-      assert.equal(env.CARGO_HOME, path.join(engine, '.harness/cargo'));
-      assert.equal(env.RUSTUP_HOME, path.join(engine, '.harness/rustup'));
-      if (command === process.execPath) {
-        assert.equal(cwd, engine);
-        assert.deepEqual(args, [path.join(engine, 'scripts/stage-native-artifacts.mjs'), '--engine-dir', release,
-          '--device-dir', release, '--staging-dir', path.join(engine, 'native-input'), '--target', target]);
-        return { status: 0 };
-      }
-      assert.equal(cwd, path.join(engine, 'packages/engine'));
-      if (args[0] === '--version') return { status: 0, stdout: 'cargo 1.99.0' };
-      if (command === 'rustc') {
-        assert.deepEqual(args, ['--print', 'host-tuple']);
-        return { status: 0, stdout: target + '\\n' };
-      }
-      assert.deepEqual(args, ['build', '--release', '--locked', '--offline', '--target', target, '--bin', binaries[0],
-        '--bin', binaries[1], '--message-format=json-render-diagnostics']);
-      assert.equal(env.CARGO_BUILD_BUILD_DIR, buildDir);
-      assert.equal(env.CARGO_TARGET_DIR, targetDir);
-      mkdirSync(release, { recursive: true });
-      const artifacts = binaries.map(name => {
-        const executable = path.join(release, name + '.exe');
-        writeFileSync(executable, name);
-        return JSON.stringify({ reason: 'compiler-artifact', target: { name, kind: ['bin'] }, executable });
-      });
-      return { status: 0, stdout: artifacts.join('\\n') };
-    } });
-    assert.equal(manifest, path.join(engine, 'native-input/manifest.json'));
-    assert.deepEqual(calls, [['cargo', '--version'], [cargo, '--version'], ['rustc', '--print'], [cargo, 'build'],
-      [process.execPath, path.join(engine, 'scripts/stage-native-artifacts.mjs')]]);
-  `;
-  const env = { ...process.env, CARGO_HOME: '', RUSTUP_HOME: '', RUSTUP_TOOLCHAIN: '', RUSTC: '' };
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8', windowsHide: true });
-  assert.equal(result.status, 0, result.stderr);
 });
 
 test('Windows Electron version is explicitly coupled to its locked official checksum', async () => {

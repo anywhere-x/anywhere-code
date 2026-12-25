@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { generateKeyPair, jwtAuth, AnywhereClient, probeProductIdentity, registerProduct, sealValue } from "@anywhere-x/sdk";
-import { startEngine, type EngineProcess } from "@anywhere-x/sdk-runtime";
+import { generateKeyPair, jwtAuth, AnywhereClient, probeProductIdentity, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
+import { startEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
 
 export async function registerConfigFixture(engineBase: string, name: string, fetch?: typeof globalThis.fetch) {
   const registration = await registerProduct({ baseUrl: engineBase, name });

@@ -29,7 +29,7 @@ async function fixture(t) {
 
 test('registry locks validate each incoming edge, including transitive and nested SDK versions', async t => {
   const { root } = await fixture(t);
-  const sdk = '@anywhere-x/sdk', runtime = '@anywhere-x/sdk-runtime';
+  const sdk = '@anywhere-x/engine-sdk', runtime = '@anywhere-x/engine-runtime';
   const manifest = { name: 'app', dependencies: { [sdk]: '1.0.0', [runtime]: '1.0.0' } };
   const pkg = { version: '1.0.0', resolved: 'https://registry.invalid/pkg.tgz', integrity: 'sha512-YQ==' };
   const sdkKey = 'node_modules/' + sdk, runtimeKey = 'node_modules/' + runtime;
@@ -52,7 +52,7 @@ test('registry locks validate each incoming edge, including transitive and neste
 test('installed modules must have the requested identity even if exports hide the manifest', async t => {
   const f = await fixture(t);
   const parent = await f.pkg('app');
-  const sdk = await f.pkg('@anywhere-x/sdk');
+  const sdk = await f.pkg('@anywhere-x/engine-sdk');
   await f.link(parent, sdk);
   assert.equal(resolveLocalPackageDirectory(sdk.name, parent.directory), await fs.realpath(sdk.directory));
   await fs.writeFile(path.join(sdk.directory, 'package.json'), JSON.stringify({ name: 'different' }));

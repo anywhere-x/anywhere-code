@@ -1,9 +1,9 @@
 /**
- * Engine runtime (@anywhere-x/sdk-runtime): the product owns the local child process.
+ * Engine runtime (@anywhere-x/engine-runtime): the product owns the local child process.
  * Both launch modes use the shared host identity under the canonical product root.
  */
 import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
-import { EngineStartupError, upgradeEngineDatabase, startEngine, stopEngine, type EngineProcess } from "@anywhere-x/sdk-runtime";
+import { EngineStartupError, upgradeEngineDatabase, startEngine, stopEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
 import path from "node:path";
 
 import { productConfig, productEnv, setRuntimeEngineUrl } from "../../config";

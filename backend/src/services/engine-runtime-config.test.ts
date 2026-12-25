@@ -2,14 +2,14 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { EngineStartupError } from '@anywhere-x/sdk-runtime'
+import { EngineStartupError } from '@anywhere-x/engine-runtime'
 
 const state = vi.hoisted(() => ({
   root: '', components: undefined as Record<string, unknown> | undefined,
   upgrade: vi.fn(), start: vi.fn(), stop: vi.fn(), url: vi.fn(),
 }))
-vi.mock('@anywhere-x/sdk-runtime', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@anywhere-x/sdk-runtime')>(),
+vi.mock('@anywhere-x/engine-runtime', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@anywhere-x/engine-runtime')>(),
   upgradeEngineDatabase: state.upgrade, startEngine: state.start,
   stopEngine: state.stop,
 }))

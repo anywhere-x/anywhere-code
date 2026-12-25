@@ -1,20 +1,21 @@
 #!/usr/bin/env node
+// macOS release packaging. The Rust Engine and Device come from the npm platform packages installed under
+// the backend's node_modules (@anywhere-x/engine-<os>-<cpu> and @anywhere-x/device-<os>-<cpu>); nothing is
+// compiled here and no source tree outside this checkout is read.
 import fs from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { verifyCachedElectronZip } from './electron-cache.mjs';
-import { deviceFromPlatformPackage, prepareMacNativeArtifacts } from './build-mac-native-artifacts.mjs';
 import { assertSameLocalPairing, assertSameProtocol } from './device-artifact-common.mjs';
 import {
   stageRustDeviceArtifact, readRustDeviceArtifact, readStagedRustDeviceArtifact,
-  resourceDirectory as rustDeviceResourceDirectory,
+  resourceDirectory as rustDeviceResourceDirectory, buildRustDeviceRuntime,
 } from './rust-device-runtime-artifact.mjs';
 import {
-  declaredEngineRoot, nativeEngineManifestName, readPackagedEngineProtocol, readSourceEngineProtocol,
+  nativeEngineManifestName, readEngineSource, readPackagedEngineProtocol, releaseEngineManifest,
   stageMacNativeArtifacts, validateMacNativeArtifacts,
 } from './remote-device-runtime-engine.mjs';
 
@@ -22,89 +23,42 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 let output = path.join(root, 'release');
 let checkRustRuntimeOnly = false;
 let checkAppOnly = false;
-let engineArtifactsManifest;
 let suppliedElectronZip;
-// A release builds a Rust Linux Device from the current engine unless a prebuilt package is specified.
+// A release carries the Rust Linux Device for SSH targets: from an explicit --rust-device-runtime-dir, or
+// built from the @anywhere-x/device-linux-x64 platform package when that package is installed.
 let rustDeviceRuntimeInput;
 // The verified identity of the caller's source package; the final App resources are compared against it.
 let rustDeviceSource;
 const args = process.argv.slice(2);
-const options = new Set(['--arch', '--engine-artifacts', '--electron-zip', '--out', '--rust-device-runtime-dir', '--check-rust-device-runtime', '--check-app', '--help', '-h']);
-let arch = 'arm64';
+const options = new Set(['--electron-zip', '--out', '--rust-device-runtime-dir', '--check-rust-device-runtime', '--check-app', '--help', '-h']);
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--help' || args[i] === '-h') {
-    console.log('用法：./package-mac.sh [--engine-artifacts <manifest.json>] [--electron-zip <官方归档>] [--rust-device-runtime-dir <Rust Linux Device 安装包目录>] [--arch arm64|x64] [--out 输出目录]\n默认从产品声明的引擎源码构建 macOS Rust Engine 和 Device。--engine-artifacts 可指定已构建的清单。\n正式打包每次从当前源码构建 Linux x64 Device（需要 Zig 和 Rust x86_64-unknown-linux-gnu 目标），也可用 --rust-device-runtime-dir 提供已构建的配对安装包。\n--check-rust-device-runtime 只校验现有安装包与当前引擎源码的协议配对，未指定目录时读取 release/rust-device-runtime。\n--check-app 在临时目录装配、安装、启动和检查同架构 App，可以省略安装包。\n默认 arm64。生成对应架构的 DMG 安装包、自包含 .app 和 ZIP。\nx64 包在 Apple Silicon 上需要 Rosetta 2 和对应的 Rust 目标。');
+    console.log('用法：./package-mac.sh [--electron-zip <官方归档>] [--rust-device-runtime-dir <Rust Linux Device 安装包目录>] [--check-rust-device-runtime] [--check-app] [--out 输出目录]\n' +
+      'Engine 与 Device 取自 backend 已安装的平台包 @anywhere-x/engine-darwin-<cpu> 与 @anywhere-x/device-darwin-<cpu>，架构即本机，不交叉编译。\n' +
+      '--rust-device-runtime-dir 提供已构建并配对的 Rust Linux x64 Device 安装包；省略时从已安装的 @anywhere-x/device-linux-x64 平台包生成（未安装则打包失败）。\n' +
+      '--check-rust-device-runtime 只校验安装包与本构建协议的配对，未指定目录时读取 release/rust-device-runtime。\n' +
+      '--check-app 在临时目录装配、安装、启动和检查 App，可以省略安装包。\n' +
+      '生成对应架构的 DMG 安装包、自包含 .app 和 ZIP。');
     process.exit(0);
   }
-  if (args[i] === '--check-rust-device-runtime') {
-    checkRustRuntimeOnly = true;
-    continue;
-  }
-  if (args[i] === '--check-app') {
-    checkAppOnly = true;
-    continue;
-  }
   if (args[i] === '--arch') {
-    if (args[i + 1] !== 'arm64' && args[i + 1] !== 'x64') throw new Error(`--arch 仅支持 arm64 或 x64，收到：${args[i + 1] ?? '(缺少值)'}`);
-    arch = args[++i];
-    continue;
+    // Platform packages are installed for the host's os/cpu only, so another architecture cannot be packaged here.
+    throw new Error(`--arch 已不再支持：Engine 与 Device 取自本机（${process.arch}）已安装的平台包，无法交叉打包 ${args[i + 1] ?? '(缺少值)'}。请在目标架构的 Mac 上打包。`);
   }
+  if (args[i] === '--check-rust-device-runtime') { checkRustRuntimeOnly = true; continue; }
+  if (args[i] === '--check-app') { checkAppOnly = true; continue; }
   if (!args[i + 1] || options.has(args[i + 1])) throw new Error(`未知或缺少参数：${args[i]}`);
-  if (args[i] === '--rust-device-runtime-dir') {
-    rustDeviceRuntimeInput = path.resolve(args[++i]);
-  } else if (args[i] === '--engine-artifacts') {
-    // Resolve symlinks: on macOS the temp dir is under /var, a symlink, and the platform-package packer
-    // (which reads this manifest's directory as its staging directory) refuses any path that traverses one.
-    engineArtifactsManifest = realpathSync(path.resolve(args[++i]));
-  }
+  if (args[i] === '--rust-device-runtime-dir') rustDeviceRuntimeInput = path.resolve(args[++i]);
+  // Resolve symlinks: on macOS the temp dir is under /var, a symlink.
   else if (args[i] === '--electron-zip') suppliedElectronZip = path.resolve(args[++i]);
   else if (args[i] === '--out') output = path.resolve(args[++i]);
   else throw new Error(`未知参数：${args[i]}`);
 }
-
-if (checkRustRuntimeOnly && checkAppOnly) throw new Error('--check-app 与 --check-rust-device-runtime 需要分别执行');
-if (checkRustRuntimeOnly) {
-  rustDeviceRuntimeInput ??= path.join(root, 'release', rustDeviceResourceDirectory);
-  try {
-    const engine = await declaredEngineRoot(root);
-    const expectedProtocol = await readSourceEngineProtocol(engine);
-    if (engineArtifactsManifest) {
-      const native = await validateMacNativeArtifacts(engineArtifactsManifest, arch);
-      assertSameLocalPairing(native.expectedProtocol, expectedProtocol, 'Rust 产物与当前引擎源码的设备协议不一致');
-    }
-    let rust;
-    try { rust = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol }); }
-    catch (error) { throw new Error(`${error.message}。先运行 npm --prefix desktop run build:rust-device-runtime，或以 --rust-device-runtime-dir 指定已验证的目录`); }
-    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocolVersion}）`);
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
-  process.exit(process.exitCode ?? 0);
-}
-// Check an explicitly supplied package before taking a source snapshot or starting any compilers.
-if (rustDeviceRuntimeInput !== undefined) {
-  try {
-    rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true });
-    const expectedProtocol = await readSourceEngineProtocol(await declaredEngineRoot(root));
-    assertSameProtocol(rustDeviceSource.protocol, expectedProtocol, '指定的 Rust Linux Device 安装包与当前引擎源码的设备协议不一致');
-  } catch (error) {
-    const requirement = checkAppOnly ? '--check-app 指定的 Rust Linux x64 Device 必须可用并配对' : '发布包必须携带配对的 Rust Linux x64 Device';
-    const fallback = checkAppOnly ? '执行本机 App 自检时可以省略 --rust-device-runtime-dir。'
-      : '可以省略 --rust-device-runtime-dir，让打包脚本从当前源码构建。';
-    console.error(`${requirement}，${rustDeviceRuntimeInput} 不可用：${error.message}。请指定配对的预构建包。${fallback}`);
-    process.exit(1);
-  }
-}
+const arch = process.arch;
 if (process.platform !== 'darwin') throw new Error('本打包脚本仅支持在 macOS 上运行。');
-if (process.arch === 'arm64') {
-  if (arch === 'x64' && !existsSync('/Library/Apple/usr/share/rosetta')) throw new Error('交叉打包 x64 需要 Rosetta 2：请先运行 softwareupdate --install-rosetta --agree-to-license。');
-} else if (process.arch === 'x64' && arch === 'arm64') {
-  throw new Error('Intel Mac 无法交叉打包 arm64 应用；请在 Apple Silicon Mac 上打包 arm64。');
-}
+if (checkRustRuntimeOnly && checkAppOnly) throw new Error('--check-app 与 --check-rust-device-runtime 需要分别执行');
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 12)) throw new Error('请使用 Node.js 22.12+。');
-if (checkAppOnly && arch !== process.arch) throw new Error('--check-app 需要同架构的 macOS 与 Node.js');
 
 function run(command, argv, cwd = root, extraEnv = {}) {
   console.log(`→ ${path.basename(command)} ${argv.join(' ')}`);
@@ -112,31 +66,49 @@ function run(command, argv, cwd = root, extraEnv = {}) {
 }
 const readJson = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const productPackages = ['desktop', 'backend', 'frontend'];
-// Required release inputs registered in the engine's RT-09 asset table.
-const requiredEngineAssets = [
-  ...['system', 'sub_agent', 'sub_agent_work']
-    .map(name => `packages/engine/crates/engine-runtime/src/prompts/${name}.md`),
-  'semantic/specs/03-tools/contracts/subagent-progress.json',
-  'semantic/specs/04-device/contracts/device-operations.schema.json',
-  'semantic/specs/01-foundation/contracts/journal-types.json',
-  'semantic/specs/01-foundation/contracts/background-messages.schema.json',
-  'semantic/specs/04-device/contracts/device-authorization.schema.json',
-  ...['deployment-identity', 'device-endpoints', 'admin', 'agent-stream', 'request-config']
-    .map(name => `semantic/specs/05-sdk/contracts/${name}.schema.json`),
-  ...['index.html', 'admin.js', 'admin.css'].map(name => `packages/admin-console/dist/${name}`),
-];
 const npmCi = ['ci', '--include=dev', '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund'];
 const importFrom = (require, name) => import(pathToFileURL(require.resolve(name)).href);
 
-async function stageNodeSources(engine, temporary) {
-  const snapshot = path.join(temporary, 'sources');
-  const product = path.join(snapshot, path.basename(root));
-  const contracts = path.join(snapshot, 'anywhere-harness');
-  const { freezeSourceInputs } = await import('./source-workspace.mjs');
-  await fs.mkdir(contracts, { recursive: true });
-  await freezeSourceInputs(engine, contracts, ['semantic/specs/04-device/contracts', 'semantic/specs/05-sdk/contracts']);
-  await freezeSourceInputs(root, product, [...productPackages, 'contracts', 'shared']);
-  return { product, contracts };
+/** The Rust programs a release ships, staged as the pair the App installs and validated by the App reader. */
+async function stageNativeRelease(temporary) {
+  const source = await readEngineSource(root);
+  const staging = path.join(temporary, 'native-release');
+  await fs.mkdir(path.join(staging, 'bin'));
+  for (const kind of ['engine', 'device']) {
+    await fs.copyFile(source[kind].file, path.join(staging, 'bin', `anywhere-${kind}`), fs.constants.COPYFILE_EXCL);
+  }
+  const manifest = releaseEngineManifest(source);
+  await fs.writeFile(path.join(staging, nativeEngineManifestName), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+  const native = await validateMacNativeArtifacts(path.join(staging, nativeEngineManifestName), arch);
+  assertSameLocalPairing(native.expectedProtocol, source.protocol, 'Rust 产物与本构建声明的设备协议不一致');
+  return { source, manifest, native };
+}
+
+/**
+ * The Rust Linux Device for SSH targets. An explicit directory wins; otherwise the package is built from the
+ * @anywhere-x/device-linux-x64 platform package when that package is resolvable from the backend's install
+ * tree. The result is verified against the protocol this release declares.
+ */
+/** The installed `@anywhere-x/device-linux-x64` platform package directory, or a refusal that names both ways out. */
+function linuxDevicePlatformDirectory() {
+  try {
+    return path.dirname(createRequire(path.join(root, 'backend', 'package.json')).resolve('@anywhere-x/device-linux-x64/manifest.json'));
+  } catch {
+    throw new Error('发布包必须携带配对的 Rust Linux x64 Device：未安装 @anywhere-x/device-linux-x64 平台包，且未指定 --rust-device-runtime-dir。'
+      + 'npm 不会在 macOS 上安装 linux 平台包；请先构建安装包并以 --rust-device-runtime-dir 提供。');
+  }
+}
+
+async function linuxDevicePackage(temporary, expectedProtocol) {
+  if (rustDeviceRuntimeInput !== undefined) {
+    rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol });
+    return rustDeviceRuntimeInput;
+  }
+  const linux = linuxDevicePlatformDirectory();
+  const out = path.join(temporary, 'linux-device-package');
+  rustDeviceSource = await buildRustDeviceRuntime({ source: linux, out, expectedProtocol });
+  rustDeviceRuntimeInput = out;
+  return out;
 }
 
 async function copy(source, target) {
@@ -148,6 +120,7 @@ async function copy(source, target) {
     return true;
   } });
 }
+
 async function stageElectronZip(require, desktopRoot, productManifest, temporary) {
   const packageJson = require.resolve('electron/package.json');
   const { version } = await readJson(packageJson);
@@ -170,6 +143,7 @@ async function stageElectronZip(require, desktopRoot, productManifest, temporary
   console.log(`→ 校验官方 Electron ${zipName}（SHA-256 ${actual}）`);
   return { electronVersion: version, electronZipDir: directory };
 }
+
 
 let temporary, mountedInstaller;
 async function verifyBundledRuntime(app) {
@@ -196,36 +170,53 @@ async function verifyBundledRuntime(app) {
 async function checkInstalledApp(app, desktopRoot) {
   await verifyBundledRuntime(app);
   run('codesign', ['--verify', '--deep', '--strict', app]);
-  // The target's own Electron runs this check, including x64 via Rosetta.
+  // The target's own Electron runs this check.
   run(path.join(app, 'Contents/MacOS/Anywhere'),
     [path.join(desktopRoot, 'scripts/check-mac-bundle.cjs'), app], desktopRoot,
     { ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '', NODE_PATH: '' });
 }
-try {
-  const engine = await declaredEngineRoot(root);
-  const { assertRegularSourceFiles } = await import('./source-workspace.mjs');
-  await assertRegularSourceFiles(engine, requiredEngineAssets);
-  const linuxRuntimeBuilder = !checkAppOnly && rustDeviceRuntimeInput === undefined
-    ? await import('./build-linux-device-runtime.mjs')
-    : undefined;
-  const zig = await linuxRuntimeBuilder?.resolveLinuxDeviceZig();
-  temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-')));
-  const { product, contracts } = await stageNodeSources(engine, temporary);
-  const desktopRoot = path.join(product, 'desktop');
-  engineArtifactsManifest = await prepareMacNativeArtifacts({ engine, arch, temporary, manifestPath: engineArtifactsManifest });
-  const native = await validateMacNativeArtifacts(engineArtifactsManifest, arch);
-  // The Device in the App comes from the platform package built from the same staging directory as the
-  // Engine, so both are provably one build. This holds for a caller-supplied --engine-artifacts manifest
-  // too: that manifest's directory is already a valid staging directory (manifest.json + bin/), and the
-  // packer needs nothing else from the engine checkout, so both paths share this one wiring.
-  const device = await deviceFromPlatformPackage({ engine, arch, staging: engineArtifactsManifest, temporary });
-  const expectedProtocol = await readSourceEngineProtocol(contracts);
-  assertSameLocalPairing(native.expectedProtocol, expectedProtocol, 'Rust 产物与当前引擎源码的设备协议不一致');
-  if (linuxRuntimeBuilder) {
-    // Always let Cargo check current sources. The same protocol digest is not evidence of fresh code.
-    rustDeviceRuntimeInput = path.join(temporary, 'linux-device-package');
-    rustDeviceSource = await linuxRuntimeBuilder.buildLinuxDeviceRuntime({ engine, zig, temporary, out: rustDeviceRuntimeInput, expectedProtocol });
+
+if (checkRustRuntimeOnly) {
+  rustDeviceRuntimeInput ??= path.join(root, 'release', rustDeviceResourceDirectory);
+  try {
+    const expectedProtocol = (await readEngineSource(root)).protocol;
+    let rust;
+    try { rust = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol }); }
+    catch (error) { throw new Error(`${error.message}。请以 --rust-device-runtime-dir 指定已验证的目录`); }
+    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocolVersion}）`);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   }
+  process.exit(process.exitCode ?? 0);
+}
+
+try {
+  if (process.versions.electron) throw new Error('请使用宿主 Node.js 打包，而不是 Electron。');
+  const { freezeSourceInputs } = await import('./source-workspace.mjs');
+  const source = await readEngineSource(root);
+  // A release always carries the Rust Linux Device; only --check-app, a local test install, may omit it.
+  if (!checkAppOnly) {
+    // Both Linux Device inputs are checked before a snapshot is taken or anything is built, so a release that
+    // cannot carry its Device fails in seconds: the explicit package must pair, or the linux platform package
+    // must be installed for the release to build the package from.
+    if (rustDeviceRuntimeInput !== undefined) {
+      // Name what is wrong with an explicit package and the way out, as the Windows entry does.
+      try { rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true }); }
+      catch (error) { throw new Error(`发布包必须携带配对的 Rust Linux x64 Device，${rustDeviceRuntimeInput} 不可用：${error.message}。请指定配对的预构建包。`); }
+      try { assertSameProtocol(rustDeviceSource.protocol, source.protocol, '指定的 Rust Linux Device 安装包与本构建的设备协议不一致'); }
+      catch (error) { throw new Error(`发布包必须携带配对的 Rust Linux x64 Device，${rustDeviceRuntimeInput} 不可用：${error.message}。请指定配对的预构建包。`); }
+    } else {
+      linuxDevicePlatformDirectory();
+    }
+  }
+  temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-')));
+  const snapshot = path.join(temporary, 'sources');
+  const product = path.join(snapshot, path.basename(root));
+  await freezeSourceInputs(root, product, [...productPackages, 'contracts', 'shared']);
+  const desktopRoot = path.join(product, 'desktop');
+  const { native } = await stageNativeRelease(temporary);
+  if (!checkAppOnly) await linuxDevicePackage(temporary, native.expectedProtocol);
 
   for (const name of productPackages) {
     const directory = path.join(product, name);
@@ -246,7 +237,7 @@ try {
   await copy(path.join(product, 'frontend/dist'), path.join(appDir, 'frontend/dist'));
   await copy(path.join(product, 'frontend/public/branding/logo_dark.png'), path.join(appDir, 'frontend/public/branding/logo_dark.png'));
   await copy(path.join(product, 'frontend/public/branding/app-icon.png'), path.join(appDir, 'frontend/public/branding/app-icon.png'));
-  const stagedNative = await stageMacNativeArtifacts(native, appDir, file => run('codesign', ['--force', '--sign', '-', file]), { device });
+  const stagedNative = await stageMacNativeArtifacts(native, appDir, file => run('codesign', ['--force', '--sign', '-', file]));
   await installProductionDependencies({ product, appDir, packed: identityPackages, npm: (args, cwd) => run('npm', args, cwd) });
   const installedProtocol = await readPackagedEngineProtocol(appDir, stagedNative.expectedProtocol);
   // A release always carries the Rust Linux Device package. The local --check-app preview may omit it.

@@ -5,14 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readDeviceProtocolContracts } from '../scripts/device-artifact-common.mjs';
+import { protocolContractsPath, readPublishedDeviceProtocol } from '../scripts/device-artifact-common.mjs';
 import { archiveName as rustArchiveName, manifestName as rustManifestName, resourceDirectory as rustResourceDirectory,
   readStagedRustDeviceArtifact, stageRustDeviceArtifact } from '../scripts/rust-device-runtime-artifact.mjs';
 
 // Exercise real Electron assembly with the resource layout used by package-mac.mjs.
 // This on-demand test uses the supplied Rust package and an existing Electron archive.
 const product = path.resolve(import.meta.dirname, '../..');
-const engine = path.resolve(product, '../anywhere-harness');
 
 async function assemble(t, { rustSource }) {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rust-pack-')));
@@ -20,8 +19,8 @@ async function assemble(t, { rustSource }) {
   const { createRequire } = await import('node:module');
   const require = createRequire(path.join(product, 'desktop/package.json'));
   const { packager } = await import(require.resolve('@electron/packager'));
-  const protocol = await readDeviceProtocolContracts(path.join(engine, 'semantic/specs/04-device/contracts'),
-    path.join(engine, 'semantic/specs/05-sdk/contracts'));
+  // The protocol this build declares is the one the installed device-protocol package publishes.
+  const protocol = await readPublishedDeviceProtocol(path.join(product, 'backend', protocolContractsPath));
   const appDir = path.join(directory, 'app');
   await fs.mkdir(appDir);
   await fs.writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'fixture', version: '0.0.0', main: 'main.js' }));

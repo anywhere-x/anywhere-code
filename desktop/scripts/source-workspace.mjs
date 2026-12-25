@@ -22,24 +22,6 @@ const lstatIfPresent = file => fs.lstat(file).catch(error => {
   if (error.code !== 'ENOENT') throw error;
 });
 
-export async function assertRegularSourceFiles(source, paths) {
-  for (const relative of paths) {
-    let file = source;
-    const parts = relative.split(path.sep);
-    for (const [index, part] of parts.entries()) {
-      file = path.join(file, part);
-      const stat = await lstatIfPresent(file);
-      if (!stat) throw new Error(`缺少必需的引擎资产：${file}`);
-      checkedFileType(stat, file);
-      if (index === parts.length - 1) {
-        if (!stat.isFile()) throw new Error(`引擎资产必须是普通文件：${file}`);
-      } else if (!stat.isDirectory()) {
-        throw new Error(`引擎资产的父路径必须是目录：${file}`);
-      }
-    }
-  }
-}
-
 // Read Git's selection for checkouts and copy their current bytes, including pending source edits.
 // Already-frozen inputs and source exports have no Git metadata and use the same file exclusions.
 export async function freezeSourceInputs(source, stage, paths) {

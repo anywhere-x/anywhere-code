@@ -462,8 +462,8 @@ async function run(fixture, signal) {
     Object.assign(process.env, env);
     const { freeFixturePort } = requireFixture("../src/test-utils/free-fixture-port.ts");
     const { stopNodeBackend } = requireFixture("../test-fixtures/process-control.ts");
-    const { startEngine } = await import("@anywhere-x/sdk-runtime");
-    const { generateKeyPair } = await import("@anywhere-x/sdk");
+    const { startEngine } = await import("@anywhere-x/engine-runtime");
+    const { generateKeyPair } = await import("@anywhere-x/engine-sdk");
     engine = await startEngine({ executablePath: fixture.engine, dataDir: join(scratch, "engine"), host, port: 0,
       config: { server: { deployment_mode: "single", local_devices: "deny", transport_key: generateKeyPair().privatePem,
         // The Engine opens projected Device credentials and seals them under this run's temporary keyring.

@@ -1,40 +1,124 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  assertSameLocalPairing, protocolContractsPath, readDeviceProtocolContracts, readPublishedDeviceProtocol,
+  assertSameLocalPairing, protocolContractsPath, readPublishedDeviceProtocol,
   sha256, verifyFileSha256,
 } from './device-artifact-common.mjs';
 
 const readJson = async file => JSON.parse(await fs.readFile(file, 'utf8'));
+const digestPattern = /^[a-f0-9]{64}$/;
+const engineEntryPackage = '@anywhere-x/engine';
+const deviceEntryPackage = '@anywhere-x/device';
 
-/** Rust assets always come from the sibling checkout, never from a JS package. */
-export async function declaredEngineRoot(product) {
-  const backend = await readJson(path.join(product, 'backend/package.json'));
-  const version = backend.dependencies?.['@anywhere-x/sdk-runtime'];
-  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
-    throw new Error('桌面打包需要后端声明 @anywhere-x/sdk-runtime 的确切版本');
+/**
+ * One npm platform package as a release consumes it: the package must be named for exactly this
+ * `platform`/`arch` (its own `os`/`cpu` say so), its manifest must describe the same target, and the
+ * executable it names must hash to the digest in that manifest. Resolved from the backend's install tree
+ * by its own name, so npm hoisting or nesting it never matters.
+ */
+async function platformProgram(require, { entryPackage, entry, role, platform, arch }) {
+  const name = `${entryPackage}-${platform}-${arch}`;
+  let manifestPath;
+  let packageJson;
+  try {
+    manifestPath = require.resolve(`${name}/manifest.json`);
+    packageJson = path.join(path.dirname(require.resolve(`${name}/package.json`)), 'package.json');
+  } catch (cause) {
+    throw new Error(`未安装平台包 ${name}。请在产品仓库安装 backend 依赖后再打包。`, { cause });
   }
-  const directory = path.resolve(product, '../anywhere-harness');
-  if (!(await fs.lstat(directory)).isDirectory()) throw new Error(`冻结输入禁止符号链接：${directory}`);
-  return fs.realpath(directory);
+  const pkg = await readJson(packageJson);
+  if (pkg?.name !== name || JSON.stringify(pkg.os) !== JSON.stringify([platform]) || JSON.stringify(pkg.cpu) !== JSON.stringify([arch])) {
+    throw new Error(`${name} 的包声明与目标 ${platform}/${arch} 不符`);
+  }
+  const manifest = await readJson(manifestPath);
+  if (manifest?.schema_version !== 1 || manifest.platform !== platform || manifest.arch !== arch) {
+    throw new Error(`${name} 的清单与目标 ${platform}/${arch} 不符`);
+  }
+  const declared = manifest[role];
+  const relative = `bin/${entry}`;
+  if (declared?.path !== relative || typeof declared?.version !== 'string' || !digestPattern.test(declared?.sha256 ?? '')) {
+    throw new Error(`${name} 的清单缺少有效的 ${relative} 路径、版本或 sha256`);
+  }
+  const directory = path.dirname(manifestPath);
+  const file = path.join(directory, relative);
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`${name} 的可执行文件必须是普通文件：${file}`);
+  const sha256 = createHash('sha256').update(await fs.readFile(file)).digest('hex');
+  if (sha256 !== declared.sha256) throw new Error(`${name} 中的可执行文件与清单 sha256 不一致：${file}`);
+  if (platform !== 'win32') await fs.access(file, fs.constants.X_OK);
+  return { file, sha256, version: declared.version, packageName: name, directory, manifest };
 }
 
-export async function readWindowsEngineGate(engine) {
-  const config = await readJson(path.join(engine, 'semantic/config.json'));
-  const gate = await readJson(path.join(engine, '.harness/results.json'));
-  const harness = pathToFileURL(path.join(engine, '.agents/skills/develop-harness/scripts/lib.mjs'));
-  const { verificationInputDigest } = await import(harness.href);
-  // The full suite receipt covers the verification input, not just the global-impact files.
-  const inputDigest = verificationInputDigest(engine, config);
-  const passed = gate.outcome === 'pass' && gate.platform === 'win32' && gate.arch === 'x64'
-    && gate.scope === 'rust-and-node' && gate.digest === inputDigest && gate.end_digest === inputDigest;
-  return { inputDigest, gate, passed };
+/**
+ * Where a release takes its Rust programs from: the npm platform packages installed under the backend's
+ * `node_modules`. The backend declares the two entry packages, and each of them installs the one platform
+ * package that matches this operating system and CPU. Nothing is built here and no source tree is read.
+ *
+ * The Engine is resolved through `@anywhere-x/engine`'s own resolver as well, which is the resolution the
+ * desktop app and the backend perform at run time, so a release ships exactly what development runs. Only
+ * the host's own platform can be packaged: the platform packages of another os/cpu are not installed here.
+ */
+export async function readEngineSource(product, { platform = process.platform, arch = process.arch } = {}) {
+  if (platform !== process.platform || arch !== process.arch) {
+    throw new Error(`不支持交叉打包：当前宿主是 ${process.platform}/${process.arch}，没有安装 ${platform}/${arch} 的平台包。`);
+  }
+  const require = createRequire(path.join(product, 'backend', 'package.json'));
+  const suffix = platform === 'win32' ? '.exe' : '';
+  const options = { platform, arch };
+  const [engine, device] = await Promise.all([
+    platformProgram(require, { ...options, entryPackage: engineEntryPackage, entry: `anywhere-engine${suffix}`, role: 'engine' }),
+    platformProgram(require, { ...options, entryPackage: deviceEntryPackage, entry: `anywhere-device${suffix}`, role: 'device' }),
+  ]);
+  // Cross-check the Engine against the entry package's run-time resolver: same file, and that resolver
+  // independently refuses a manifest of another platform or an executable off its digest.
+  const { engineExecutable } = await loadEntryResolver(require, engineEntryPackage);
+  const resolved = await engineExecutable({ platform, arch });
+  if (path.resolve(resolved) !== path.resolve(engine.file)) {
+    throw new Error(`${engineEntryPackage} 解析到的可执行文件与平台包不一致：${resolved} ≠ ${engine.file}`);
+  }
+  // The Device's own manifest states the protocol it speaks. An App that ships this Device starts a local
+  // `local-ipc` child, so the private frame pairing is required here, at packaging, not discovered later.
+  const { protocol_version: protocolVersion, contract_digest: contractDigest,
+    local_ipc_version: localIpcVersion, local_frame_digest: localFrameDigest } = device.manifest.device_protocol ?? {};
+  if (protocolVersion !== 11 || !digestPattern.test(contractDigest ?? '')) {
+    throw new Error(`${device.packageName} 缺少有效的 Device v11 协议摘要`);
+  }
+  if (!Number.isSafeInteger(localIpcVersion) || localIpcVersion < 1 || !digestPattern.test(localFrameDigest ?? '')) {
+    throw new Error(`${device.packageName} 缺少本机 IPC 版本或帧摘要`);
+  }
+  return {
+    platform, arch,
+    engine: { file: engine.file, sha256: engine.sha256, version: engine.version },
+    device: { file: device.file, sha256: device.sha256, version: device.version },
+    protocol: { protocolVersion, contractDigest, localIpcVersion, localFrameDigest },
+  };
 }
 
-export function readSourceEngineProtocol(engine) {
-  return readDeviceProtocolContracts(path.join(engine, 'semantic/specs/04-device/contracts'),
-    path.join(engine, 'semantic/specs/05-sdk/contracts'));
+/** The manifest a release writes beside the two staged executables inside the App (`engine/manifest.json`). */
+export function releaseEngineManifest({ platform, arch, engine, device, protocol }) {
+  return {
+    schema_version: 1, platform, arch,
+    engine: { path: `bin/${engineEntry}`, version: engine.version, sha256: engine.sha256 },
+    device: { path: `bin/${deviceEntry}`, version: device.version, sha256: device.sha256 },
+    device_protocol: {
+      protocol_version: protocol.protocolVersion, contract_digest: protocol.contractDigest,
+      local_ipc_version: protocol.localIpcVersion, local_frame_digest: protocol.localFrameDigest,
+    },
+  };
+}
+
+const engineEntry = `anywhere-engine${process.platform === 'win32' ? '.exe' : ''}`;
+const deviceEntry = `anywhere-device${process.platform === 'win32' ? '.exe' : ''}`;
+
+async function loadEntryResolver(require, name) {
+  try {
+    return await import(pathToFileURL(require.resolve(name)).href);
+  } catch (cause) {
+    throw new Error(`无法加载 ${name}。请在产品仓库安装 backend 依赖后再打包。`, { cause });
+  }
 }
 
 export const nativeEngineManifestName = 'manifest.json';
@@ -42,7 +126,6 @@ const nativeKinds = ['engine', 'device'];
 const macCpuType = { arm64: 0x0100000c, x64: 0x01000007 };
 const elfMachine = { arm64: 183, x64: 62 };
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
-const digestPattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 async function resolveArtifactFile(directory, relative, binaryName) {
@@ -62,9 +145,11 @@ async function resolveArtifactFile(directory, relative, binaryName) {
 }
 
 /**
- * Validate the build-owned v1 manifest and its actual bytes without executing the binaries.
- * `kinds` defaults to both engine and device, which is what the Mac App installs. A platform package
- * carries only the Device, so its consumer passes ['device'] and the same guards apply to that subset.
+ * Validate a v1 native manifest and the actual bytes it names, without executing the binaries. This is the
+ * reader for what an App or a Device package CARRIES (`<app>/engine/manifest.json`, the archive inside a
+ * rust-device-runtime package): every path, the file kinds and every SHA-256 are checked against the manifest.
+ * `kinds` defaults to engine and device, which is what the App installs; a package that carries only the
+ * Device passes ['device'] and the same guards apply to that subset.
  */
 export async function readNativeEngineArtifacts(manifestPath, { platform, arch, kinds = nativeKinds, requireLocalPairing = false } = {}) {
   const stat = await fs.lstat(manifestPath);
@@ -205,13 +290,12 @@ export async function validateMacNativeArtifacts(manifestPath, arch, { requireLo
 /**
  * Sign only staged binary copies. The installed manifest hashes the signed bytes.
  *
- * `device` optionally supplies the Device from a verified platform package instead of the staging
- * manifest ({ file, sha256 } as returned by verifyInstalledDevicePackage). The Engine still comes from
- * the staging manifest. The caller must already have proven both are the same build; this function
- * re-hashes the copied Device against the supplied digest before signing, exactly as it does for the
- * staging-sourced Device, so the signing and post-signature hash path is unchanged for both sources.
+ * `source` is the validated pair a release starts from: `{ manifest, files }` as returned by
+ * readNativeEngineArtifacts over the release manifest (see releaseEngineManifest), whose files are the
+ * platform packages' executables. Each copy is re-hashed against its declared digest before it is signed, and
+ * the written manifest is read back by validateMacNativeArtifacts afterwards.
  */
-export async function stageMacNativeArtifacts(source, app, sign, { device } = {}) {
+export async function stageMacNativeArtifacts(source, app, sign) {
   const directory = path.join(app, 'engine');
   await fs.mkdir(directory);
   try {
@@ -220,8 +304,7 @@ export async function stageMacNativeArtifacts(source, app, sign, { device } = {}
     for (const kind of nativeKinds) {
       const relative = `bin/anywhere-${kind}`;
       const file = path.join(directory, relative);
-      // The Device may come from the platform package; the Engine always comes from the staging manifest.
-      const origin = kind === 'device' && device ? device : { file: source.files[kind], sha256: manifest[kind].sha256 };
+      const origin = { file: source.files[kind], sha256: manifest[kind].sha256 };
       await fs.copyFile(origin.file, file, fs.constants.COPYFILE_EXCL);
       await verifyFileSha256(file, origin.sha256);
       await sign(file);
@@ -245,6 +328,6 @@ export async function readPackagedEngineProtocol(app, artifactProtocol) {
     }
     return artifactProtocol;
   } catch (error) {
-    throw new Error(`${error.message}\n请从同一引擎源码重建 SDK 和原生 Engine、Device。`, { cause: error });
+    throw new Error(`${error.message}\n随包的 @anywhere-x/engine-sdk 与内置 Engine、Device 不是同一次发布，请把 backend 与平台包升级到同一版本后重新打包。`, { cause: error });
   }
 }

@@ -7,9 +7,9 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { generateKeyPair } from "@anywhere-x/sdk";
+import { generateKeyPair } from "@anywhere-x/engine-sdk";
 import { secureWindowsStorage } from "@anywhere-code/local-engine-identity";
-import { startEngine } from "@anywhere-x/sdk-runtime";
+import { startEngine } from "@anywhere-x/engine-runtime";
 import { stopNodeBackend } from "./process-control";
 import { freeFixturePort } from "../src/test-utils/free-fixture-port";
 
@@ -92,7 +92,7 @@ export async function startRustConversationFixture(label: string, {
     engine = await startRustFixtureEngine(root, { allowArchiveDelete });
     if (startModel) model = await startModel();
     else {
-      const { startMockModel } = await import("../../../anywhere-harness/packages/mock-model/src/server.mjs");
+      const { startMockModel } = await import("./mock-model.mjs");
       model = await startMockModel();
     }
     return { root, deviceRoot, engineBase: engine.baseUrl, modelBase: model!.baseUrl, close };

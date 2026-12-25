@@ -356,7 +356,7 @@ async function checkMacBundle(appPath) {
   }
   await Promise.all([
     path.join(root, 'runtime'),
-    path.join(root, 'backend/node_modules/@anywhere-x/sdk-runtime/engine'),
+    path.join(root, 'backend/node_modules/@anywhere-x/engine-runtime/engine'),
   ].map(directory => assert.rejects(fs.lstat(directory), { code: 'ENOENT' })));
   const { resolveEngineExecutable } = require(path.join(root, 'desktop/dist/paths.js'));
   const engineExecutable = resolveEngineExecutable(true);
@@ -391,7 +391,7 @@ async function checkMacBundle(appPath) {
       assert.ok(entry.startsWith(root + path.sep), `包内依赖未安装：${name}`);
       return entry;
     };
-    const sdkEntry = await installed('@anywhere-x/sdk');
+    const sdkEntry = await installed('@anywhere-x/engine-sdk');
     const sdk = await import(pathToFileURL(sdkEntry).href);
     assert.equal(sdk.DEVICE_CONTRACT_DIGEST, native.expectedProtocol.contractDigest);
     const sdkRequire = createRequire(sdkEntry);

@@ -7,18 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const sourceScript = path.resolve(__dirname, "../../start.sh");
 const npmFixture = path.resolve(__dirname, "../test-fixtures/dev-launcher-npm.cjs");
-const cargoFixture = path.resolve(__dirname, "../test-fixtures/dev-launcher-cargo.cjs");
 let directory: string;
 let repository: string;
 let records: string;
 let home: string;
 let bin: string;
 let outside: string;
-// A fake sibling engine repository at repository/../anywhere-harness, mirroring
-// the real layout: packages/engine holds the workspace, .harness an optional
-// repository-local toolchain.
-let engineRepository: string;
-let engineWorkspace: string;
 
 beforeEach(() => {
   directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-dev-launcher-")));
@@ -26,17 +20,12 @@ beforeEach(() => {
   records = path.join(directory, "records");
   home = path.join(directory, "home");
   bin = path.join(directory, "bin");
-  outside = path.join(directory, "unrelated-cwd");
-  engineRepository = path.join(directory, "anywhere-harness");
-  engineWorkspace = path.join(engineRepository, "packages", "engine");
-  for (const entry of [path.join(repository, "backend"), path.join(repository, "frontend"), path.join(repository, "tools"), records, home, bin, outside]) {
+  outside = path.join(directory, "unrelated-cwd");  for (const entry of [path.join(repository, "backend"), path.join(repository, "frontend"), path.join(repository, "tools"), records, home, bin, outside]) {
     fs.mkdirSync(entry, { recursive: true });
   }
   // Execute the current real entry points unchanged, with repository/profile roots isolated.
   fs.copyFileSync(sourceScript, path.join(repository, "start.sh"));
-  for (const file of ["dev.mjs", "find-cargo.mjs"]) {
-    fs.copyFileSync(path.resolve(__dirname, "../../tools", file), path.join(repository, "tools", file));
-  }
+  fs.copyFileSync(path.resolve(__dirname, "../../tools/dev.mjs"), path.join(repository, "tools", "dev.mjs"));
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
   fs.writeFileSync(path.join(bin, "npm"), `#!${process.execPath}\n${fs.readFileSync(npmFixture, "utf8")}`, { mode: 0o700 });
   for (const command of ["mkdir", "curl", "lsof", "sync", "rsync", "sqlite3", "python", "python3", "pkill", "killall", "fuser"]) {
@@ -59,32 +48,6 @@ function launch(args: string[] = [], overrides: Record<string, string> = {}) {
     timeout: 3000,
   });
 }
-
-/** Create the sibling engine sources and optionally a repository-local toolchain. */
-function installEngineRepository(options: { toolchain?: boolean; existingBinary?: boolean } = {}) {
-  fs.mkdirSync(engineWorkspace, { recursive: true });
-  fs.writeFileSync(path.join(engineWorkspace, "Cargo.toml"), "[workspace]\nmembers = []\n");
-  if (options.existingBinary) {
-    const debug = path.join(engineWorkspace, "target", "debug");
-    fs.mkdirSync(debug, { recursive: true });
-    for (const name of ["anywhere-engine", "anywhere-device"]) {
-      fs.writeFileSync(path.join(debug, name), "stale binary\n", { mode: 0o755 });
-    }
-  }
-  if (options.toolchain) {
-    const cargoBin = path.join(engineRepository, ".harness", "cargo", "bin");
-    fs.mkdirSync(cargoBin, { recursive: true });
-    fs.mkdirSync(path.join(engineRepository, ".harness", "rustup"), { recursive: true });
-    fs.writeFileSync(path.join(cargoBin, "cargo"), `#!${process.execPath}\n${fs.readFileSync(cargoFixture, "utf8")}`, { mode: 0o700 });
-  }
-}
-
-/** Put the fixture Cargo on PATH; it is the "usable Cargo on PATH" case. */
-function installCargoOnPath() {
-  fs.writeFileSync(path.join(bin, "cargo"), `#!${process.execPath}\n${fs.readFileSync(cargoFixture, "utf8")}`, { mode: 0o700 });
-}
-
-const standardEngineBinary = () => path.join(engineWorkspace, "target", "debug", "anywhere-engine");
 
 function waitForOutput(child: ReturnType<typeof spawn>, marker: string, stream = child.stdout!): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -259,7 +222,7 @@ describe("development readiness and owned-process supervision", () => {
 
 function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = []) {
   expect(fs.readdirSync(repository).sort()).toEqual([...(hasEnvFile ? [".env"] : []), "backend", "frontend", "start.sh", "tools"]);
-  expect(fs.readdirSync(path.join(repository, "tools")).sort()).toEqual(["dev.mjs", "find-cargo.mjs"]);
+  expect(fs.readdirSync(path.join(repository, "tools")).sort()).toEqual(["dev.mjs"]);
   expect(fs.readdirSync(path.join(repository, "backend"))).toEqual([]);
   expect(fs.readdirSync(path.join(repository, "frontend"))).toEqual([]);
   expect(fs.readdirSync(home).sort()).toEqual(homeEntries);
@@ -267,244 +230,6 @@ function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = []) 
   expect(fs.existsSync(path.join(records, "unexpected-npm.jsonl"))).toBe(false);
   expect(fs.existsSync(path.join(records, "frontend-too-early"))).toBe(false);
 }
-
-interface CargoCall {
-  pid: number;
-  cwd: string;
-  args: string[];
-  env: Record<string, string | undefined>;
-  path: string | undefined;
-}
-
-function readCargoCall(): CargoCall {
-  return JSON.parse(fs.readFileSync(path.join(records, "cargo.json"), "utf8")) as CargoCall;
-}
-
-/** Nothing from npm ran, the stale binary is untouched and no profile was made. */
-function assertPreBuildRefused(result: ReturnType<typeof launch>, diagnostic: string) {
-  expect(result.error, result.stderr).toBeUndefined();
-  expect(result.status, result.stderr).toBe(2);
-  expect(result.stderr).toContain("Engine pre-build failed; nothing was started");
-  expect(result.stderr).toContain(diagnostic);
-  expect(fs.existsSync(path.join(records, "backend.json"))).toBe(false);
-  expect(fs.existsSync(path.join(records, "frontend.json"))).toBe(false);
-  expect(fs.existsSync(path.join(records, "unexpected-cargo.jsonl"))).toBe(false);
-  assertNoInitialization();
-}
-
-describe("development launcher rebuilds the sibling engine before starting the backend", () => {
-  it("rebuilds the standard sibling debug output with a locked offline Cargo before the backend, then starts normally", () => {
-    installEngineRepository({ existingBinary: true });
-    installCargoOnPath();
-    const result = launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary() });
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1" });
-
-    const cargo = readCargoCall();
-    expect(JSON.parse(fs.readFileSync(path.join(records, "cargo.probe"), "utf8")).cwd).toBe(engineWorkspace);
-    expect(cargo.cwd).toBe(engineWorkspace);
-    expect(cargo.args).toEqual(["build", "--locked", "--offline", "--bin", "anywhere-engine", "--bin", "anywhere-device", "--message-format=json-render-diagnostics"]);
-    // Locked and offline: the rustup proxy is kept offline as well, and no
-    // toolchain, target directory or job override is injected by the launcher.
-    expect(cargo.env.RUSTUP_AUTO_INSTALL).toBe("0");
-    expect(cargo.env.CARGO_HOME).toBeUndefined();
-    expect(cargo.env.RUSTUP_HOME).toBeUndefined();
-    expect(cargo.env.RUSTUP_TOOLCHAIN).toBeUndefined();
-    expect(cargo.env.CARGO_TARGET_DIR).toBeUndefined();
-    // Cargo is resolved from PATH and the launcher does not prepend its own directories.
-    expect(cargo.path).toBe(launchEnvironment().PATH);
-    // Both binaries now exist where the backend and the local Device derive them.
-    expect(fs.readFileSync(path.join(engineWorkspace, "target", "debug", "anywhere-engine"), "utf8")).not.toBe("stale binary\n");
-    expect(fs.readFileSync(path.join(engineWorkspace, "target", "debug", "anywhere-device"), "utf8")).not.toBe("stale binary\n");
-  });
-
-  it("a repository .env that names the standard output triggers the pre-build even though it already points at built files", () => {
-    installEngineRepository({ existingBinary: true });
-    installCargoOnPath();
-    fs.writeFileSync(path.join(repository, ".env"), `ANYWHERE_ENGINE_BIN=${standardEngineBinary()}\n`);
-    const result = launch();
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1", hasEnvFile: true });
-    expect(readCargoCall().cwd).toBe(engineWorkspace);
-  });
-
-  it("Cargo finishes before the backend npm process is spawned", () => {
-    installEngineRepository();
-    installCargoOnPath();
-    assertApplicationCalls(launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary() }), path.join(home, ".anywhere-code-dev"), { runtime: "1" });
-    // The supervisor waits for Cargo to finish before starting the backend.
-    expect(fs.statSync(path.join(records, "cargo.json")).mtimeMs).toBeLessThanOrEqual(fs.statSync(path.join(records, "backend.json")).mtimeMs);
-    const backend = JSON.parse(fs.readFileSync(path.join(records, "backend.json"), "utf8")) as NpmCall;
-    expect(backend.pid).not.toBe(readCargoCall().pid);
-    // The built binaries are present by the time the backend starts.
-    expect(fs.existsSync(path.join(engineWorkspace, "target", "debug", "anywhere-device"))).toBe(true);
-  });
-
-  it("cancels an in-flight Cargo build when SIGTERM is sent only to the launcher", async () => {
-    installEngineRepository();
-    installCargoOnPath();
-    const child = spawn("/bin/bash", [path.join(repository, "start.sh")], {
-      cwd: outside,
-      env: launchEnvironment({ ANYWHERE_ENGINE_BIN: standardEngineBinary(), ANYWHERE_LAUNCHER_CARGO_MODE: "hold" }),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    child.stdout!.resume();
-    try {
-      await waitForOutput(child, "fixture_cargo_running", child.stderr!);
-      const closed = once(child, "close");
-      child.kill("SIGTERM");
-      expect((await closed)[0]).toBe(143);
-      expect(fs.readFileSync(path.join(records, "cargo.terminated"), "utf8")).toBe("SIGTERM");
-      assertReaped("cargo");
-      expect(fs.existsSync(path.join(records, "backend.json"))).toBe(false);
-      expect(fs.existsSync(path.join(records, "frontend.json"))).toBe(false);
-      assertNoInitialization();
-    } finally {
-      await stopTestChild(child);
-    }
-  });
-
-  it("still rebuilds in remote engine mode, because the backend derives the local Device from the same directory", () => {
-    installEngineRepository();
-    installCargoOnPath();
-    const result = launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary(), ANYWHERE_ENGINE_RUNTIME: "0" });
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "0" });
-    expect(readCargoCall().cwd).toBe(engineWorkspace);
-  });
-
-  it("falls back to the engine repository's .harness toolchain when no usable Cargo is on PATH", () => {
-    installEngineRepository({ toolchain: true });
-    const result = launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary() });
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1" });
-    const cargo = readCargoCall();
-    expect(cargo.env.CARGO_HOME).toBe(path.join(engineRepository, ".harness", "cargo"));
-    expect(cargo.env.RUSTUP_HOME).toBe(path.join(engineRepository, ".harness", "rustup"));
-    expect(cargo.env.RUSTUP_AUTO_INSTALL).toBe("0");
-    expect(cargo.path!.startsWith(path.join(engineRepository, ".harness", "cargo", "bin") + path.delimiter)).toBe(true);
-  });
-
-  it.each([true, false])("probes the pinned local Rust compiler before building (usable: %s)", usable => {
-    installEngineRepository();
-    fs.writeFileSync(path.join(engineWorkspace, "rust-toolchain.toml"), '[toolchain]\nchannel = "1.95.0"\n');
-    const arch = { arm64: "aarch64", x64: "x86_64" }[process.arch];
-    const os = { darwin: "apple-darwin", linux: "unknown-linux-gnu", win32: "pc-windows-msvc" }[process.platform];
-    expect(arch && os).toBeTruthy();
-    const installed = path.join(home, ".rustup", "toolchains", `1.95.0-${arch}-${os}`, "bin");
-    fs.mkdirSync(installed, { recursive: true });
-    fs.writeFileSync(path.join(installed, "cargo"), `#!${process.execPath}\n${fs.readFileSync(cargoFixture, "utf8")}`, { mode: 0o700 });
-    fs.writeFileSync(path.join(installed, "rustc"), usable ? '#!/bin/sh\nprintf "rustc 1.95.0 (fixture)\\n"\n' : '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-    const result = launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary() });
-    if (usable) {
-      assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1", homeEntries: [".rustup"] });
-      expect(readCargoCall().path!.split(path.delimiter)[0]).toBe(installed);
-    } else {
-      expect(result.error).toBeUndefined();
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain("no usable .harness/cargo toolchain or pinned local Rust installation");
-      for (const file of ["cargo.json", "backend.json", "frontend.json"]) {
-        expect(fs.existsSync(path.join(records, file))).toBe(false);
-      }
-      assertNoInitialization(false, [".rustup"]);
-    }
-    expect(fs.readdirSync(installed).sort()).toEqual(["cargo", "rustc"]);
-  });
-
-  it("does not fall back to .harness when CARGO_HOME or RUSTUP_HOME declares an explicit toolchain", () => {
-    installEngineRepository({ toolchain: true, existingBinary: true });
-    const declared = path.join(directory, "declared-cargo-home");
-    const result = launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary(), CARGO_HOME: declared });
-    assertPreBuildRefused(result, "Cargo is not usable");
-    expect(fs.existsSync(path.join(records, "cargo.probe"))).toBe(false);
-    expect(fs.existsSync(path.join(records, "cargo.json"))).toBe(false);
-  });
-
-  it("respects an explicitly selected RUSTUP_TOOLCHAIN instead of substituting the repository toolchain", () => {
-    installEngineRepository({ toolchain: true });
-    installCargoOnPath();
-    assertApplicationCalls(launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary(), RUSTUP_TOOLCHAIN: "1.95.0" }), path.join(home, ".anywhere-code-dev"), { runtime: "1" });
-    const cargo = readCargoCall();
-    expect(cargo.env.RUSTUP_TOOLCHAIN).toBe("1.95.0");
-    expect(cargo.env.CARGO_HOME).toBeUndefined();
-    expect(cargo.env.RUSTUP_HOME).toBeUndefined();
-  });
-
-  it("refuses to start when the PATH Cargo probes unsuccessfully and no repository toolchain exists", () => {
-    installEngineRepository({ existingBinary: true });
-    installCargoOnPath();
-    assertPreBuildRefused(launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary(), ANYWHERE_LAUNCHER_CARGO_MODE: "probe-fails" }), "no usable .harness/cargo toolchain");
-    expect(fs.readFileSync(path.join(engineWorkspace, "target", "debug", "anywhere-engine"), "utf8")).toBe("stale binary\n");
-  });
-
-  it("refuses to start when no Cargo exists anywhere, leaving the previous program untouched", () => {
-    installEngineRepository({ existingBinary: true });
-    assertPreBuildRefused(launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary() }), "Cargo is not on PATH");
-    expect(fs.existsSync(path.join(records, "cargo.probe"))).toBe(false);
-    expect(fs.existsSync(path.join(records, "cargo.json"))).toBe(false);
-    expect(fs.readFileSync(path.join(engineWorkspace, "target", "debug", "anywhere-engine"), "utf8")).toBe("stale binary\n");
-  });
-
-  it("refuses when the sibling engine workspace directory is missing, even though the binary path matches", () => {
-    // The standard path is derived from the launcher's own location; without
-    // the sibling checkout Cargo cannot even be started and nothing may start.
-    installCargoOnPath();
-    const missing = path.join(directory, "anywhere-harness", "packages", "engine", "target", "debug", "anywhere-engine");
-    assertPreBuildRefused(launch([], { ANYWHERE_ENGINE_BIN: missing }), "Engine source workspace is missing its Cargo.toml");
-    expect(fs.existsSync(path.join(records, "cargo.probe"))).toBe(false);
-    expect(fs.existsSync(path.join(records, "cargo.json"))).toBe(false);
-  });
-
-  it.each([
-    { mode: "fail", diagnostic: "Cargo build failed with status 101" },
-    { mode: "signal", diagnostic: "Cargo stopped by SIGTERM" },
-    { mode: "garbage", diagnostic: "Cargo produced unreadable build output" },
-    { mode: "reports-no-device", diagnostic: "Cargo did not report both anywhere-engine and anywhere-device" },
-  ])("a $mode pre-build never launches the backend with the previous program", ({ mode, diagnostic }) => {
-    installEngineRepository({ existingBinary: true });
-    installCargoOnPath();
-    assertPreBuildRefused(launch([], { ANYWHERE_ENGINE_BIN: standardEngineBinary(), ANYWHERE_LAUNCHER_CARGO_MODE: mode }), diagnostic);
-  });
-
-  it("refuses when Cargo reports an engine at a different location than the launcher would run", () => {
-    installEngineRepository({ existingBinary: true });
-    installCargoOnPath();
-    // The fixture builds wherever ANYWHERE_LAUNCHER_CARGO_BUILD_ROOT says; point it elsewhere.
-    assertPreBuildRefused(launch([], {
-      ANYWHERE_ENGINE_BIN: standardEngineBinary(),
-      ANYWHERE_LAUNCHER_CARGO_BUILD_ROOT: path.join(directory, "elsewhere"),
-    }), "but the launcher would run");
-  });
-
-  it.each([
-    { label: "a release build", binary: () => path.join(engineWorkspace, "target", "release", "anywhere-engine") },
-    { label: "an unrelated directory", binary: () => path.join(directory, "custom", "anywhere-engine") },
-    { label: "a differently named file beside the standard output", binary: () => path.join(engineWorkspace, "target", "debug", "anywhere-engine-other") },
-  ])("uses $label as an explicit external binary without invoking Cargo", ({ binary }) => {
-    installEngineRepository({ toolchain: true, existingBinary: true });
-    installCargoOnPath();
-    const result = launch([], { ANYWHERE_ENGINE_BIN: binary() });
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1" });
-    expect(fs.existsSync(path.join(records, "cargo.probe"))).toBe(false);
-    expect(fs.existsSync(path.join(records, "cargo.json"))).toBe(false);
-    expect(fs.readFileSync(path.join(engineWorkspace, "target", "debug", "anywhere-engine"), "utf8")).toBe("stale binary\n");
-  });
-
-  it("does not build when no engine binary is configured", () => {
-    installEngineRepository({ toolchain: true });
-    installCargoOnPath();
-    assertApplicationCalls(launch(), path.join(home, ".anywhere-code-dev"));
-    expect(fs.existsSync(path.join(records, "cargo.probe"))).toBe(false);
-    expect(fs.existsSync(path.join(records, "cargo.json"))).toBe(false);
-  });
-
-  it("recognizes the standard output through a relative .env path and a symlinked engine checkout", () => {
-    const link = path.join(directory, "engine-link");
-    installEngineRepository({ toolchain: true });
-    installCargoOnPath();
-    fs.symlinkSync(engineRepository, link);
-    fs.writeFileSync(path.join(repository, ".env"), `ANYWHERE_ENGINE_BIN=${path.join(link, "packages", "engine", "target", "debug", "anywhere-engine")}\n`);
-    const result = launch();
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1", hasEnvFile: true });
-    expect(readCargoCall().cwd).toBe(engineWorkspace);
-  });
-});
 
 function assertApplicationCalls(result: ReturnType<typeof launch>, root: string, options: {
   port?: string; frontendPort?: string; vite?: string; runtime?: string; hasEnvFile?: boolean; redisPassword?: string; homeEntries?: string[];

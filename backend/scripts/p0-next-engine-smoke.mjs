@@ -18,10 +18,10 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { generateKeyPair, jwtAuth, AnywhereClient, observationCursor, probeProductIdentity, registerProduct, sealValue } from "@anywhere-x/sdk";
-import { connectSessionUpdates, observeSession } from "@anywhere-x/sdk/browser";
-import { startEngine } from "@anywhere-x/sdk-runtime";
-import { startMockModel } from "../../../anywhere-harness/packages/mock-model/src/server.mjs";
+import { generateKeyPair, jwtAuth, AnywhereClient, observationCursor, probeProductIdentity, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
+import { connectSessionUpdates, observeSession } from "@anywhere-x/engine-sdk/browser";
+import { startEngine } from "@anywhere-x/engine-runtime";
+import { startMockModel } from "../test-fixtures/mock-model.mjs";
 
 const requireFixture = createRequire(import.meta.url);
 const { stopNodeBackend } = requireFixture("../test-fixtures/process-control.ts");
@@ -39,13 +39,13 @@ async function artifactIdentity() {
   assert.ok(engineBin, "Set ANYWHERE_ENGINE_BIN to the frozen anywhere-engine executable");
   await access(resolve(engineBin), constants.X_OK);
   if (deviceBin) await access(resolve(deviceBin), constants.X_OK);
-  // Under tsx `import.meta.resolve("@anywhere-x/sdk")` lands on dist/index.js (the package exports), so the parent
+  // Under tsx `import.meta.resolve("@anywhere-x/engine-sdk")` lands on dist/index.js (the package exports), so the parent
   // directory is the frozen dist tree the product imports; the tree digest pins exactly those bytes.
-  const sdkDist = realpathSync(join(fileURLToPath(import.meta.resolve("@anywhere-x/sdk")), ".."));
+  const sdkDist = realpathSync(join(fileURLToPath(import.meta.resolve("@anywhere-x/engine-sdk")), ".."));
   const sdkPackage = JSON.parse(await readFile(join(sdkDist, "..", "package.json"), "utf8"));
   const consumer = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(sdkPackage.name, "@anywhere-x/sdk");
-  assert.equal(sdkPackage.version, consumer.dependencies["@anywhere-x/sdk"]);
+  assert.equal(sdkPackage.name, "@anywhere-x/engine-sdk");
+  assert.equal(sdkPackage.version, consumer.dependencies["@anywhere-x/engine-sdk"]);
   const tree = [];
   async function walk(directory, prefix = "") {
     for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {

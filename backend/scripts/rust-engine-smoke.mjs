@@ -15,11 +15,11 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { DEVICE_CONTRACT_DIGEST, generateKeyPair, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/sdk";
-import { SseParser, connectSessionUpdates, observeSession } from "@anywhere-x/sdk/browser";
-import { startEngine } from "@anywhere-x/sdk-runtime";
+import { DEVICE_CONTRACT_DIGEST, generateKeyPair, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
+import { SseParser, connectSessionUpdates, observeSession } from "@anywhere-x/engine-sdk/browser";
+import { startEngine } from "@anywhere-x/engine-runtime";
 import Database from "better-sqlite3";
-import { startMockModel } from "../../../anywhere-harness/packages/mock-model/src/server.mjs";
+import { startMockModel } from "../test-fixtures/mock-model.mjs";
 import { clusterFixtureDirectory, listenLoopback, readClusterProduct, startProductToolsWitness, startSmokeAuth,
   startSplitEngineProxy } from "../test-fixtures/rust-smoke-network.mjs";
 

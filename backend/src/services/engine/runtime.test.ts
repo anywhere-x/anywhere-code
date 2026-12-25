@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEVICE_OPERATION_GRANTS } from '@anywhere-x/device-protocol/v11';
-import { EngineStartupError } from '@anywhere-x/sdk-runtime';
+import { EngineStartupError } from '@anywhere-x/engine-runtime';
 
 const state = vi.hoisted(() => ({ root: '', upgrade: vi.fn(), start: vi.fn(), stop: vi.fn(), setUrl: vi.fn() }));
-vi.mock('@anywhere-x/sdk-runtime', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@anywhere-x/sdk-runtime')>(),
+vi.mock('@anywhere-x/engine-runtime', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@anywhere-x/engine-runtime')>(),
   upgradeEngineDatabase: state.upgrade, startEngine: (...args: unknown[]) => state.start(...args),
   stopEngine: (...args: unknown[]) => state.stop(...args),
 }));

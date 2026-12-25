@@ -7,9 +7,9 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { npmInvocation } from './npm-command.mjs';
-import { assertSameLocalPairing } from './device-artifact-common.mjs';
 import { readRustDeviceArtifact, readStagedRustDeviceArtifact, resourceDirectory as rustDeviceResourceDirectory, stageRustDeviceArtifact } from './rust-device-runtime-artifact.mjs';
-import { declaredEngineRoot, nativeEngineManifestName, readNativeEngineArtifacts, readPackagedEngineProtocol, readSourceEngineProtocol, readWindowsEngineGate } from './remote-device-runtime-engine.mjs';
+import { assertSameLocalPairing } from './device-artifact-common.mjs';
+import { nativeEngineManifestName, readEngineSource, readNativeEngineArtifacts, readPackagedEngineProtocol, releaseEngineManifest } from './remote-device-runtime-engine.mjs';
 const root=path.resolve(import.meta.dirname,'../..'),desktop=path.join(root,'desktop');
 let output=path.join(root,'release'),electronZip,expectedElectronSha,preview=false,checkRustRuntimeOnly=false;
 // Required for a release, exactly as on macOS: the ordinary SSH device runs the Rust Device executor only, so a
@@ -21,7 +21,7 @@ let rustDeviceRuntimeInput=path.join(output,rustDeviceResourceDirectory);
 let rustDeviceSource;
 for(let i=2;i<process.argv.length;i++){
   const arg=process.argv[i];
-  if(arg==='--help'){console.log('Windows x64: package-windows.ps1 [--acceptance-preview] [--electron-zip <offline official.zip> --electron-sha256 <sha256>] [--rust-device-runtime-dir <verified Rust Linux Device package>] [--check-rust-device-runtime] [--out <directory>]\n--check-rust-device-runtime verifies the Rust Linux Device package against the declared Engine protocol.\n--rust-device-runtime-dir defaults to release/rust-device-runtime. A release package must carry it: a missing or unusable package fails before the build. Only --acceptance-preview may omit it.');process.exit(0);}
+  if(arg==='--help'){console.log('Windows x64: package-windows.ps1 [--acceptance-preview] [--electron-zip <offline official.zip> --electron-sha256 <sha256>] [--rust-device-runtime-dir <verified Rust Linux Device package>] [--check-rust-device-runtime] [--out <directory>]\nEngine 与 Device 取自 backend 已安装的平台包 @anywhere-x/engine-win32-x64 与 @anywhere-x/device-win32-x64，不编译。\n--check-rust-device-runtime verifies the Rust Linux Device package against the declared Engine protocol.\n--rust-device-runtime-dir defaults to release/rust-device-runtime. A release package must carry it: a missing or unusable package fails before the build. Only --acceptance-preview may omit it.');process.exit(0);}
   if(arg==='--acceptance-preview'){preview=true;continue;}
   if(arg==='--check-rust-device-runtime'){checkRustRuntimeOnly=true;continue;}
   if(!process.argv[i+1]||process.argv[i+1].startsWith('--'))throw new Error('Unknown or missing Windows package argument: '+arg);
@@ -34,11 +34,10 @@ for(let i=2;i<process.argv.length;i++){
 }
 if (checkRustRuntimeOnly) {
   try {
-    const engine = await declaredEngineRoot(root);
-    const expectedProtocol = await readSourceEngineProtocol(engine);
+    const expectedProtocol = (await readEngineSource(root)).protocol;
     let rust;
     try { rust = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol }); }
-    catch (error) { throw new Error(`${error.message}。先运行 npm --prefix desktop run build:rust-device-runtime，或以 --rust-device-runtime-dir 指定已验证的目录`); }
+    catch (error) { throw new Error(`${error.message}。请以 --rust-device-runtime-dir 指定已验证的目录`); }
     console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocolVersion}）`);
   } catch (error) {
     console.error(error.message);
@@ -46,12 +45,12 @@ if (checkRustRuntimeOnly) {
   }
   process.exit(process.exitCode ?? 0);
 }
-// Refuse a missing or unusable Rust Device package before the Engine gate and three compilers. The shared reader
+// Refuse a missing or unusable Rust Device package before anything is staged or built. The shared reader
 // decides what "present and valid" means and names what is wrong; this entry only says how to produce one.
 // --acceptance-preview is a local test install, not a release, so it may omit the package.
 if (!preview) {
   try { rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true }); }
-  catch (error) { throw new Error(`发布包必须携带配对的 Rust Linux x64 Device，${rustDeviceRuntimeInput} 不可用：${error.message}。先运行 npm --prefix desktop run build:rust-device-runtime，或以 --rust-device-runtime-dir 指定已验证的目录`); }
+  catch (error) { throw new Error(`发布包必须携带配对的 Rust Linux x64 Device，${rustDeviceRuntimeInput} 不可用：${error.message}。请以 --rust-device-runtime-dir 指定已验证的目录`); }
 }
 if(process.platform!=='win32'||process.arch!=='x64')throw new Error('Native Windows x64 packaging is required');
 const readJson=async file=>JSON.parse(await fs.readFile(file,'utf8'));
@@ -61,8 +60,8 @@ function npm(args,cwd=root){const call=npmInvocation(args);return run(call.file,
 async function copy(source,target){await fs.mkdir(path.dirname(target),{recursive:true});await fs.cp(source,target,{recursive:true,dereference:false,verbatimSymlinks:true,filter:file=>!file.split(path.sep).some(p=>p==='__pycache__'||p==='.DS_Store')&&!file.endsWith('.pyc')});}
 let temporary;
 try{
-  const engine = await declaredEngineRoot(root);
-  const expectedProtocol = await readSourceEngineProtocol(engine);
+  const engineSource = await readEngineSource(root);
+  const expectedProtocol = engineSource.protocol;
   const { installProductionDependencies, packProductIdentity } = await import('./production-lock.mjs');
   const desktopManifest=await readJson(path.join(desktop,'package.json'));
   const windowsArtifacts=await readJson(path.join(desktop,'scripts/windows-artifacts.json'));
@@ -79,15 +78,16 @@ try{
     }
   }
   if (!preview) run(process.execPath, [path.join(root, 'scripts/check-engine-pin.mjs')]);
-  const { inputDigest: engineDigest, gate, passed: engineGatePassed } = await readWindowsEngineGate(engine);
-  if (!preview && !engineGatePassed) {
-    throw new Error('A current passing Windows Engine gate is required for release; use --acceptance-preview for local testing');
-  }
   temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-windows-package-')));
-  const { prepareNativeArtifacts } = await import('./build-mac-native-artifacts.mjs');
-  const manifestPath = await prepareNativeArtifacts({ engine, temporary });
+  // Stage the two platform-package executables as the pair the App installs and validate them by the App reader.
+  const staging = path.join(temporary, 'native-release');
+  await fs.mkdir(path.join(staging, 'bin'));
+  for (const kind of ['engine', 'device']) {
+    await fs.copyFile(engineSource[kind].file, path.join(staging, 'bin', `anywhere-${kind}.exe`), fs.constants.COPYFILE_EXCL);
+  }
+  const manifestPath = path.join(staging, nativeEngineManifestName);
+  await fs.writeFile(manifestPath, JSON.stringify(releaseEngineManifest(engineSource), null, 2) + '\n', { flag: 'wx' });
   const nativeOptions = { platform: 'win32', arch: 'x64', requireLocalPairing: true };
-  // The workspace staging tool has already checked the PE architecture and entry point.
   const native = await readNativeEngineArtifacts(manifestPath, nativeOptions);
   assertSameLocalPairing(native.expectedProtocol, expectedProtocol, 'Windows binaries differ from the declared Device protocol');
   if(await sha(electronZip)!==expectedElectronSha.toLowerCase())throw new Error('Official Electron archive checksum mismatch');
@@ -167,11 +167,13 @@ try{
   }});
   const installer=path.join(destination,'Anywhere-'+manifest.version+'-windows-x64'+(preview?'-acceptance':'')+'-Setup.exe');await fs.access(installer);
   const evidence={built_at:new Date().toISOString(),platform:'win32',arch:'x64',preview,unsigned:true,installer,sha256:await sha(installer),bytes:(await fs.stat(installer)).size,
-    engine:{head:execFileSync('git',['-C',engine,'rev-parse','HEAD'],{encoding:'utf8',windowsHide:true}).trim(),input_digest:engineDigest,gate,gate_current:engineGatePassed},
+    engine:{package:engineSource.engine.packageName,version:engineSource.engine.version,sha256:engineSource.engine.sha256},
+    device:{package:engineSource.device.packageName,version:engineSource.device.version,sha256:engineSource.device.sha256},
+    protocol:{protocol_version:expectedProtocol.protocolVersion,contract_digest:expectedProtocol.contractDigest},
     product:{head:execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8',windowsHide:true}).trim()},packaged_smoke:'pass',electron_sha256:expectedElectronSha,
     native_engine_sha256:packagedNative.manifest.engine.sha256,native_device_sha256:packagedNative.manifest.device.sha256};
   await fs.writeFile(path.join(destination,'validation.json'),JSON.stringify(evidence,null,2)+'\n');
   await fs.writeFile(path.join(destination,'SHA256SUMS.txt'),evidence.sha256+'  '+path.basename(installer)+'\n');
-  console.log(JSON.stringify({installer,sha256:evidence.sha256,bytes:evidence.bytes,packaged_smoke:evidence.packaged_smoke,engine_full_gate:engineGatePassed ? 'pass' : 'unverified',preview}));
+  console.log(JSON.stringify({installer,sha256:evidence.sha256,bytes:evidence.bytes,packaged_smoke:evidence.packaged_smoke,preview}));
 }catch(error){console.error('Windows packaging failed: '+error.message);process.exitCode=1;}
 finally{if(temporary)await fs.rm(temporary,{recursive:true,force:true});}

@@ -1,4 +1,4 @@
-import type { EngineProcess } from "@anywhere-x/sdk-runtime";
+import type { EngineProcess } from "@anywhere-x/engine-runtime";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import type { Duplex } from "node:stream";
 import Database from "better-sqlite3";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { registerProduct } from "@anywhere-x/sdk";
+import { registerProduct } from "@anywhere-x/engine-sdk";
 import type { DeviceShareConfiguration } from "../../../../contracts/device-catalog";
 import type { DeviceHostSelectionFrame } from "../../../../contracts/device-host-selection";
 import { loopbackTlsFixture, startRustFixtureEngine } from "../../../test-fixtures/rust-backend";

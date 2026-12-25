@@ -154,7 +154,7 @@ export interface ProductConfig {
   port: number;
     /** The engine URL. */
   engineUrl: string;
-    /** Runtime mode: the product starts the engine child process itself (@anywhere-x/sdk-runtime) and ignores engineUrl. */
+    /** Runtime mode: the product starts the engine child process itself (@anywhere-x/engine-runtime) and ignores engineUrl. */
   engineRuntime: boolean;
   /** Complete engine infrastructure declaration; validated by the engine at startup. */
   engineComponents?: Record<string, unknown>;

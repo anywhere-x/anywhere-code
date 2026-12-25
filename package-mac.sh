@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build macOS DMG installers, self-contained apps and ZIPs for Apple Silicon (default) or Intel (--arch x64).
+# Build macOS DMG installers, self-contained apps and ZIPs for this Mac's architecture. The Engine and Device
+# come from the npm platform packages installed under backend/node_modules; nothing is compiled here.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if ! command -v node >/dev/null 2>&1; then

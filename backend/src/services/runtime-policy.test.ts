@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 import Database from "better-sqlite3";
-import { fetchTransportKey, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/sdk";
+import { fetchTransportKey, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
 import { startRustFixtureEngine } from "../../test-fixtures/rust-backend";
 import { effectiveRuntimeLimits, PRODUCT_RUNTIME_INITIAL, runtimeMaxRunningSubagents, runtimeModelOutputIdleTimeout, validateRuntimeBudgets } from "./runtime-policy";
 
@@ -82,7 +82,7 @@ it("Rust enforces a positive step limit and restores persisted nullable budgets 
   let engine: Awaited<ReturnType<typeof startRustFixtureEngine>> | undefined;
   let model: { baseUrl: string; close(): Promise<void> } | undefined;
   try {
-    const { startMockModel } = await import("../../../../anywhere-harness/packages/mock-model/src/server.mjs");
+    const { startMockModel } = await import("../../test-fixtures/mock-model.mjs");
     const runningModel = await startMockModel();
     model = runningModel;
     engine = await startRustFixtureEngine(root);

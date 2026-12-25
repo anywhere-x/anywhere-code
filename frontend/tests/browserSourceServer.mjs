@@ -19,7 +19,7 @@ function configuredPort() {
 export async function startBrowserSourceServer({ port = configuredPort(), onUnexpectedRequest } = {}) {
   assert.ok(Number.isInteger(port) && port >= 0 && port <= 65535, 'port must be an integer from 0 to 65535');
   const productRoot = await realpath(fileURLToPath(new URL('../../', import.meta.url)));
-  const packageRoots = await Promise.all(['sdk', 'conversation-data', 'conversation-skeleton'].map(name =>
+  const packageRoots = await Promise.all(['engine-sdk', 'conversation-data', 'conversation-skeleton'].map(name =>
     realpath(path.join(frontend, 'node_modules/@anywhere-x', name))));
   const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'anywhere-browser-vite-')));
   const cacheDir = path.join(temporary, 'vite-cache');
