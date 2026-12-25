@@ -9,8 +9,8 @@
   en: f620cc6fdc177368
   zh: c0f2f0d1320dd192
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine:
-  en: 99d99b4a2be94a46
-  zh: f683e830e34aa8f2
+  en: 5ad22d2e239e83b1
+  zh: 7f2f57746541896a
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/main-tree-wiring-record-before-the-port-2026-11-24:
   en: 7ced45678e62b18e
   zh: 7879b453d26143ab
@@ -24,20 +24,17 @@
   en: 92e1447e6a38015b
   zh: f3e40a48fc3c6a40
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/source-backend-and-rust-engine-smoke-tests:
-  en: 7d07d92ab290158b
-  zh: 0f97a1abe90862c4
+  en: d1e5034a9099a657
+  zh: 2bf0943a4e367981
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/local-rust-terminal:
-  en: c8c21cb1234e7cdb
-  zh: 6b8ee001bc43fdcb
+  en: ddfa8098200e381c
+  zh: c85ab485801ca3ba
 /product-verification-guide/desktop-ssh-devices:
-  en: c2fdb3c7fb4547c4
-  zh: e0fce71ae744f547
-/product-verification-guide/desktop-ssh-devices/x86_64-ci-verification-for-the-rust-device:
-  en: 3a4903649303ddb3
-  zh: e5283255f57ef586
+  en: 3c425349765c286f
+  zh: 040e48a9ae009d93
 /product-verification-guide/desktop-ssh-devices/linux-installer-for-the-rust-device:
-  en: d7d47b72999a1b86
-  zh: a82bccdd60b86fd4
+  en: 33503144ab079a20
+  zh: c8de5d0c80e22c22
 /product-verification-guide/https-device-installation-and-verification:
   en: 16e5caea9bd262f7
   zh: 66542ec7e3b6c13c
@@ -57,8 +54,8 @@
   en: 8a352774464c5ef4
   zh: deb3185e063cce64
 /product-verification-guide/browser-script-manual-and-thumbnail-retirement-regression:
-  en: e69d4706234555e6
-  zh: 13e83c6aa74c724e
+  en: 4d7e8c50a1f38a74
+  zh: fce7eeb2563274f5
 /product-verification-guide/model-runtime-parameter-regression:
   en: ba08a5d120e9f1a7
   zh: c30279b1522ad230
@@ -69,23 +66,23 @@
   en: 897d9085b83ad836
   zh: d34e46d7c4f10a01
 /product-verification-guide/local-launch-identity-sharing-regression:
-  en: 67272710e1e76454
-  zh: c859dc7746bdc698
+  en: 746e04cc48f96001
+  zh: 676f78fb7726fe6f
 /product-verification-guide/package-level-tests-builds-and-static-checks:
-  en: 80fc7fd4525c8777
-  zh: cf467204d3c9da08
+  en: 3f87d5b40c5a561d
+  zh: ced42895fc929a43
 /product-verification-guide/desktop-startup-and-keystroke-storage-regression:
   en: 1cdf2e0181b81776
   zh: 6ed516f162fe0f5b
 /product-verification-guide/session-catalog-startup-and-refresh-regression:
-  en: 7484c9df73e628ab
-  zh: 3c096bb728554bbc
+  en: 90f5dd0d1f8e1ba4
+  zh: 89031a3bb0d14588
 /product-verification-guide/no-project-work-location-for-a-new-session:
   en: 182cdb8f7aa93a42
   zh: 7f45463008c48d11
 /product-verification-guide/no-project-work-location-for-a-new-session/local-channels-legacy-direct-ssh-and-pinned-http-mcp:
-  en: ee744c34119b73ed
-  zh: b0635b543b2e134a
+  en: 7997a41cbfd33c2e
+  zh: f7f0298bfcb88a3d
 /product-verification-guide/user-message-and-run-footer-timestamps:
   en: 77a7a5bd0007e576
   zh: 1d8e60bc4fd87ba5
@@ -135,8 +132,8 @@
   en: 411fc11269487ffb
   zh: 3c548b7340fa261d
 /product-verification-guide/all-browser-and-electron-regressions:
-  en: 5a34b2b6cbe4b2f5
-  zh: 01b628171bb52f12
+  en: 179390963798da56
+  zh: 1534190a7a741096
 /product-verification-guide/fixed-source-model-catalog:
   en: 6df17466a2838e1b
   zh: 4b8d757c713e9f5e
@@ -147,20 +144,20 @@
   en: 578fa7818a05255d
   zh: 1a3dbbd4126e0a83
 /product-verification-guide/mirror-dependency-regression-for-desktop-packaging:
-  en: bac298e211a0f3a8
-  zh: d2b153985088948b
+  en: bcc993afd99dc0b6
+  zh: 7556cd2b20aaaadf
 /product-verification-guide/macos-in-bundle-database-upgrade-regression:
   en: adb1e6a72846f791
   zh: 4b2afb6f4b1e75cb
 /product-verification-guide/windows-x64-installer-acceptance:
-  en: f6d64559361b6c96
-  zh: b9b767ae5c201537
+  en: db2ad7241ca53eef
+  zh: 802a6a6b3495934c
 /product-verification-guide/delivery-threshold:
   en: e7cec6a26c0c658f
   zh: fed8eab00877ced5
 /product-verification-guide/glossary:
-  en: bdede79c12f02da3
-  zh: e4d45fcbf2732d9a
+  en: 664cd408339e46f6
+  zh: c1c69edeccaaf183
 /product-verification-guide/windows-in-bundle-command-regression:
   en: 63d2eb9b69d31b77
   zh: b93163d1d8bfc9dc

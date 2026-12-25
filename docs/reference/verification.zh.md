@@ -27,7 +27,7 @@ macOS 实际归档预检因缺少配套的 `linux-x64-glibc.json` 和归档未�
 
 ## Rust 引擎的验收入口
 
-从完整的 `anywhere-harness` 源码树根目录先运行 `npm run test:env`、`npm run check` 和 `npm test`，再运行依赖 SDK 的产品测试。隔离产品副本使用本轮构建的 Rust 引擎、产品锁文件指定的 SDK 与隔离数据根。
+引擎与设备程序来自 npm 平台包 `@anywhere-x/engine-<os>-<cpu>` 与 `@anywhere-x/device-<os>-<cpu>`，经入口包 `@anywhere-x/engine` 与 `@anywhere-x/device` 解析；不从同级源码树构建任何东西。在产品仓库根目录运行产品测试。测试使用本轮构建或已安装平台包中的 `anywhere-engine` 与 `anywhere-device`、产品锁文件指定的 SDK 与隔离数据根。
 
 <a id="main-tree-wiring-record-before-the-port-2026-11-24"></a>
 
@@ -80,10 +80,10 @@ macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时�
 
 ### 源码后端与 Rust 引擎 smoke
 
-在 staging 用本轮已完成构建的引擎可执行文件和稳定的 SDK 产物验证。命令使用已安装的后端 npm 依赖启动 `backend/src/index.ts`，自行创建临时 profile 和回环端口。隔离产品副本从自身 `node_modules` 解析 SDK，从相邻的 `anywhere-harness` 读取同版的 `packages/mock-model/src` 和 `packages/mock-model/scenarios`。
+在 staging 用本轮的 `anywhere-engine`、`anywhere-device` 和锁文件指定版本的 SDK 验证。命令使用已安装的后端 npm 依赖启动 `backend/src/index.ts`，自行创建临时 profile 和回环端口。后端从自身 `node_modules` 解析 SDK，并运行仓内的 Responses Mock（`backend/test-fixtures/mock-model.mjs`）。
 
 ```sh
-# 将 RUST_BIN_DIR 设置为本轮冻结产物的绝对目录
+# 将 RUST_BIN_DIR 设置为本轮所用 anywhere-engine 与配套 anywhere-device 所在的绝对目录（本轮构建或平台包 bin/）
 (cd backend && ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" \
   ANYWHERE_DEVICE_BIN="$RUST_BIN_DIR/anywhere-device" \
   node --import tsx --test scripts/rust-engine-smoke.mjs)
@@ -134,9 +134,9 @@ ANYWHERE_DEVICE_BIN=/absolute/path/to/matching/anywhere-device \
   npm --prefix backend test -- src/routes/terminals.local.integration.test.ts src/routes/terminals.stream.test.ts src/routes/terminals.test.ts src/services/device-runtime-client.test.ts
 ```
 
-旧实现的测试结果用于对照同一输入下的行为。当前产品测试使用同级 `../anywhere-harness` 的 Rust 工件。
+旧实现的测试结果用于对照同一输入下的行为。当前产品测试使用本轮构建或已安装平台包中的 `anywhere-engine` 与 `anywhere-device`。
 
-**先引擎，后产品。** 引擎 `npm test` 会按顺序清理并构建 `device-protocol`、`sdk-typescript` 与 `sdk-runtime` 的 `dist`。产品只使用各自锁文件中的镜像版本，设备集成测试运行配对的 Rust `anywhere-device`。等待引擎重建结束后再运行产品构建和 SDK 集成测试。定向修复完成后冻结测试输入并运行完整套件。
+**先发布引擎，后产品。** 引擎测试按顺序构建 `device-protocol`、SDK 与 runtime。产品只使用各自锁文件中的版本，设备集成测试运行配对的 `anywhere-device`。把平台包与 SDK 一起升级后，再运行产品构建和 SDK 集成测试。定向修复完成后冻结测试输入并运行完整套件。
 
 <a id="desktop-ssh-devices"></a>
 
@@ -150,15 +150,7 @@ npm --prefix backend test -- src/routes/devices.ssh.test.ts src/services/ssh-dev
 
 设置页回归使用隔离 API 夹具。`deviceDirectories.browser.mjs` 经 `sshDeviceSettingsChecks.browser.mjs` 验证旧 SSH 记录标为不支持，用户自有旧行仅提供删除操作。`devicesDataRoot.browser.mjs` 验证普通 Rust HTTPS 安装的六字段主机预检、安装回执重试、防重复创建，以及启动、停止和升级。安装收到旧决策响应时显示回执错误。启动报告安装缺失时显示诊断，界面无重装入口。
 
-桌面打包测试覆盖 Rust Device 安装归档的清单、字节完整性、协议配对和包内资源。使用 `npm --prefix desktop run test:package` 运行本机夹具。Linux x64 原生执行见下面的 CI 验证入口。
-
-<a id="x86_64-ci-verification-for-the-rust-device"></a>
-
-### Rust Device 的 x86_64 CI 验证
-
-`.gitlab-ci.yml` 的 `verify:rust-device-linux-x64` 在 Rocky Linux 8（x86_64、glibc 2.28）上用引擎 `rust-toolchain.toml` 选定的工具链运行 `cargo test --locked --release -p anywhere-device-executor`。通过后，用同一构建的 `anywhere-device` 生成并读回校验 Linux Rust 安装归档和清单。构建任务只在显式传入与 `engine/REVISION` 一致的 `ANYWHERE_REF` 时手动运行。Node 用于启动 MCP 测试夹具和组装归档，`openssl` 用于生成 HTTPS 测试证书。安装归档只携带 Rust Device 和制品清单。
-
-任务从 配对的 `anywhere-x/anywhere-harness` 仓库拉取 `engine/REVISION` 固定的引擎版本。持续集成环境须具备读取该仓库的权限。构建前检查该版本是否包含 Rust 工作区、设备协议清单和支持 `--device-only` 的制品暂存脚本。GitLab Runner、桌面包安装以及 Bubblewrap 的原生隔离效果各有独立验收入口。
+桌面打包测试覆盖 Rust Device 安装归档的清单、字节完整性、协议配对和包内资源。使用 `npm --prefix desktop run test:package` 运行本机夹具。Linux x64 上的原生执行由下文的归档 smoke 在 Linux 来宾上验证。
 
 <a id="linux-installer-for-the-rust-device"></a>
 
@@ -173,15 +165,9 @@ npm --prefix backend test -- src/routes/devices.ssh.test.ts src/services/ssh-dev
 
 制品中的执行器固定在 `bin/anywhere-device`，安装器从已校验的安装根解析该路径。安装身份取整个归档的 SHA-256。`tar` 会写入文件时间等宿主元数据，可能改变归档摘要。可执行文件字节一致时，`deviceSha256` 一致。
 
-macOS 和 Windows 的正式发布打包都必须携带配对的 Rust Linux Device 安装包。macOS 默认用 Cargo 和 Zig 从当前引擎源码构建 Linux x64 Device，再在临时目录制作安装包。Cargo 检查源码变化并复用仍有效的编译缓存，协议相同的旧归档也不会自动装入。Windows 正式打包仍默认读取 `release/rust-device-runtime/`。两平台均可通过 `--rust-device-runtime-dir` 指定经完整性和协议校验的预构建包，或使用 `--check-rust-device-runtime` 单独校验预构建包。该校验未指定目录时读取 `release/rust-device-runtime/`。macOS 的 `--check-app` 和 Windows 的 `--acceptance-preview` 可以省略安装包。
+macOS 和 Windows 的正式发布打包都必须携带配对的 Rust Linux Device 安装包。不编译任何东西：安装包从已安装的 `@anywhere-x/device-linux-x64` 平台包生成，或取自预构建包。macOS 默认从 `backend` 已安装的依赖读取该平台包，并在临时目录制作安装包；npm 不会在 macOS 宿主上安装 linux 平台包，因此在该宿主上发布还须传入 `--rust-device-runtime-dir`。Windows 正式打包仍默认读取 `release/rust-device-runtime/`。两平台均可通过 `--rust-device-runtime-dir` 指定经完整性和协议校验的预构建包，或使用 `--check-rust-device-runtime` 单独校验预构建包；该校验未指定目录时读取 `release/rust-device-runtime/`。macOS 的 `--check-app` 和 Windows 的 `--acceptance-preview` 可以省略安装包。打包架构即宿主本机：`package-mac.mjs` 拒绝 `--arch`，因为宿主只安装了本机的平台包，无法交叉打包另一架构。
 
-```sh
-# 从引擎已验证的输入产出安装包；--out 由调用方指定，不写 release/
-node desktop/scripts/build-rust-device-runtime.mjs --staging-dir <引擎 stage 目录> --out <输出目录>
-node desktop/scripts/build-rust-device-runtime.mjs --platform-dir <引擎平台包目录> --out <输出目录>
-```
-
-`--staging-dir` 是引擎 `scripts/stage-native-artifacts.mjs` 的输出，`--platform-dir` 是 `scripts/pack-device-platform.mjs` 的 `--out-dir`，二者都须含 `bin/anywhere-device` 与 v1 `manifest.json`。输入先经 `validateNativeEngineArtifacts({ platform:'linux', arch:'x64', kinds:['device'] })` 验真（清单、路径、符号链接、SHA-256、真实 ELF 头），再与**引擎源码声明**的协议比对；为另一协议构建的 Device 在发布前被拒。产物在同级 `.building-` 目录内验真后以 `rename` 就位，失败不影响此前已发布的包。宿主为 macOS 时不执行 Linux 可执行文件。
+输入须含 `bin/anywhere-device` 与 v1 `manifest.json`。输入先经 `validateNativeEngineArtifacts({ platform:'linux', arch:'x64', kinds:['device'] })` 验真（清单、路径、符号链接、SHA-256、真实 ELF 头），再与本构建声明的协议比对；为另一协议构建的 Device 在发布前被拒。产物在同级 `.building-` 目录内验真后以 `rename` 就位，失败不影响此前已发布的包。宿主为 macOS 时不执行 Linux 可执行文件。
 
 读取入口 `readRustDeviceArtifact(directory, { verify, expectedProtocol })` 返回 `{ archive, digest, minimumGlibc, devicePath, deviceSha256, deviceVersion, protocol }`。启用 `verify` 时，读取入口解包并核对可执行文件字节。安装器按以下错误码区分结果：
 
@@ -201,7 +187,7 @@ ANYWHERE_DEVICE_CONTRACT=<64 位小写十六进制 v11 摘要> \
   npm --prefix desktop run test:rust-device-runtime-real
 ```
 
-`test:package` 收集 `rust-device-runtime.test.mjs`，覆盖归档成员、安装身份、解包字节、固定路径、错误码与篡改拒绝。真实交叉构建产物由独立入口 `test:rust-device-runtime-real` 检查。macOS 的 `test:rust-device-runtime-pack` 需要设置 `ANYWHERE_DEVICE_LINUX_STAGING` 为与当前源码配对的 Rust 安装包目录，并设置 `ANYWHERE_ELECTRON_ZIP_DIR` 为已缓存的对应架构 Electron ZIP 所在目录。
+`test:package` 收集 `rust-device-runtime.test.mjs`，覆盖归档成员、安装身份、解包字节、固定路径、错误码与篡改拒绝。真实产物由独立入口 `test:rust-device-runtime-real` 检查。macOS 的 `test:rust-device-runtime-pack` 需要设置 `ANYWHERE_DEVICE_LINUX_STAGING` 为与本构建配对的 Rust 安装包目录，并设置 `ANYWHERE_ELECTRON_ZIP_DIR` 为已缓存的宿主架构 Electron ZIP 所在目录。
 
 2026-11-28 在 macOS arm64 与 Node 24.16.0 上以冻结候选 `210813` 的交叉构建 release `anywhere-device`（x86_64，SHA-256 `5a6507d2534577f78df3a3df10fb8ff377d331b156b6ed7191e004c4dc2247ca`，8,133,088 字节，GLIBC 符号上界 2.28、`GLIBC_PRIVATE` 0）实测：`test:package` 66/66，真实入口 1/1，无环境时真实入口 1 项失败。用户授权的 Ubuntu 24.04 x86_64（**glibc 2.39，不是 2.28 基线**）上，按安装器 `uploadRuntimeArchive` 同一段 shell 落盘后，包内真实 ELF 以 `http` 监听回环，经安装 CA 校验的 `GET /v1/device/identity` 返回 `protocol_version 11` 与同一 `contract_digest`；形状合法的 `capabilities` 请求以错误令牌得到 `rejected / CREDENTIAL_INVALID / not_executed`，以安装令牌得到 `completed`。该候选不含 HTTPS 观察流，本轮未验证任何观察流行为；**glibc 2.28 上的运行仍未验证**。
 
@@ -382,7 +368,7 @@ CHAT_TEST_URL=http://127.0.0.1:19002 npm --prefix frontend run test:browser:side
 
 接口和支持边界见 [浏览器脚本接口](../guide/browser-script-api.zh.md)。浏览器 MCP 仅公开 `js`；真实每调用 Worker、对象 API、主进程命令分发与技能附件必须一起验证，不能只检查工具名称。`desktop build` 会执行 `sync-browser-manual.cjs --check`，生成附件需先用 `node desktop/scripts/sync-browser-manual.cjs --write` 同步。
 
-本轮引擎新增 HTTP `mcps[].timeout_s` 和逐请求取消契约；先在同级引擎完成 `test:env`、`check`、完整 `npm test` 并稳定 SDK，再执行产品构建／测试。内置浏览器顶层 `timeout_s: 150` 覆盖脚本最大 120 秒与传输余量，其他 MCP 仍保留引擎 30 秒默认值。
+本轮引擎新增 HTTP `mcps[].timeout_s` 和逐请求取消契约；先完成引擎自身的验证并把引擎与 SDK 一起发布，再把平台包与 SDK 升级到该版本，然后执行产品构建／测试。内置浏览器顶层 `timeout_s: 150` 覆盖脚本最大 120 秒与传输余量，其他 MCP 仍保留引擎 30 秒默认值。
 
 以下入口已由默认测试自动收集：
 
@@ -487,9 +473,7 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 启动脚本的真实进程契约 `backend/src/dev-launcher.test.ts` 也由默认测试收集：以临时仓库和 fixture npm 验证参数、环境传递、默认开发根、help/错误参数，以及启动器不创建 profile、不运行初始化命令、不影响无关进程。应用开发入口 `tools/dev.mjs` 仅在收到本轮后端匹配的明确就绪事实后启动前端；普通启动日志、其他启动轮次、初始化失败和超时均不能放行。测试同时覆盖失败 watcher、取消、退出与本轮后代进程回收。
 
-`backend/src/dev-launcher.test.ts` 使用 fixture Cargo 验证引擎预构建。`ANYWHERE_ENGINE_BIN` 指向同级引擎仓的标准 Debug 产物时，启动器先用 `--locked --offline` 和 `RUSTUP_AUTO_INSTALL=0` 增量构建 Engine 与 Device，再启动后端。指定 Release、其他位置的二进制或未指定二进制时，启动器跳过预构建。
-
-启动脚本和源码打包共用 Cargo 预检。优先探测 `PATH` 中的 Cargo。如果未显式配置其他 Rust 工具链，依次尝试引擎仓的 `.harness/cargo`，以及用户 Rustup 目录中已安装、与引擎 `rust-toolchain.toml` 锁定版本一致的工具链。预检只使用本机现有工具链。开发入口在预检或预构建失败时以状态码 2 退出，并保留旧产物。打包入口接收已构建的原生清单时，继续验证该清单及对应二进制。
+`tools/dev.mjs` 不编译任何东西，也不设置 `ANYWHERE_ENGINE_BIN`。宿主未设置 `ANYWHERE_ENGINE_RUNTIME` 时，若宿主用 `ANYWHERE_ENGINE_BIN` 指定了引擎，或 `backend/node_modules` 能经 `@anywhere-x/engine` 解析到本机的引擎，则为 `1`，否则为 `0`。环境无效、后端端口越界或启动器无法在当前平台运行时，开发入口以状态码 2 退出；`backend/src/dev-launcher.test.ts` 覆盖运行时模式判定、默认开发根和参数处理。打包入口验证平台包清单及对应的可执行文件。
 
 <a id="package-level-tests-builds-and-static-checks"></a>
 
@@ -497,7 +481,7 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 下列各项是默认“产品全绿”的必需范围，以逻辑、状态机、协议和隔离集成为主；不要求安装或启动 Playwright。对话区域重点覆盖事件归约、分组、稳定身份、流式转持久化、历史分页、审批、恢复以及滚动目标计算。真实布局、动画、滚动几何或 Electron 隔离有相关改动时，另跑后文对应的既有运行时回归；只有明确验收全部现存入口时才扩展到全部浏览器套件。不要新增 Playwright 依赖作为日常测试前置条件。
 
-命令失败保留错误及真实退出码，修复后复跑完整所属入口。引擎验证完成且共享 SDK 冻结后，设置 `ANYWHERE_ENGINE_BIN`、`ANYWHERE_DEVICE_BIN` 为同轮产物的绝对路径。下列 macOS 主树命令使用 `PRODUCT_VERIFY_ELECTRON_DIST`（传给 `ELECTRON_OVERRIDE_DIST_PATH`）指向 Electron `dist` 根目录：`desktop/node_modules/electron/index.js` 会按 `path.txt` 拼接相对可执行路径（macOS 为 `Electron.app/Contents/MacOS/Electron`），因此不得指向 `Contents/MacOS`；执行前须用 `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` 预检解析输出为实际可执行的 Electron 44.4.4 arm64 二进制。独立 `test:app` 在已配置 Electron `path.txt` 和 `dist` 的隔离副本运行。
+命令失败保留错误及真实退出码，修复后复跑完整所属入口。设置 `ANYWHERE_ENGINE_BIN`、`ANYWHERE_DEVICE_BIN` 为本轮 `anywhere-engine` 与 `anywhere-device` 的绝对路径，取自本轮构建或已安装的平台包。下列 macOS 主树命令使用 `PRODUCT_VERIFY_ELECTRON_DIST`（传给 `ELECTRON_OVERRIDE_DIST_PATH`）指向 Electron `dist` 根目录：`desktop/node_modules/electron/index.js` 会按 `path.txt` 拼接相对可执行路径（macOS 为 `Electron.app/Contents/MacOS/Electron`），因此不得指向 `Contents/MacOS`；执行前须用 `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` 预检解析输出为实际可执行的 Electron 44.4.4 arm64 二进制。独立 `test:app` 在已配置 Electron `path.txt` 和 `dist` 的隔离副本运行。
 
 ```sh
 (
@@ -596,7 +580,7 @@ npm --prefix backend test -- src/routes/engine-connections.test.ts src/db/engine
 
 `engineConnections` 的终端读面断言必须具备真实实例恢复前提：新建平铺终端页尚无自身 PTY，展示工作目录选择时不请求 `/api/terminals/*`；不能仅因进入聊天页就要求发生 `/api/terminals/list`。该入口先经真实 UI 创建终端页，再为它的稳定实例 ID 写入隔离的失效 PTY locator，刷新后保留正向列表断言，严格检查请求使用所属产品会话 ID。服务端返回空目录后必须清除旧 locator、回到工作目录选择，不创建、观察或终止 PTY。不能删除列表覆盖、直接 fetch 冒充组件行为或放宽生产实例归属守卫。
 
-后端定向入口在 SDK 产物稳定后运行。
+后端定向入口在 SDK 已按锁文件指定的版本安装后运行。
 
 ```sh
 npm --prefix backend test -- src/routes/sessions.status.test.ts src/routes/engine-session-context.test.ts src/db/index.test.ts
@@ -638,7 +622,7 @@ node frontend/tests/run.mjs deviceHostSelection.test.ts deviceHostRetry.test.ts 
 
 `reverse-device-selection.integration.test.ts` 使用 Rust Engine、Rust Device、回环 HTTP／TLS 代理及临时证书，核对按连接导出、导入去重、目录读回、代理路径前缀、WebSocket 握手、心跳及瞬断恢复。关闭观察只释放订阅。撤销本机接入授权会关闭对应通道。物理反连、文件访问和授权撤销的实测见 [真实 Rust smoke](#source-backend-and-rust-engine-smoke-tests)。公网代理与部署证书需在对应环境验收。
 
-产品后端/前端/桌面完整 tests/build/lint 在引擎验证完成且共享 SDK 产物稳定后由统一验证者串行执行。
+产品后端/前端/桌面完整 tests/build/lint 在引擎与 SDK 已按锁文件指定的版本安装后，由统一验证者串行执行。
 
 设备目录定向使用隔离数据库和 SDK 的 HTTP stub。WS 覆盖离线保存、短 UID 和冲突、目标变更后重填令牌、同一引擎地址下的 product 隔离、令牌封装，以及迟到探测结果失效。设备目录预设和 Agent 环境变量也验证设备归属。服务层回归验证令牌封装的账号、行 ID 和目标绑定。
 
@@ -782,7 +766,7 @@ node frontend/tests/run.mjs streamProtocol.test.ts timelineReadPath.test.ts time
 浏览器测试通过 `PLAYWRIGHT_MODULE` 与 `PLAYWRIGHT_BROWSERS_PATH` 显式选择匹配的包和缓存。完整的 Anywhere 引擎树声明 Playwright 1.56.1，使用私有缓存中的 Chromium 1194。隔离副本只有冻结输入时，显式指向该轮已准备好的匹配环境。先验证默认 Chromium 可启动。本机缺 1194 时，使用仓内固定替代组合（`browser-env/`，playwright 1.61.0 + 机器缓存 Chromium 1228）：
 
 ```sh
-export PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$(node "$PWD/browser-env/resolve-browser-env.mjs" 2>/dev/null || echo "$PWD/../anywhere-harness/node_modules/playwright")}"
+export PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$(node "$PWD/browser-env/resolve-browser-env.mjs")}"
 node -e 'const {chromium}=require(process.env.PLAYWRIGHT_MODULE); (async()=>{const b=await chromium.launch({headless:true}); console.log(b.version()); await b.close()})().catch(e=>{console.error(e);process.exitCode=1})'
 ```
 
@@ -935,8 +919,6 @@ npm --prefix desktop run test:browser
 npm --prefix desktop run test:app
 ```
 
-旧引擎管理后台的 `npm --prefix ../anywhere run test:admin-browser` 属参考树入口。
-
 `test:browser:file-read-errors` 使用隔离文件 API 和真实文件面板，覆盖删除文件、读取期间删除、无权限与类型错误的中英文提示，恢复标签的失败占位及重试、图片/二进制不伪造加载成功，以及工作空间外文件可正常打开。提示只依据生产错误码，不根据英文报错文字猜测原因。
 
 `desktop test:app` 已包含 titlebar 和必要前端构建，不另跑同一入口。它使用临时 profile 和 mock keychain，覆盖真实 Electron 隔离；不能替代真实部署、真实登录或 DMG 打包验收。
@@ -1028,16 +1010,16 @@ node frontend/tests/materialIconsAssets.test.mjs
 
 ## 桌面打包的镜像依赖回归
 
-macOS 和 Windows 的桌面主进程与后端分别使用各自的锁文件执行 `npm ci`，校验 `@anywhere-x` 包的版本、完整性和实际依赖解析路径。只有产品自己的 `@anywhere-code/local-engine-identity` 从本地打包。macOS 冻结产品输入和引擎协议目录，不构建本地 SDK。Rust 构建复用专用 Cargo 编译缓存。每轮打包从自己的临时输出目录暂存可执行文件，其他构建覆盖共享目录里的旧输出时不会影响本轮暂存。Engine、Device、Linux Runtime 与包内 SDK 仍须通过配对检查。
+macOS 和 Windows 的桌面主进程与后端分别使用各自的锁文件执行 `npm ci`，校验 `@anywhere-x` 包的版本、完整性和实际依赖解析路径。只有产品自己的 `@anywhere-code/local-engine-identity` 从本地打包。macOS 冻结产品输入和引擎协议目录，不构建本地 SDK。Rust 可执行文件不构建：每轮打包从已安装的平台包把它们复制到自己的临时暂存目录，其他构建不会影响本轮暂存。Engine、Device、Linux Runtime 与包内 SDK 仍须通过配对检查。
 
 源码快照按构建所需的目录取文件。有 Git 元数据时，按工作树的忽略规则选取未跟踪文件，并读取当前工作树的字节，因此合法的未提交改动也会参与打包。快照排除本地 dotenv、npm 配置、签名凭证、运行数据和已有构建产物。需要私有 npm 源认证时，用 `NPM_CONFIG_USERCONFIG` 指定快照外的配置文件。源码快照只接受普通文件和目录，遇到符号链接会报错。
 
 App 自检执行冻结源码中的脚本。正式打包暂存经验证的 Rust Linux Device 归档，并在最终 App 中再次检查归档摘要、二进制摘要与协议。`--check-rust-device-runtime` 可在编译产品之前单独执行归档预检。
 
-macOS 的 `test:package` 使用离线镜像夹具，验证即使同级仓里存在过期 SDK，三个消费者也只使用锁定包。安装验收核对 App 根和后端的包摘要、JavaScript、类型声明和嵌套依赖。回归还覆盖敏感文件排除、根内外符号链接拒绝和临时目录回收。定向命令如下。
+macOS 的 `test:package` 使用离线镜像夹具，验证即使本机别处存在过期 SDK，三个消费者也只使用锁定包。安装验收核对 App 根和后端的包摘要、JavaScript、类型声明和嵌套依赖。回归还覆盖敏感文件排除、根内外符号链接拒绝和临时目录回收。定向命令如下。
 
 ```sh
-node --test --test-name-pattern 'macOS packaging' desktop/test/remote-device-runtime.test.mjs
+node --test --test-name-pattern 'registry SDK entries keep their production lock' desktop/test/remote-device-runtime.test.mjs
 ```
 
 <a id="macos-in-bundle-database-upgrade-regression"></a>
@@ -1054,13 +1036,13 @@ Windows 源码验收先运行 `node shared/local-engine-identity/build-windows-p
 
 用户已确认产品 `eea04eee` → 引擎 `47540a41` 的 Windows 验收。该结论仅对应这组提交，不代表当前工作树已重跑或正式发布门禁已满足。
 
-Windows 打包由 `desktop/scripts/package-windows.mjs` 实现，根目录 `package-windows.ps1` 转发参数和退出码，`package:win` 调用同一脚本。需使用 Windows x64、Node.js x64（版本见 [Windows 启动指南](../guide/windows-start-guide.zh.md#preparation)）、各包的锁定依赖，以及同级引擎仓锁定的 Windows x64 Rust/Cargo 工具链和已下载的 Cargo 依赖。先验证引擎，再安装锁定的 SDK 并构建产品。包内自检会真实运行受限命令和终端；请按启动指南为运行打包的 Windows 用户预先配置沙箱账户，自检不会代为配置。
+Windows 打包由 `desktop/scripts/package-windows.mjs` 实现，根目录 `package-windows.ps1` 转发参数和退出码，`package:win` 调用同一脚本。需使用 Windows x64、Node.js x64（版本见 [Windows 启动指南](../guide/windows-start-guide.zh.md#preparation)）和各包的锁定依赖，包括已安装的 `@anywhere-x/engine-win32-x64` 与 `@anywhere-x/device-win32-x64` 平台包。不编译任何东西，也不需要 Rust 工具链；直接用已安装的包构建产品。包内自检会真实运行受限命令和终端；请按启动指南为运行打包的 Windows 用户预先配置沙箱账户，自检不会代为配置。
 
 ```powershell
 npm --prefix desktop run package:win
 ```
 
-正式打包要求同级原生引擎 checkout 干净，且其 HEAD 等于产品 `engine/REVISION`。引擎 `.harness/results.json` 必须是 `win32` / `x64` 的 `rust-and-node` 完整结果，`outcome` 为 `pass`，`digest` 和 `end_digest` 均匹配当前验证输入摘要。后端 Vitest 启动时列出宿主不适用的用例；`src/dev-launcher.test.ts` 和 `src/routes/https-device-install.test.ts` 仅在 macOS/Linux 收集。文件符号链接回归继续收集，Windows 验证账号须能创建真实文件符号链接。
+后端 Vitest 启动时列出宿主不适用的用例；`src/dev-launcher.test.ts` 和 `src/routes/https-device-install.test.ts` 仅在 macOS/Linux 收集。文件符号链接回归继续收集，Windows 验证账号须能创建真实文件符号链接。
 
 正式包还必须携带协议配对的 Rust Linux x64 Device 安装包，供普通 SSH 设备使用。默认读取 `release/rust-device-runtime/`，可用 `--rust-device-runtime-dir` 指定，或用 `--check-rust-device-runtime` 单独校验。正式打包在构建前校验清单、归档路径、SHA-256 和实际 ELF，并核对随包资源与源包及设备协议一致。
 
@@ -1070,9 +1052,9 @@ npm --prefix desktop run package:win
 .\package-windows.ps1 --acceptance-preview
 ```
 
-预览文件名带 `acceptance`。预览不执行 pin 校验，也不装入 Rust Linux Device 安装包；它仍读取引擎门禁文件并记录结果和本轮输入摘要，不要求门禁通过。预览和正式打包都必须通过同一套最终应用自检；预览不能作为合并或正式发布凭证。
+预览文件名带 `acceptance`。预览不执行 `check-engine-pin.mjs` 的 pin 校验，也不装入 Rust Linux Device 安装包；正式打包会在构建前运行该校验。预览和正式打包都必须通过同一套最终应用自检；预览不能作为合并或正式发布凭证。
 
-脚本从 `windows-artifacts.json` 读取锁定的 Electron 版本和 SHA-256，优先复用 `release/cache/electron/`，缺少时通过官方 Electron 下载器获取；离线时可提供 `--electron-zip` 和 `--electron-sha256`。无论来源，都校验归档 SHA-256。脚本用 Cargo 从声明的引擎源码构建 `anywhere-engine.exe` 和 `anywhere-device.exe`，将两者与 `manifest.json` 装入 `resources/app/engine/`（EXE 位于 `bin/`），并核对随包二进制哈希及与 SDK 的设备协议和本机 IPC 配对。打包后的桌面启动随包 Rust Engine 与产品后端，本机设备由 SDK 连接随包 Rust Device；Python 不随包，也不是启动入口。
+脚本从 `windows-artifacts.json` 读取锁定的 Electron 版本和 SHA-256，优先复用 `release/cache/electron/`，缺少时通过官方 Electron 下载器获取；离线时可提供 `--electron-zip` 和 `--electron-sha256`。无论来源，都校验归档 SHA-256。脚本从两个已安装的平台包复制 `anywhere-engine.exe` 和 `anywhere-device.exe`，将两者与 `manifest.json` 装入 `resources/app/engine/`（EXE 位于 `bin/`），并核对随包二进制哈希及与 SDK 的设备协议和本机 IPC 配对。打包后的桌面启动随包 Rust Engine 与产品后端，本机设备由 SDK 连接随包 Rust Device；Python 不随包，也不是启动入口。
 
 打包流程生成品牌 ICO 的 16/20/24/32/48/64/128/256 像素帧，为应用 EXE、安装器、卸载器与快捷方式配置同一图标。Windows 上桌面管理的 Engine 和后端进程以 `windowsHide: true` 启动，不分离到新进程组。
 
@@ -1103,7 +1085,7 @@ npm --prefix desktop run test:titlebar
 
 ## 术语表
 
-- 验收预览包：供目标机器安装验证的构建；保留失败门禁，不代表正式发布。
+- 验收预览包：供目标机器安装验证的构建，不代表正式发布。
 - 包内自检：只使用打包产物与临时数据，验证实际启动和关键本机链路。
 - NSIS：生成 Windows 安装与卸载程序的工具，输出真正的安装 EXE。
 - 执行子进程：实际运行代理任务的引擎进程；服务端口可访问不代表它已就绪。

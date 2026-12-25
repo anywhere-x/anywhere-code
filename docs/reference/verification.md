@@ -23,7 +23,7 @@ The real macOS archive pre-check did not pass because the matching `linux-x64-gl
 
 ## Acceptance entry points for the Rust engine
 
-From the root of the complete `anywhere-harness` source tree, first run `npm run test:env`, `npm run check` and `npm test`, then run the product tests that depend on the SDK. The isolated product copy uses this round's built Rust engine, the SDK pinned by the product lock file and an isolated data root.
+The engine and the device programs come from the npm platform packages `@anywhere-x/engine-<os>-<cpu>` and `@anywhere-x/device-<os>-<cpu>`, resolved through the entry packages `@anywhere-x/engine` and `@anywhere-x/device`; nothing is built from a sibling source tree. Run the product tests from the product repository root. They use the `anywhere-engine` and `anywhere-device` of this round's build or of the installed platform packages, the SDK pinned by the product lock file and an isolated data root.
 
 ### Main-tree wiring record before the port (2026-11-24)
 
@@ -66,10 +66,10 @@ The macOS arm64 installation self-check uses a temporary installation with verif
 
 ### Source backend and Rust engine smoke tests
 
-Verify in staging with this round's already built engine executable and a stable SDK artifact. The command starts `backend/src/index.ts` with the installed backend npm dependencies and creates a temporary profile and loopback ports itself. The isolated product copy resolves the SDK from its own `node_modules` and reads the same-version `packages/mock-model/src` and `packages/mock-model/scenarios` from the adjacent `anywhere-harness`.
+Verify in staging with this round's `anywhere-engine` and `anywhere-device` and the SDK at the version the lock file pins. The command starts `backend/src/index.ts` with the installed backend npm dependencies and creates a temporary profile and loopback ports itself. The backend resolves the SDK from its own `node_modules` and runs the in-repository Responses Mock from `backend/test-fixtures/mock-model.mjs`.
 
 ```sh
-# 将 RUST_BIN_DIR 设置为本轮冻结产物的绝对目录
+# 将 RUST_BIN_DIR 设置为本轮所用 anywhere-engine 与配套 anywhere-device 所在的绝对目录（本轮构建或平台包 bin/）
 (cd backend && ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" \
   ANYWHERE_DEVICE_BIN="$RUST_BIN_DIR/anywhere-device" \
   node --import tsx --test scripts/rust-engine-smoke.mjs)
@@ -118,9 +118,9 @@ ANYWHERE_DEVICE_BIN=/absolute/path/to/matching/anywhere-device \
   npm --prefix backend test -- src/routes/terminals.local.integration.test.ts src/routes/terminals.stream.test.ts src/routes/terminals.test.ts src/services/device-runtime-client.test.ts
 ```
 
-The test results of the old implementation serve as a comparison of behavior under the same input. The current product tests use the Rust artifacts of the sibling `../anywhere-harness`.
+The test results of the old implementation serve as a comparison of behavior under the same input. The current product tests use the `anywhere-engine` and `anywhere-device` of this round's build or of the installed platform packages.
 
-**Engine first, then product.** The engine's `npm test` cleans and builds the `dist` of `device-protocol`, `sdk-typescript` and `sdk-runtime` in order. The product uses only the mirror versions in its own lock files, and the device integration tests run the paired Rust `anywhere-device`. Wait for the engine rebuild to finish before running the product build and SDK integration tests. After a targeted fix, freeze the test inputs and run the complete suite.
+**Engine release first, then product.** The engine's tests build `device-protocol`, the SDK and the runtime in order. The product uses only the versions in its own lock files, and the device integration tests run the paired `anywhere-device`. Upgrade the platform packages and the SDK together, then run the product build and SDK integration tests. After a targeted fix, freeze the test inputs and run the complete suite.
 
 ## Desktop SSH devices
 
@@ -132,13 +132,7 @@ npm --prefix backend test -- src/routes/devices.ssh.test.ts src/services/ssh-dev
 
 The settings-page regression uses an isolated API fixture. `deviceDirectories.browser.mjs` verifies through `sshDeviceSettingsChecks.browser.mjs` that old SSH records are marked unsupported and that a user's own old rows offer only deletion. `devicesDataRoot.browser.mjs` verifies the six-field host pre-check of an ordinary Rust HTTPS installation, installation receipt retry, prevention of duplicate creation, and startup, stop and upgrade. When an installation receives an old decision response, a receipt error is shown. When a startup reports the installation missing, a diagnosis is shown; the interface has no reinstall entry.
 
-The desktop packaging tests cover the manifest, byte integrity, protocol pairing and in-package resources of the Rust Device installation archive. Run the local fixture with `npm --prefix desktop run test:package`. For native execution on Linux x64 see the CI verification entry below.
-
-### x86_64 CI verification for the Rust Device
-
-`verify:rust-device-linux-x64` in `.gitlab-ci.yml` runs `cargo test --locked --release -p anywhere-device-executor` on Rocky Linux 8 (x86_64, glibc 2.28) with the toolchain selected by the engine's `rust-toolchain.toml`. After it passes, the `anywhere-device` from the same build produces and reads back the verified Linux Rust installation archive and manifest. The build job only runs manually when `ANYWHERE_REF` is passed in explicitly and matches `engine/REVISION`. Node starts the MCP test fixtures and assembles the archive; `openssl` generates the HTTPS test certificates. The installation archive carries only the Rust Device and the artifact manifest.
-
-The job pulls the engine version pinned by `engine/REVISION` from the paired `anywhere-x/anywhere-harness` repository. The continuous integration environment MUST have permission to read that repository. Before the build it checks whether that version contains the Rust workspace, the device protocol manifest and the artifact staging script that supports `--device-only`. The GitLab Runner, the desktop package installation and the native isolation effect of Bubblewrap each have their own acceptance entry.
+The desktop packaging tests cover the manifest, byte integrity, protocol pairing and in-package resources of the Rust Device installation archive. Run the local fixture with `npm --prefix desktop run test:package`. Native execution on Linux x64 is verified on a Linux guest by the archive smoke test below.
 
 ### Linux installer for the Rust Device
 
@@ -151,15 +145,9 @@ The desktop release package uses `rust-device-runtime/` to provide the Linux Rus
 
 The executor in the artifact is fixed at `bin/anywhere-device`; the installer resolves that path from the verified installation root. The installation identity is the SHA-256 of the whole archive. `tar` writes host metadata such as file times, which may change the archive digest. When the executable bytes are identical, `deviceSha256` is identical.
 
-The official release packaging for macOS and Windows MUST both carry the paired Rust Linux Device installation archive. By default macOS builds the Linux x64 Device from the current engine source with Cargo and Zig, then produces the installation archive in a temporary directory. Cargo checks for source changes and reuses compile caches that are still valid; an old archive with the same protocol is not automatically installed either. The official Windows packaging still reads `release/rust-device-runtime/` by default. Both platforms can use `--rust-device-runtime-dir` to name a pre-built package that has passed the integrity and protocol checks, or use `--check-rust-device-runtime` to verify a pre-built package alone. That check reads `release/rust-device-runtime/` when no directory is given. macOS `--check-app` and Windows `--acceptance-preview` may omit the installation archive.
+The official release packaging for macOS and Windows MUST both carry the paired Rust Linux Device installation archive. Nothing is compiled: the archive is built from the installed `@anywhere-x/device-linux-x64` platform package, or taken from a pre-built package. macOS reads that platform package from `backend`'s installed dependencies by default and builds the installation archive in a temporary directory; npm does not install a linux platform package on a macOS host, so a release there must also pass `--rust-device-runtime-dir`. The official Windows packaging reads `release/rust-device-runtime/` by default. Both platforms accept `--rust-device-runtime-dir` to name a pre-built package that has passed the integrity and protocol checks, or `--check-rust-device-runtime` to verify a pre-built package alone; that check reads `release/rust-device-runtime/` when no directory is given. macOS `--check-app` and Windows `--acceptance-preview` may omit the installation archive. The packaging architecture is the host's own: `package-mac.mjs` refuses `--arch`, because only the host's platform packages are installed and another architecture cannot be cross-packaged.
 
-```sh
-# 从引擎已验证的输入产出安装包；--out 由调用方指定，不写 release/
-node desktop/scripts/build-rust-device-runtime.mjs --staging-dir <引擎 stage 目录> --out <输出目录>
-node desktop/scripts/build-rust-device-runtime.mjs --platform-dir <引擎平台包目录> --out <输出目录>
-```
-
-`--staging-dir` is the output of the engine's `scripts/stage-native-artifacts.mjs`, and `--platform-dir` is the `--out-dir` of `scripts/pack-device-platform.mjs`; both MUST contain `bin/anywhere-device` and the v1 `manifest.json`. The input is first verified with `validateNativeEngineArtifacts({ platform:'linux', arch:'x64', kinds:['device'] })` (manifest, paths, symbolic links, SHA-256, real ELF header), then compared with the protocol declared by the **engine source**; a Device built for another protocol is rejected before release. The output is verified inside the sibling `.building-` directory and then put in place with `rename`, so a failure does not affect a previously published package. The Linux executable is not run when the host is macOS.
+The input MUST contain `bin/anywhere-device` and the v1 `manifest.json`. It is first verified with `validateNativeEngineArtifacts({ platform:'linux', arch:'x64', kinds:['device'] })` (manifest, paths, symbolic links, SHA-256, real ELF header), then compared with the protocol this build declares; a Device built for another protocol is rejected before release. The output is verified inside the sibling `.building-` directory and then put in place with `rename`, so a failure does not affect a previously published package. The Linux executable is not run when the host is macOS.
 
 The read entry `readRustDeviceArtifact(directory, { verify, expectedProtocol })` returns `{ archive, digest, minimumGlibc, devicePath, deviceSha256, deviceVersion, protocol }`. With `verify` enabled, the read entry unpacks and checks the executable bytes. The installer distinguishes the results by the following error codes:
 
@@ -179,7 +167,7 @@ ANYWHERE_DEVICE_CONTRACT=<64 位小写十六进制 v11 摘要> \
   npm --prefix desktop run test:rust-device-runtime-real
 ```
 
-`test:package` collects `rust-device-runtime.test.mjs`, covering archive members, installation identity, unpacked bytes, fixed paths, error codes and tamper rejection. The real cross-build artifact is checked by the independent entry `test:rust-device-runtime-real`. macOS `test:rust-device-runtime-pack` needs `ANYWHERE_DEVICE_LINUX_STAGING` set to the directory of the Rust installation archive paired with the current source, and `ANYWHERE_ELECTRON_ZIP_DIR` set to the directory holding the cached Electron ZIP for the corresponding architecture.
+`test:package` collects `rust-device-runtime.test.mjs`, covering archive members, installation identity, unpacked bytes, fixed paths, error codes and tamper rejection. The real artifact is checked by the independent entry `test:rust-device-runtime-real`. macOS `test:rust-device-runtime-pack` needs `ANYWHERE_DEVICE_LINUX_STAGING` set to the directory of the Rust installation archive paired with this build, and `ANYWHERE_ELECTRON_ZIP_DIR` set to the directory holding the cached Electron ZIP for the host architecture.
 
 On 2026-11-28, on macOS arm64 with Node 24.16.0, the cross-built release `anywhere-device` from the frozen candidate `210813` (x86_64, SHA-256 `5a6507d2534577f78df3a3df10fb8ff377d331b156b6ed7191e004c4dc2247ca`, 8,133,088 bytes, GLIBC symbol upper bound 2.28, `GLIBC_PRIVATE` 0) was measured: `test:package` 66/66, the real entry 1/1, and with no environment the real entry failed 1. On a user-authorized Ubuntu 24.04 x86_64 (**glibc 2.39, not the 2.28 baseline**), after being written to disk through the same shell segment as the installer's `uploadRuntimeArchive`, the real ELF in the package listened on the loopback with `http`; `GET /v1/device/identity` verified against the installed CA returned `protocol_version 11` and the same `contract_digest`; a well-formed `capabilities` request with the wrong token returned `rejected / CREDENTIAL_INVALID / not_executed`, and with the installation token returned `completed`. That candidate does not contain the HTTPS observation stream, and no observation-stream behavior was verified this round; **execution on glibc 2.28 is still unverified**.
 
@@ -346,7 +334,7 @@ That entry verifies the actual ChatView first send, the side chat's own main tim
 
 For the interface and support boundary see [Browser Script API](../guide/browser-script-api.md). The browser MCP exposes only `js`; the real per-call Worker, the object API, the main-process command dispatch and the skill attachment MUST be verified together, not just the tool name. `desktop build` runs `sync-browser-manual.cjs --check`; to generate the attachment, first sync with `node desktop/scripts/sync-browser-manual.cjs --write`.
 
-This round the engine adds the HTTP `mcps[].timeout_s` and per-request cancellation contract; first complete `test:env`, `check` and the full `npm test` in the sibling engine and stabilize the SDK, then run the product build / tests. The built-in browser's top-level `timeout_s: 150` covers the script maximum of 120 seconds and transport headroom; other MCPs keep the engine's 30-second default.
+This round the engine adds the HTTP `mcps[].timeout_s` and per-request cancellation contract; first complete the engine's own verification and publish the engine and the SDK together, then upgrade the platform packages and the SDK to that release and run the product build / tests. The built-in browser's top-level `timeout_s: 150` covers the script maximum of 120 seconds and transport headroom; other MCPs keep the engine's 30-second default.
 
 The following entries are collected automatically by the default tests:
 
@@ -443,15 +431,12 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 The real-process contract of the startup script, `backend/src/dev-launcher.test.ts`, is also collected by the default tests: with a temporary repository and fixture npm it verifies arguments, environment passing, the default development root, help / error arguments, and that the launcher creates no profile, runs no initialization command and does not affect unrelated processes. The application development entry `tools/dev.mjs` starts the frontend only after receiving an explicit readiness fact from this round's matching backend; ordinary startup logs, other startup rounds, initialization failure and timeout MUST NOT let it through. The test also covers failed watcher, cancellation, exit and reclaiming this round's descendant processes.
 
-`backend/src/dev-launcher.test.ts` uses a fixture Cargo to verify the engine pre-build. When `ANYWHERE_ENGINE_BIN` points at the sibling engine repository's standard Debug artifact, the launcher first incrementally builds the Engine and Device with `--locked --offline` and `RUSTUP_AUTO_INSTALL=0`, then starts the backend. When a Release binary, a binary in another location or no binary is specified, the launcher skips the pre-build.
-
-The startup script and source packaging share the Cargo pre-check. It probes for Cargo on `PATH` first. If no other Rust toolchain is explicitly configured, it tries in turn the engine repository's `.harness/cargo`, and then an installed toolchain in the user's Rustup directory that matches the version locked by the engine's `rust-toolchain.toml`. The pre-check uses only toolchains already on the machine. The development entry exits with status code 2 when the pre-check or pre-build fails, and keeps the old artifacts. The packaging entry, when it receives a built native manifest, continues to verify that manifest and the corresponding binaries.
-
+`tools/dev.mjs` compiles nothing and never sets `ANYWHERE_ENGINE_BIN`. When the host has not set `ANYWHERE_ENGINE_RUNTIME`, it is `1` when the host named an engine with `ANYWHERE_ENGINE_BIN` or when `backend/node_modules` resolves an engine for this machine through `@anywhere-x/engine`, and `0` otherwise. The development entry exits with status code 2 when the environment is invalid, the backend port is out of range or the launcher cannot run on this platform; `backend/src/dev-launcher.test.ts` covers the runtime-mode decision, the default development root and argument handling. The packaging entry verifies the platform-package manifest and the corresponding executables.
 ## Package-level tests, builds and static checks
 
 Each item below is the required scope of the default "product all green", mainly logic, state machines, protocols and isolated integration; installing or starting Playwright is not required. The conversation area focuses on event reduction, grouping, stable identity, streaming-to-persistent transition, history paging, approval, recovery and scroll-target computation. When real layout, animation, scrolling geometry or Electron isolation change, additionally run the corresponding existing runtime regression later in this page; only expand to all browser suites when an acceptance explicitly covers all existing entry points. Do not add a Playwright dependency as a daily test precondition.
 
-A failed command keeps its error and real exit code; after fixing, re-run the complete owning entry. After the engine verification is complete and the shared SDK is frozen, set `ANYWHERE_ENGINE_BIN` and `ANYWHERE_DEVICE_BIN` to the absolute paths of this round's artifacts. The following macOS main-tree commands use `PRODUCT_VERIFY_ELECTRON_DIST` (passed to `ELECTRON_OVERRIDE_DIST_PATH`) pointing at the Electron `dist` root: `desktop/node_modules/electron/index.js` joins the relative executable path according to `path.txt` (`Electron.app/Contents/MacOS/Electron` on macOS), so it MUST NOT point at `Contents/MacOS`; before running, you MUST pre-check with `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` that the parsed output is the actually executable Electron 44.4.4 arm64 binary. The standalone `test:app` runs in an isolated copy whose Electron `path.txt` and `dist` are already configured.
+A failed command keeps its error and real exit code; after fixing, re-run the complete owning entry. Set `ANYWHERE_ENGINE_BIN` and `ANYWHERE_DEVICE_BIN` to the absolute paths of this round's `anywhere-engine` and `anywhere-device`, from this round's build or the installed platform packages. The following macOS main-tree commands use `PRODUCT_VERIFY_ELECTRON_DIST` (passed to `ELECTRON_OVERRIDE_DIST_PATH`) pointing at the Electron `dist` root: `desktop/node_modules/electron/index.js` joins the relative executable path according to `path.txt` (`Electron.app/Contents/MacOS/Electron` on macOS), so it MUST NOT point at `Contents/MacOS`; before running, you MUST pre-check with `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` that the parsed output is the actually executable Electron 44.4.4 arm64 binary. The standalone `test:app` runs in an isolated copy whose Electron `path.txt` and `dist` are already configured.
 
 ```sh
 (
@@ -546,7 +531,7 @@ npm --prefix backend test -- src/routes/engine-connections.test.ts src/db/engine
 
 The terminal read-face assertions of `engineConnections` MUST have the premise of real instance recovery: a new flat terminal page has no PTY of its own yet, and does not request `/api/terminals/*` while the working directory selection is displayed; it cannot require `/api/terminals/list` to happen merely because the chat page was entered. That entry first creates a terminal page through the real UI, then writes an isolated stale PTY locator for its stable instance ID, keeps the positive list assertion after refresh, and strictly checks that the request uses the owning product session ID. After the server returns an empty directory it MUST clear the old locator and return to working directory selection, creating, observing or terminating no PTY. It cannot delete list coverage, impersonate component behavior with a direct fetch, or relax the production instance-ownership guard.
 
-Run the backend targeted entry after the SDK artifact is stable.
+Run the backend targeted entry after the SDK is installed at the version the lock file pins.
 
 ```sh
 npm --prefix backend test -- src/routes/sessions.status.test.ts src/routes/engine-session-context.test.ts src/db/index.test.ts
@@ -584,7 +569,7 @@ node frontend/tests/run.mjs deviceHostSelection.test.ts deviceHostRetry.test.ts 
 
 `reverse-device-selection.integration.test.ts` uses a Rust Engine, a Rust Device, a loopback HTTP / TLS proxy and a temporary certificate to check export by connection, import deduplication, directory read-back, proxy path prefix, WebSocket handshake, heartbeat and transient-disconnect recovery. Closing the observation only releases the subscription. Revoking local access authorization closes the corresponding channel. For the real test of physical reverse connection, file access and authorization revocation see [Real Rust smoke](#source-backend-and-rust-engine-smoke-tests). Public proxies and deployment certificates need to be accepted in the corresponding environment.
 
-The complete product backend / frontend / desktop tests/build/lint are run serially by the unified verifier after the engine verification is complete and the shared SDK artifact is stable.
+The complete product backend / frontend / desktop tests/build/lint are run serially by the unified verifier after the engine and the SDK are installed at the versions the lock files pin.
 
 Device directory targeting uses an isolated database and the SDK's HTTP stub. WS covers offline saving, short UIDs and conflicts, refilling the token after a target change, product isolation under the same engine address, token wrapping, and invalidation of late probe results. Device directory presets and Agent environment variables also verify device ownership. The service-layer regression verifies the account, row ID and target binding of the wrapped token.
 
@@ -712,7 +697,7 @@ The input areas of the main conversation, subagents and side chat provide no wor
 Browser tests explicitly select the matching package and cache through `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_BROWSERS_PATH`. The complete Anywhere engine tree declares Playwright 1.56.1 and uses Chromium 1194 from the private cache. When the isolated copy has only frozen inputs, explicitly point at the matching environment prepared for that round. First verify that the default Chromium can start. When 1194 is missing locally, use the pinned fallback combination in the repository (`browser-env/`, playwright 1.61.0 + machine-cache Chromium 1228):
 
 ```sh
-export PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$(node "$PWD/browser-env/resolve-browser-env.mjs" 2>/dev/null || echo "$PWD/../anywhere-harness/node_modules/playwright")}"
+export PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$(node "$PWD/browser-env/resolve-browser-env.mjs")}"
 node -e 'const {chromium}=require(process.env.PLAYWRIGHT_MODULE); (async()=>{const b=await chromium.launch({headless:true}); console.log(b.version()); await b.close()})().catch(e=>{console.error(e);process.exitCode=1})'
 ```
 
@@ -847,8 +832,6 @@ npm --prefix desktop run test:browser
 npm --prefix desktop run test:app
 ```
 
-`npm --prefix ../anywhere run test:admin-browser` of the old engine admin console belongs to a reference-tree entry.
-
 `test:browser:file-read-errors` uses an isolated file API and the real file panel, covering the Chinese and English messages for deleted files, deletion during reading, no permission and type errors, the failure placeholder and retry when restoring a tab, not faking a successful load for images / binaries, and files outside the workspace opening normally. The messages rest only on production error codes and do not guess the cause from English error text.
 
 `desktop test:app` already includes the titlebar and the necessary frontend build; do not run the same entry again. It uses a temporary profile and a mock keychain and covers real Electron isolation; it cannot replace real deployment, real login or DMG packaging acceptance.
@@ -932,16 +915,16 @@ node frontend/tests/materialIconsAssets.test.mjs
 
 ## Mirror dependency regression for desktop packaging
 
-The desktop main process and the backend on macOS and Windows each run `npm ci` with their own lock file, verifying the version, integrity and actual dependency resolution path of the `@anywhere-x` packages. Only the product's own `@anywhere-code/local-engine-identity` is packed locally. macOS freezes the product input and the engine protocol directory and builds no local SDK. The Rust build reuses the dedicated Cargo compile cache. Each packaging round stages executables from its own temporary output directory, so that another build overwriting the old output in the shared directory does not affect this round's staging. Engine, Device, Linux Runtime and the in-package SDK MUST still pass the pairing check.
+The desktop main process and the backend on macOS and Windows each run `npm ci` with their own lock file, verifying the version, integrity and actual dependency resolution path of the `@anywhere-x` packages. Only the product's own `@anywhere-code/local-engine-identity` is packed locally. macOS freezes the product input and the engine protocol directory and builds no local SDK. The Rust executables are not built: each packaging round copies them from the installed platform packages into its own temporary staging directory, so another build cannot affect this round's staging. Engine, Device, Linux Runtime and the in-package SDK MUST still pass the pairing check.
 
 The source snapshot takes files by the directories the build needs. When Git metadata is present, untracked files are selected by the working tree's ignore rules and the bytes of the current working tree are read, so legitimate uncommitted changes also take part in packaging. The snapshot excludes local dotenv, npm configuration, signing credentials, runtime data and existing build artifacts. When private npm registry authentication is needed, use `NPM_CONFIG_USERCONFIG` to name a configuration file outside the snapshot. The source snapshot accepts only ordinary files and directories and errors on a symbolic link.
 
 The App self-check runs the scripts in the frozen source. The official packaging stages the verified Rust Linux Device archive and checks the archive digest, binary digest and protocol again in the final App. `--check-rust-device-runtime` can run the archive pre-check alone before compiling the product.
 
-The macOS `test:package` uses an offline mirror fixture, verifying that even when a stale SDK exists in the sibling repository the three consumers use only the locked package. The installation acceptance checks the package digest, JavaScript, type declarations and nested dependencies of the App root and the backend. The regression also covers sensitive-file exclusion, rejection of symbolic links inside and outside the root, and temporary directory reclamation. The targeted command follows.
+The macOS `test:package` uses an offline mirror fixture, verifying that even when a stale SDK exists elsewhere on the machine the three consumers use only the locked package. The installation acceptance checks the package digest, JavaScript, type declarations and nested dependencies of the App root and the backend. The regression also covers sensitive-file exclusion, rejection of symbolic links inside and outside the root, and temporary directory reclamation. The targeted command follows.
 
 ```sh
-node --test --test-name-pattern 'macOS packaging' desktop/test/remote-device-runtime.test.mjs
+node --test --test-name-pattern 'registry SDK entries keep their production lock' desktop/test/remote-device-runtime.test.mjs
 ```
 
 ## macOS in-bundle database upgrade regression
@@ -954,13 +937,13 @@ Windows source acceptance first runs `node shared/local-engine-identity/build-wi
 
 The user has confirmed the Windows acceptance of product `eea04eee` → engine `47540a41`. That conclusion corresponds to this set of commits only, and does not mean the current working tree has been rerun or that the official release gate is satisfied.
 
-Windows packaging is implemented by `desktop/scripts/package-windows.mjs`; the root `package-windows.ps1` forwards arguments and exit codes, and `package:win` calls the same script. It needs Windows x64, Node.js x64 (version in the [Windows start guide](../guide/windows-start-guide.md#preparation)), each package's locked dependencies, and the Windows x64 Rust/Cargo toolchain locked by the sibling engine repository together with the downloaded Cargo dependencies. Verify the engine first, then install the locked SDK and build the product. The in-bundle self-check actually runs restricted commands and a terminal; per the start guide, pre-configure the sandbox account for the Windows user running the packaged app beforehand — the self-check does not do it on your behalf.
+Windows packaging is implemented by `desktop/scripts/package-windows.mjs`; the root `package-windows.ps1` forwards arguments and exit codes, and `package:win` calls the same script. It needs Windows x64, Node.js x64 (version in the [Windows start guide](../guide/windows-start-guide.md#preparation)) and each package's locked dependencies, including the installed `@anywhere-x/engine-win32-x64` and `@anywhere-x/device-win32-x64` platform packages. Nothing is compiled and no Rust toolchain is required; build the product from the installed packages. The in-bundle self-check actually runs restricted commands and a terminal; per the start guide, pre-configure the sandbox account for the Windows user running the packaged app beforehand — the self-check does not do it on your behalf.
 
 ```powershell
 npm --prefix desktop run package:win
 ```
 
-The official packaging requires the sibling native engine checkout to be clean and its HEAD to equal the product's `engine/REVISION`. The engine's `.harness/results.json` MUST be the complete `rust-and-node` result for `win32` / `x64`, with `outcome` `pass`, and both `digest` and `end_digest` matching the current verification input digest. When the backend Vitest starts, it lists the cases not applicable to the host; `src/dev-launcher.test.ts` and `src/routes/https-device-install.test.ts` are collected only on macOS/Linux. The file-symlink regression continues to be collected; the Windows verification account MUST be able to create real file symbolic links.
+The backend Vitest lists the cases not applicable to the host when it starts; `src/dev-launcher.test.ts` and `src/routes/https-device-install.test.ts` are collected only on macOS/Linux. The file-symlink regression continues to be collected; the Windows verification account MUST be able to create real file symbolic links.
 
 The official package MUST also carry the protocol-paired Rust Linux x64 Device installation archive for ordinary SSH devices. It reads `release/rust-device-runtime/` by default, can be named with `--rust-device-runtime-dir`, or verified alone with `--check-rust-device-runtime`. The official packaging verifies the manifest, archive path, SHA-256 and the real ELF before building, and checks that the bundled resources are consistent with the source package and the device protocol.
 
@@ -970,9 +953,9 @@ Only for installation verification on a target machine, explicitly select the pr
 .\package-windows.ps1 --acceptance-preview
 ```
 
-The preview file name carries `acceptance`. The preview performs no pin check and does not install the Rust Linux Device installation archive; it still reads the engine gate files and records the result and this round's input digest, without requiring the gate to pass. Both the preview and the official packaging MUST pass the same final application self-check; the preview cannot serve as a merge or official release credential.
+The preview file name carries `acceptance`. The preview performs no `check-engine-pin.mjs` pin check and does not install the Rust Linux Device installation archive; the official packaging runs that check before building. Both the preview and the official packaging MUST pass the same final application self-check; the preview cannot serve as a merge or official release credential.
 
-The script reads the locked Electron version and SHA-256 from `windows-artifacts.json`, preferring to reuse `release/cache/electron/` and fetching through the official Electron downloader when missing; offline, `--electron-zip` and `--electron-sha256` can be provided. Whatever the source, the archive SHA-256 is verified. The script builds `anywhere-engine.exe` and `anywhere-device.exe` from the declared engine source with Cargo, installs both together with `manifest.json` into `resources/app/engine/` (the EXEs under `bin/`), and checks the bundled binary hashes and the pairing of the device protocol and local IPC with the SDK. The packaged desktop starts the bundled Rust Engine and the product backend; the local device connects to the bundled Rust Device through the SDK; Python is not bundled and is not a startup entry either.
+The script reads the locked Electron version and SHA-256 from `windows-artifacts.json`, preferring to reuse `release/cache/electron/` and fetching through the official Electron downloader when missing; offline, `--electron-zip` and `--electron-sha256` can be provided. Whatever the source, the archive SHA-256 is verified. The script copies `anywhere-engine.exe` and `anywhere-device.exe` from the two installed platform packages, installs both together with `manifest.json` into `resources/app/engine/` (the EXEs under `bin/`), and checks the bundled binary hashes and the pairing of the device protocol and local IPC with the SDK. The packaged desktop starts the bundled Rust Engine and the product backend; the local device connects to the bundled Rust Device through the SDK; Python is not bundled and is not a startup entry either.
 
 The packaging flow generates 16/20/24/32/48/64/128/256-pixel frames of the branded ICO and configures the same icon for the application EXE, installer, uninstaller and shortcuts. On Windows the Engine and backend processes managed by the desktop start with `windowsHide: true` and are not detached into a new process group.
 
@@ -999,7 +982,7 @@ Final record: commands and environment executed, test scope and results, warning
 
 ## Glossary
 
-- Acceptance preview package: a build for installation verification on a target machine; it keeps the failed gate and does not represent an official release.
+- Acceptance preview package: a build for installation verification on a target machine; it does not represent an official release.
 - In-bundle self-check: uses only the packaging artifacts and temporary data to verify the actual startup and the key local chain.
 - NSIS: the tool that generates the Windows installer and uninstaller, producing a real installation EXE.
 - Execution subprocess: the engine process that actually runs agent tasks; a reachable service port does not mean it is ready.

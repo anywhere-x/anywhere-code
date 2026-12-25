@@ -2,7 +2,7 @@
 
 English | [中文](engine-configuration.zh.md)
 
-> This repository holds the product side only. The engine source lives in the sibling `anywhere-harness` repository.
+> This repository holds the product side only. The engine and the device programs are not built here: they come from the npm platform packages `@anywhere-x/engine-<os>-<cpu>` and `@anywhere-x/device-<os>-<cpu>`, resolved through the entry packages `@anywhere-x/engine` and `@anywhere-x/device`.
 > Web development starts the engine yourself; Electron source development lets the desktop host start the engine and the backend.
 > The product talks to the engine through the SDK over HTTP + JSON + SSE.
 > Development and verification commands are in the root README.
@@ -174,7 +174,7 @@ When the engine database is reset and the credential becomes invalid, the produc
 
 ### Electron source development and release boundary
 
-Build `backend` / `frontend` first, then rebuild `better-sqlite3` for the Electron ABI, and run the desktop `npm run dev`. The host reads the Rust executable from `ANYWHERE_ENGINE_BIN`; the accompanying Device program is in the same directory.
+Build `backend` / `frontend` first, then rebuild `better-sqlite3` for the Electron ABI, and run the desktop `npm run dev`. A packaged App uses the engine under `engine/bin/`; a development checkout reads the Rust executable from `ANYWHERE_ENGINE_BIN` when it is set and otherwise takes it from the npm platform package of the running operating system and architecture, through `@anywhere-x/engine`; the accompanying Device program is in the same directory.
 The source `start.sh`, the unpackaged desktop app and the development backend default to `~/.anywhere-code-dev` under the current user's home directory; the packaged app defaults to the current user's `~/.anywhere-code`. Each profile's `product.db` is at its root, the embedded engine under `engine/`, and the local device under `devices/local/`; desktop KV, the vault and logs all belong to the selected profile. Directories are created by the application, and relative data paths in YAML are resolved from the repository root. `ANYWHERE_PRODUCT_DATA_ROOT` may override the root explicitly, and both the source and the packaged desktop app pass it to the backend explicitly. A backend without an explicit root always uses `~/.anywhere-code-dev`; `NODE_ENV=production` only takes part in choosing the repository YAML, does not choose the app profile, and does not make the backend read `~/.anywhere-code/product.yaml`. Launch modes within the same data root reuse the persistent key material and do not generate mutually incompatible separate keys; different profiles are isolated from each other and neither delete nor rebuild existing keys. A standalone deployed engine keeps its original default behaviour of `engine.db` under the current cwd. The product configuration reads only the selected profile, never reads other profiles implicitly, and the desktop app does not force a non-existent production YAML.
 
 The desktop installer delivers the matching Rust Engine, Device and Node SDK. Build and verification entry points are in the [product README](../README.md).

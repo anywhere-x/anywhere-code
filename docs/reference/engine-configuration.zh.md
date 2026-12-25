@@ -2,7 +2,7 @@
 
 [English](engine-configuration.md) | 中文
 
-> 本仓只放产品侧。引擎源码在同级 `anywhere-harness` 仓库。
+> 本仓只放产品侧。引擎与设备程序不在此构建：它们来自 npm 平台包 `@anywhere-x/engine-<os>-<cpu>` 与 `@anywhere-x/device-<os>-<cpu>`，经入口包 `@anywhere-x/engine` 与 `@anywhere-x/device` 解析。
 > Web 开发自行启动引擎；Electron 源码开发由桌面宿主启动引擎与后端。
 > 产品与引擎通过 SDK 使用 HTTP + JSON + SSE。
 > 开发和验证命令见根 README。
@@ -197,7 +197,7 @@ npm run dev
 ### Electron 源码开发与发布边界
 
 先构建 `backend` / `frontend`，再按 Electron ABI 重建 `better-sqlite3`，运行桌面
-`npm run dev`。宿主从 `ANYWHERE_ENGINE_BIN` 读取 Rust 可执行文件，配套的 Device 程序在同一目录。
+`npm run dev`。打包 App 使用 `engine/bin/` 下的引擎；开发检出设置了 `ANYWHERE_ENGINE_BIN` 时读取它，否则经 `@anywhere-x/engine` 取运行所在操作系统与架构的 npm 平台包中的 Rust 可执行文件；配套的 Device 程序在同一目录。
 源码 `start.sh`、未打包桌面与开发后端默认使用当前用户主目录下的 `~/.anywhere-code-dev`，打包 App 默认使用当前用户的 `~/.anywhere-code`。每个 profile 的 `product.db` 在根目录，内嵌引擎在 `engine/`，本机设备在 `devices/local/`；桌面 KV、保险箱与日志同属所选 profile。目录由应用创建，YAML 的相对数据路径从仓库根解析。`ANYWHERE_PRODUCT_DATA_ROOT` 可明确覆盖根，源码与打包桌面都显式传给后端。后端无显式根时始终使用 `~/.anywhere-code-dev`；`NODE_ENV=production` 只参与仓库 YAML 选择，不选择 App profile，也不使后端读取 `~/.anywhere-code/product.yaml`。同一数据根内的启动方式复用持久密钥材料，不生成彼此不兼容的独立密钥；不同 profile 彼此隔离，不删除或重建存量密钥。独立部署的引擎保持原有 cwd 下 `engine.db` 默认行为。产品配置只读取所选 profile，不隐式读取其他 profile，桌面不会强制指定不存在的生产 YAML。
 
 桌面安装包交付配套的 Rust Engine、Device 与 Node SDK。构建和验证入口见[产品 README](../README.zh.md)。

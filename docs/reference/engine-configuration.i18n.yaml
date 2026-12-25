@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/reference/engine-configuration.md
 /engine-configuration-and-integration:
-  en: 631c21bf510b56f7
-  zh: 01cd220468a31e10
+  en: 05f60be5471edc73
+  zh: 5f9f8fe7877ea98a
 /engine-configuration-and-integration/direct-product-device-calls-and-terminal:
   en: 407404a5923075b5
   zh: 80c8a5c9e3c28aae
@@ -30,8 +30,8 @@
   en: 89da4a648c3b5936
   zh: 1f6c640170d9b3a2
 /engine-configuration-and-integration/web-development-environment/electron-source-development-and-release-boundary:
-  en: 95f59aa480c56116
-  zh: bee648c38d37bfdd
+  en: 56669718db0faa0f
+  zh: 547a02e2218635f0
 /engine-configuration-and-integration/backend-responsibilities:
   en: 58ee7c2d06bbccf2
   zh: 9d3fa0eba38e361c
