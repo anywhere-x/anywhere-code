@@ -1,0 +1,8 @@
+{
+  "tool_result_percent": {
+    "min": 1,
+    "max": 5,
+    "default": 2
+  },
+  "trigger_ratio_default": 0.8
+}

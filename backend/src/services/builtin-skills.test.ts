@@ -1,0 +1,188 @@
+/**
+  * Built-in skill materialization: in-package seeds → overwrite sync into the data root.
+ */
+import fs from "fs";
+import os from "os";
+import path from "path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCHEMA_SQL } from "../db/schema";
+
+const { testDb } = vi.hoisted(() => ({ testDb: { current: null as unknown as Database.Database } }));
+vi.mock("../db", () => ({ getDb: () => testDb.current }));
+
+describe("ensureBuiltinSkillsMaterialized", () => {
+  let dataRoot: string;
+  let seedRoot: string;
+
+  beforeEach(() => {
+    dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-builtin-mat-"));
+    seedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-builtin-seed-"));
+    testDb.current = new Database(":memory:");
+    testDb.current.exec(SCHEMA_SQL);
+    vi.stubEnv("ANYWHERE_PRODUCT_DATA_ROOT", dataRoot);
+    vi.stubEnv("ANYWHERE_GLOBAL_HOME", path.join(dataRoot, "home"));
+        // config / resource-paths resolve dataRoot on first import; import dynamically in the test and reset the modules.
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    testDb.current.close();
+    testDb.current = null as unknown as Database.Database;
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+    fs.rmSync(seedRoot, { recursive: true, force: true });
+  });
+
+  async function loadWithSeed(): Promise<{
+    ensureBuiltinSkillsMaterialized: () => { synced: string[]; pruned: string[] };
+  }> {
+    vi.doMock("./resource-paths", async () => {
+      const actual = await vi.importActual<typeof import("./resource-paths")>("./resource-paths");
+      return {
+        ...actual,
+        packagedBuiltinSkillsDir: () => seedRoot,
+        builtinSkillsDir: () => path.join(dataRoot, "builtin-skills"),
+        productResourceRoot: () => dataRoot,
+      };
+    });
+    return import("./skills-service");
+  }
+
+  it("overwrite-syncs the skills in the seed directory into the data root and prunes withdrawn items", async () => {
+    const keep = path.join(seedRoot, "keep-skill");
+    fs.mkdirSync(keep, { recursive: true });
+    fs.writeFileSync(path.join(keep, "SKILL.md"), "---\nname: keep-skill\ndescription: keep\n---\n# Keep\n");
+
+    const destRoot = path.join(dataRoot, "builtin-skills");
+    fs.mkdirSync(path.join(destRoot, "orphan-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(destRoot, "orphan-skill", "SKILL.md"),
+      "---\nname: orphan-skill\ndescription: old\n---\n",
+    );
+
+    const { ensureBuiltinSkillsMaterialized } = await loadWithSeed();
+    const result = ensureBuiltinSkillsMaterialized();
+
+    expect(result.synced).toEqual(["keep-skill"]);
+    expect(result.pruned).toEqual(["orphan-skill"]);
+    expect(fs.existsSync(path.join(destRoot, "keep-skill", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(destRoot, "orphan-skill"))).toBe(false);
+  });
+
+  it("preserves unchanged nested files and removes withdrawn attachments without a cache", async () => {
+    const source = path.join(seedRoot, "guide");
+    fs.mkdirSync(path.join(source, "references"), { recursive: true });
+    fs.writeFileSync(path.join(source, "SKILL.md"), "guide");
+    fs.writeFileSync(path.join(source, "references", "old.txt"), "old");
+    const { ensureBuiltinSkillsMaterialized } = await loadWithSeed();
+    expect(ensureBuiltinSkillsMaterialized().synced).toEqual(["guide"]);
+    const target = path.join(dataRoot, "builtin-skills", "guide", "SKILL.md");
+    const fixed = new Date("2001-01-01T00:00:00Z");
+    fs.utimesSync(target, fixed, fixed);
+    const original = fs.statSync(target);
+    expect(ensureBuiltinSkillsMaterialized()).toEqual({ synced: [], pruned: [] });
+    fs.rmSync(path.join(source, "references"), { recursive: true });
+    expect(ensureBuiltinSkillsMaterialized().synced).toEqual(["guide"]);
+    expect(fs.statSync(target).mtimeMs).toBe(original.mtimeMs);
+    expect(fs.statSync(target).ino).toBe(original.ino);
+    expect(fs.existsSync(path.join(path.dirname(target), "references"))).toBe(false);
+    fs.writeFileSync(target, "local edit");
+    expect(ensureBuiltinSkillsMaterialized().synced).toEqual(["guide"]);
+    expect(fs.readFileSync(target, "utf8")).toBe("guide");
+  });
+
+  it("deploys browser references and nested binary attachments alongside the loadable manual", async () => {
+    const source = path.join(seedRoot, "browser-guide");
+    fs.mkdirSync(path.join(source, "references", "assets", "nested"), { recursive: true });
+    const manual = fs.readFileSync(path.join(__dirname, "../../builtin-skills/browser-guide/SKILL.md"));
+    const assets: Record<string, Buffer> = {
+      "SKILL.md": manual,
+      "references/api.md": Buffer.from("# Generated API fixture\n"),
+      "references/capabilities.json": Buffer.from('{"fixture":true}\n'),
+      "references/assets/nested/example.png": Buffer.from([137, 80, 78, 71, 0, 255, 128, 10]),
+    };
+    for (const [relative, bytes] of Object.entries(assets)) fs.writeFileSync(path.join(source, relative), bytes);
+    // A directory without SKILL.md must never become a separately listed skill.
+    fs.mkdirSync(path.join(seedRoot, "references-only"));
+    fs.writeFileSync(path.join(seedRoot, "references-only", "api.md"), "not a skill");
+    const { ensureBuiltinSkillsMaterialized } = await loadWithSeed();
+    expect(ensureBuiltinSkillsMaterialized()).toEqual({ synced: ["browser-guide"], pruned: [] });
+    const deployed = path.join(dataRoot, "builtin-skills", "browser-guide");
+    for (const [relative, bytes] of Object.entries(assets)) expect(fs.readFileSync(path.join(deployed, relative))).toEqual(bytes);
+    expect(fs.existsSync(path.join(dataRoot, "builtin-skills", "references-only"))).toBe(false);
+    const { buildGlobalNamedSkills } = await import("./product-config");
+    vi.stubEnv("ANYWHERE_DESKTOP_BROWSER_BRIDGE", "http://127.0.0.1:1");
+    vi.stubEnv("ANYWHERE_DESKTOP_BROWSER_TOKEN", "builtin-materialization-fixture-token");
+    const skill = buildGlobalNamedSkills().find(skill => skill.name === "browser-guide");
+    expect(skill?.config.location.path).toBe(deployed);
+    for (const reference of ["references/api.md", "references/capabilities.json"]) {
+      expect(manual.toString()).toContain(`](${reference})`);
+      expect(fs.existsSync(path.join(skill!.config.location.path, reference))).toBe(true);
+    }
+    fs.rmSync(path.join(deployed, "references", "assets"), { recursive: true });
+    fs.writeFileSync(path.join(deployed, "references", "api.md"), "stale API");
+    expect(ensureBuiltinSkillsMaterialized().synced).toEqual(["browser-guide"]);
+    for (const [relative, bytes] of Object.entries(assets)) expect(fs.readFileSync(path.join(deployed, relative))).toEqual(bytes);
+    expect(ensureBuiltinSkillsMaterialized()).toEqual({ synced: [], pruned: [] });
+  });
+
+  it("publishes the APP control reference with all current tool names and valid example arguments", async () => {
+    const name = "anywhere-usage-guide";
+    fs.cpSync(path.join(__dirname, "../../builtin-skills", name), path.join(seedRoot, name), { recursive: true });
+    const { ensureBuiltinSkillsMaterialized } = await loadWithSeed();
+    expect(ensureBuiltinSkillsMaterialized().synced).toEqual([name]);
+    const { buildGlobalNamedSkills } = await import("./product-config");
+    const skill = buildGlobalNamedSkills().find(entry => entry.name === name)!;
+    const root = skill.config.location.path;
+    const guide = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
+    expect(guide).toContain("](references/app-control.md)");
+    const chapter = fs.readFileSync(path.join(root, "references/app-control.md"), "utf8");
+    const { sessionTools } = await import("./session-tools");
+    const examples = [...chapter.matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)].map(match => JSON.parse(match[1]));
+    for (const tool of sessionTools) {
+      const example = examples.find(entry => entry.name === tool.name);
+      expect(example, tool.name).toBeDefined();
+      for (const key of tool.inputSchema.required) expect(example.arguments).toHaveProperty(key);
+      for (const key of Object.keys(example.arguments)) expect(tool.inputSchema.properties).toHaveProperty(key);
+    }
+  });
+
+  it("warns only and returns an empty result when the seeds are missing", async () => {
+    fs.rmSync(seedRoot, { recursive: true, force: true });
+    const { ensureBuiltinSkillsMaterialized } = await loadWithSeed();
+    const result = ensureBuiltinSkillsMaterialized();
+    expect(result).toEqual({ synced: [], pruned: [] });
+  });
+});
+
+it("shipping subagent guide examples parse and assemble under the current contracts", async () => {
+  const { parseSubagentMarkdown, toEnginePayload } = await import("./subagents/adapters");
+  const { BUILTIN_SUBAGENT_TOOLS } = await import("./engine-catalogs");
+  const markdown = fs.readFileSync(path.join(__dirname, "../../builtin-skills/anywhere-usage-guide/references/register-subagent.md"), "utf8");
+  const examples = [...markdown.matchAll(/```markdown\r?\n([\s\S]*?)\r?\n```/g)].map((match) => match[1]);
+  expect(examples).toHaveLength(1);
+  for (const raw of examples) {
+    const result = parseSubagentMarkdown({ raw, sourceKind: "anywhere" });
+    expect(result.diagnostics).toEqual([]); expect(result.definition).toBeDefined();
+    const payload = toEnginePayload(result.definition!, { resolveSkill: () => undefined });
+    expect(payload.tools?.every((name) => BUILTIN_SUBAGENT_TOOLS.some((tool) => tool.name === name))).toBe(true);
+  }
+  const { load } = await import("js-yaml");
+  const fragments = [...markdown.matchAll(/```yaml\r?\n([\s\S]*?)\r?\n```/g)].map((match) => match[1]);
+  expect(fragments).toHaveLength(2);
+  const permissions = fragments.map((fragment) => {
+    const source = load(fragment) as { permission: Record<string, unknown> };
+        const withFragment = parseSubagentMarkdown({ raw: `---\nname: reader\ndescription: Reading\n${fragment}\n---\nRead documents.\n`, sourceKind: "anywhere" });
+    expect(withFragment.diagnostics).toEqual([]);
+    expect(withFragment.definition).toBeDefined();
+    const permission = toEnginePayload(withFragment.definition!, { resolveSkill: () => undefined }).permission;
+    expect(permission).toEqual(source.permission);
+    return permission;
+  });
+    expect(permissions[0]).toEqual({ preset: "readonly", name: "代码审查模式" });
+    expect(permissions[1]).toMatchObject({ name: "产品临时目录模式", paths: { write: { allow: ["{tmp}"] }, read: { deny: ["/private"] } },
+    rules: [{ tools: "Bash", decision: "ask", match: { command_contains: "git push" } }] });
+  expect(permissions[1]).not.toHaveProperty("preset");
+});

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for docs/guide/dynamic-workbench.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/dynamic-workbench.md
+/dynamic-workbench-and-multi-page-browser:
+  en: 52fd7375f4d02202
+  zh: 3dab37763aacffbd
+/dynamic-workbench-and-multi-page-browser/interaction-rules:
+  en: ad4420d41649588d
+  zh: 377de6a70d0ef65b
+/dynamic-workbench-and-multi-page-browser/state-ownership:
+  en: f82ad96e29b0c492
+  zh: c3cdb72a48a7e859
+/dynamic-workbench-and-multi-page-browser/browser-tool:
+  en: c4ba16b3d3b62915
+  zh: 2866b7cc0057c5fb
+/dynamic-workbench-and-multi-page-browser/verification-entry-points:
+  en: c51b35d34e53fb87
+  zh: a8979070c0aad065

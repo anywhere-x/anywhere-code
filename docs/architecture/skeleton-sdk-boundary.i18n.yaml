@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for docs/architecture/skeleton-sdk-boundary.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/architecture/skeleton-sdk-boundary.md
+/independent-package-boundary-between-skeleton-and-data-transformation:
+  en: d5f25ce051c9efbd
+  zh: b4d5932e85954e01
+/independent-package-boundary-between-skeleton-and-data-transformation/dependency-direction:
+  en: 4d424f55e48aae4a
+  zh: ce32119fd673f63e
+/independent-package-boundary-between-skeleton-and-data-transformation/skeleton-structure-contract:
+  en: 0ed0c29844ce04ec
+  zh: b8f8be5937f119c2
+/independent-package-boundary-between-skeleton-and-data-transformation/single-state-entry:
+  en: 883c600f566e7876
+  zh: 813b06c1925daf68
+/independent-package-boundary-between-skeleton-and-data-transformation/product-policy-and-business-presentation:
+  en: a62461be55627699
+  zh: 799db29729e46758
+/independent-package-boundary-between-skeleton-and-data-transformation/lifecycle-and-default-folding:
+  en: 7265c648e8d3b44d
+  zh: 006543089e7ea0ac
+/independent-package-boundary-between-skeleton-and-data-transformation/verification:
+  en: f8bf23d66bcc9659
+  zh: 4c9147a51b15b5b2
+/independent-package-boundary-between-skeleton-and-data-transformation/glossary:
+  en: 0db9423df58aa6b7
+  zh: 4cde92f3a4b73231

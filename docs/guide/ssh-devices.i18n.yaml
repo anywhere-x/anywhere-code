@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for docs/guide/ssh-devices.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/ssh-devices.md
+/ssh-devices:
+  en: 4424477c1c984d4c
+  zh: b759a1f5c8e34609
+/ssh-devices/saved-desktop-devices-and-the-local-engine:
+  en: 2c4f7f45cbf440b7
+  zh: 29e8aac95c36bbe1
+/ssh-devices/resource-preparation-before-sending:
+  en: e1fdb6af5290be3b
+  zh: d54c634ad730b790
+/ssh-devices/stdio-mcp:
+  en: d0e58b1e5d6245cd
+  zh: 1792f76679593ff5
+/ssh-devices/new-devices:
+  en: 79a2bfb5843f2ce5
+  zh: 0fb04f3c85d0faa9
+/ssh-devices/saved-desktop-ssh-devices:
+  en: deb720a33e19aee4
+  zh: 761c2387467211ff
+/ssh-devices/build-verification:
+  en: d24072801b13db18
+  zh: 16c499d630777d8b

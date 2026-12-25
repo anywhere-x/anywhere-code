@@ -1,0 +1,66 @@
+/* Application typography uses the browser's default font baseline. CSS pixels are already
+   density independent: never multiply these scales by devicePixelRatio or apply page zoom. */
+:root {
+  --app-text-scale: 1.0625;
+  font-size: calc(100% * var(--app-text-scale));
+  --el-font-size-extra-small: var(--font-size-xs);
+  --el-font-size-small: var(--font-size-sm);
+  --el-font-size-base: var(--font-size-md);
+  --el-font-size-medium: var(--font-size-lg);
+  --el-font-size-large: var(--font-size-xl);
+  --el-font-size-extra-large: var(--font-size-2xl);
+}
+:root[data-text-size='small'] {
+  --app-text-scale: 0.9375;
+}
+:root[data-text-size='large'] {
+  --app-text-scale: 1.1875;
+}
+:root[data-text-size='extraLarge'] {
+  --app-text-scale: 1.3125;
+}
+
+:root[data-accent='purple'] {
+  --accent-light: #7553bb;
+  --accent-dark: #bca0ed;
+}
+:root[data-accent='green'] {
+  --accent-light: #25805b;
+  --accent-dark: #66cda3;
+}
+:root[data-accent='orange'] {
+  --accent-light: #ac5d19;
+  --accent-dark: #f4ae70;
+}
+:root[data-accent='pink'] {
+  --accent-light: #b3487a;
+  --accent-dark: #ed98bf;
+}
+:root[data-accent]:not([data-accent='blue']) {
+  --accent: var(--accent-light);
+  --color-primary: var(--accent);
+  --color-primary-light: color-mix(in srgb, var(--accent) 85%, white);
+  --color-primary-lighter: color-mix(in srgb, var(--accent) 65%, white);
+  --color-primary-dark: color-mix(in srgb, var(--accent) 85%, black);
+  --color-primary-darker: color-mix(in srgb, var(--accent) 70%, black);
+  --color-primary-bg: color-mix(in srgb, var(--accent) 9%, var(--color-bg-primary));
+  --color-primary-bg-hover: color-mix(in srgb, var(--accent) 15%, var(--color-bg-primary));
+  --color-text-link: var(--accent);
+  --color-text-link-hover: var(--color-primary-dark);
+  --color-border-focus: var(--accent);
+  --color-sidebar-item-active-accent: var(--color-primary-bg-hover);
+  --color-user-bubble-bg: var(--color-primary-bg);
+  --color-user-bubble-border: color-mix(in srgb, var(--accent) 22%, transparent);
+  --color-ai-avatar-start: var(--color-primary-lighter);
+  --color-ai-avatar-end: var(--accent);
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: var(--color-primary-light);
+  --el-color-primary-light-5: var(--color-primary-lighter);
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent) 30%, var(--color-bg-primary));
+  --el-color-primary-light-8: var(--color-primary-bg-hover);
+  --el-color-primary-light-9: var(--color-primary-bg);
+  --el-color-primary-dark-2: var(--color-primary-dark);
+}
+:root.dark[data-accent]:not([data-accent='blue']) {
+  --accent: var(--accent-dark);
+}

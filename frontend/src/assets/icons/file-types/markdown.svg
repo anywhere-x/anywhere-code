@@ -1,0 +1,10 @@
+<!-- 字形占空比归一（2026-09-26）：本图标字形原始高度仅占 viewBox 的 43.75%，
+     在行内文件链接/文件树里明显小于其他图标（集合约定约 60–90%，folder=62.5%）。
+     transform 等比放大到宽 30/32（受 logo 固有宽高比限制，高约 50.5%）并居中。
+     删除该 transform 会让 .md/.mdx/.mdsvex 图标在文字旁边明显偏小，请勿清理。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g class="glyph-fit" transform="translate(-3.6154 -3.6154) scale(1.153846)">
+    <polygon points="14 10 10 13.5 6 10 4 10 4 22 8 22 8 16 10 18 12 16 12 22 16 22 16 10 14 10" style="fill: #42a5f5"/>
+    <polygon points="26 16 26 10 22 10 22 16 18 16 24 24 30 16 26 16" style="fill: #42a5f5"/>
+  </g>
+</svg>

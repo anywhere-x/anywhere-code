@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for browser-env/README.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write browser-env/README.md
+/browser-env-a-pinned-environment-for-browser-regression:
+  en: b9f97e9a47cec0d3
+  zh: 6df686f34521eb6e
+/browser-env-a-pinned-environment-for-browser-regression/selection-order:
+  en: 47da8fa95382d3f0
+  zh: 41e1996a5a0a4c41
+/browser-env-a-pinned-environment-for-browser-regression/usage:
+  en: 855c5e96de812ee7
+  zh: ab87b824714625ac
+/browser-env-a-pinned-environment-for-browser-regression/changing-the-version:
+  en: 1dbe74da887273b7
+  zh: 6b993e243d143d6f

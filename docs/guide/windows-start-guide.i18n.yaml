@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for docs/guide/windows-start-guide.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/windows-start-guide.md
+/windows-start-guide:
+  en: b835dab4ad523385
+  zh: c810ba9b1e52fb9c
+/windows-start-guide/preparation:
+  en: 3cea7a3879a89d59
+  zh: 478af0a2a99c299c
+/windows-start-guide/build:
+  en: 6e46d9f8ad11604f
+  zh: a66db9ddc9820b9b
+/windows-start-guide/start:
+  en: 486c101c4dfaa469
+  zh: 41da5b1ac11e8b04
+/windows-start-guide/windows-command-sandbox:
+  en: 7fdaec99b4d8aca3
+  zh: da073fa2d6c4fd04
+/windows-start-guide/troubleshooting-startup-problems:
+  en: ac33edd71d1e792c
+  zh: 489017305d1affa0
+/windows-start-guide/glossary:
+  en: fba09ae9aadf6ab2
+  zh: e76de3f05b41ac00

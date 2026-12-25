@@ -1,0 +1,12 @@
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- User-supplied "thinking" glyph (iconfont 思考.svg): two interlocked rings with a centre
+       dot. Iconfont boilerplate and the invisible white backdrop path stripped; the fixed
+       #666A73 fills switched to currentColor so it follows the theme like the old brain.
+       Shifted 25 units up (integer translation, no subpixel smear): the lower ring carries more
+       ink, so the geometric centre read a touch low. -->
+  <g transform="translate(0 -25)">
+  <path d="M406.016 185.472a152.96 152.96 0 0 0-216.256 216.192L124.864 466.56a244.672 244.672 0 1 1 346.048-345.984l216.32 216.32-64.896 64.832-216.256-216.256z m432.512 432.576a152.96 152.96 0 0 1-216.256 216.192L406.016 618.048l-64.832 64.896L557.44 899.2a244.672 244.672 0 1 0 346.048-346.048z" fill="currentColor"/>
+  <path d="M124.928 553.152l216.256-216.256 64.768 64.768-216.256 216.256a152.96 152.96 0 1 0 216.256 216.256l64.832 64.896a244.672 244.672 0 1 1-345.6-345.984z m562.304 129.792l216.256-216.32A244.672 244.672 0 1 0 557.44 120.64L622.336 185.6a152.96 152.96 0 1 1 216.256 216.256L622.336 618.112l64.896 64.896z" fill="currentColor"/>
+  <path d="M456.512 509.824a57.6 57.6 0 1 0 57.6-57.6 57.6 57.6 0 0 0-57.6 57.6z" fill="currentColor"/>
+  </g>
+</svg>

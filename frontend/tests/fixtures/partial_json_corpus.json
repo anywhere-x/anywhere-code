@@ -1,0 +1,493 @@
+{
+  "description": "部分 JSON 解析器的前后端共享语料：字段前缀、完整性与最终值的行为契约单源。生成于引擎解析器（按其逐项对拍），前端解析器用例逐条比对。",
+  "cases": [
+    {
+      "name": "complete_object",
+      "family": "complete",
+      "text": "{\"a\":1,\"b\":\"two\"}",
+      "complete": true,
+      "value": {
+        "a": 1,
+        "b": "two"
+      },
+      "fields": [
+        {
+          "path": [
+            "a"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 1
+        },
+        {
+          "path": [
+            "b"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "two"
+        }
+      ]
+    },
+    {
+      "name": "complete_object_empty",
+      "family": "complete",
+      "text": "{}",
+      "complete": true,
+      "value": {},
+      "fields": []
+    },
+    {
+      "name": "escapes_and_unicode",
+      "family": "escape",
+      "text": "{\"old_string\":\"line1\\nline2\\t\\\"q\\\"\",\"unicode\":\"\\u4e2d\\u6587\"}",
+      "complete": true,
+      "value": {
+        "old_string": "line1\nline2\t\"q\"",
+        "unicode": "中文"
+      },
+      "fields": [
+        {
+          "path": [
+            "old_string"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "line1\nline2\t\"q\""
+        },
+        {
+          "path": [
+            "unicode"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "中文"
+        }
+      ]
+    },
+    {
+      "name": "nested_object",
+      "family": "nested",
+      "text": "{\"config\":{\"model\":\"m\",\"params\":{\"temp\":0.2}}}",
+      "complete": true,
+      "value": {
+        "config": {
+          "model": "m",
+          "params": {
+            "temp": 0.2
+          }
+        }
+      },
+      "fields": [
+        {
+          "path": [
+            "config",
+            "model"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "m"
+        },
+        {
+          "path": [
+            "config",
+            "params",
+            "temp"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 0.2
+        }
+      ]
+    },
+    {
+      "name": "array_path",
+      "family": "array",
+      "text": "{\"files\":[{\"path\":\"a.py\"},{\"path\":\"b.py\"}]}",
+      "complete": true,
+      "value": {
+        "files": [
+          {
+            "path": "a.py"
+          },
+          {
+            "path": "b.py"
+          }
+        ]
+      },
+      "fields": [
+        {
+          "path": [
+            "files",
+            0,
+            "path"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "a.py"
+        },
+        {
+          "path": [
+            "files",
+            1,
+            "path"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "b.py"
+        }
+      ]
+    },
+    {
+      "name": "array_of_scalars",
+      "family": "array",
+      "text": "{\"ids\":[1,2,3]}",
+      "complete": true,
+      "value": {
+        "ids": [
+          1,
+          2,
+          3
+        ]
+      },
+      "fields": [
+        {
+          "path": [
+            "ids",
+            0
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 1
+        },
+        {
+          "path": [
+            "ids",
+            1
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 2
+        },
+        {
+          "path": [
+            "ids",
+            2
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "empty_nested",
+      "family": "nested",
+      "text": "{\"obj\":{},\"arr\":[]}",
+      "complete": true,
+      "value": {
+        "obj": {},
+        "arr": []
+      },
+      "fields": [
+        {
+          "path": [
+            "obj"
+          ],
+          "value_kind": "object",
+          "complete": true,
+          "value": {}
+        },
+        {
+          "path": [
+            "arr"
+          ],
+          "value_kind": "array",
+          "complete": true,
+          "value": []
+        }
+      ]
+    },
+    {
+      "name": "incomplete_key",
+      "family": "incomplete_key",
+      "text": "{\"a\":1,\"b",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "a"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "key_without_colon",
+      "family": "incomplete_key",
+      "text": "{\"file_path\"",
+      "complete": false,
+      "value": null,
+      "fields": []
+    },
+    {
+      "name": "truncated_string",
+      "family": "truncated",
+      "text": "{\"content\":\"abcdefghij",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "content"
+          ],
+          "value_kind": "string",
+          "complete": false,
+          "value": "abcdefghij"
+        }
+      ]
+    },
+    {
+      "name": "truncated_string_escape",
+      "family": "truncated",
+      "text": "{\"content\":\"ab\\u4e",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "content"
+          ],
+          "value_kind": "string",
+          "complete": false,
+          "value": "ab\\u4e"
+        }
+      ]
+    },
+    {
+      "name": "truncated_number",
+      "family": "truncated",
+      "text": "{\"n\":12",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "n"
+          ],
+          "value_kind": "number",
+          "complete": false,
+          "value": "12"
+        }
+      ]
+    },
+    {
+      "name": "truncated_nested",
+      "family": "truncated",
+      "text": "{\"outer\":{\"inner\":\"partial",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "outer",
+            "inner"
+          ],
+          "value_kind": "string",
+          "complete": false,
+          "value": "partial"
+        }
+      ]
+    },
+    {
+      "name": "trailing_comma",
+      "family": "truncated",
+      "text": "{\"a\":1,",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "a"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "truncated_after_colon",
+      "family": "truncated",
+      "text": "{\"a\":",
+      "complete": false,
+      "value": null,
+      "fields": []
+    },
+    {
+      "name": "value_kinds",
+      "family": "kinds",
+      "text": "{\"s\":\"x\",\"n\":1.5,\"b\":true,\"z\":null}",
+      "complete": true,
+      "value": {
+        "s": "x",
+        "n": 1.5,
+        "b": true,
+        "z": null
+      },
+      "fields": [
+        {
+          "path": [
+            "s"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "x"
+        },
+        {
+          "path": [
+            "n"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": 1.5
+        },
+        {
+          "path": [
+            "b"
+          ],
+          "value_kind": "boolean",
+          "complete": true,
+          "value": true
+        },
+        {
+          "path": [
+            "z"
+          ],
+          "value_kind": "null",
+          "complete": true,
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "boolean_partial",
+      "family": "kinds",
+      "text": "{\"b\":tru",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "b"
+          ],
+          "value_kind": "number",
+          "complete": false,
+          "value": "tru"
+        }
+      ]
+    },
+    {
+      "name": "negatives",
+      "family": "kinds",
+      "text": "{\"n\":-3,\"m\":-0.5}",
+      "complete": true,
+      "value": {
+        "n": -3,
+        "m": -0.5
+      },
+      "fields": [
+        {
+          "path": [
+            "n"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": -3
+        },
+        {
+          "path": [
+            "m"
+          ],
+          "value_kind": "number",
+          "complete": true,
+          "value": -0.5
+        }
+      ]
+    },
+    {
+      "name": "write_prefix",
+      "family": "truncated",
+      "text": "{\"file_path\":\"/tmp/a.txt\",\"content\":\"line1\nline2",
+      "complete": false,
+      "value": null,
+      "fields": [
+        {
+          "path": [
+            "file_path"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "/tmp/a.txt"
+        },
+        {
+          "path": [
+            "content"
+          ],
+          "value_kind": "string",
+          "complete": false,
+          "value": "line1\nline2"
+        }
+      ]
+    },
+    {
+      "name": "edit_prefix",
+      "family": "escape",
+      "text": "{\"file_path\":\"a.py\",\"old_string\":\"def f():\",\"new_string\":\"def g():\",\"replace_all\":false}",
+      "complete": true,
+      "value": {
+        "file_path": "a.py",
+        "old_string": "def f():",
+        "new_string": "def g():",
+        "replace_all": false
+      },
+      "fields": [
+        {
+          "path": [
+            "file_path"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "a.py"
+        },
+        {
+          "path": [
+            "old_string"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "def f():"
+        },
+        {
+          "path": [
+            "new_string"
+          ],
+          "value_kind": "string",
+          "complete": true,
+          "value": "def g():"
+        },
+        {
+          "path": [
+            "replace_all"
+          ],
+          "value_kind": "boolean",
+          "complete": true,
+          "value": false
+        }
+      ]
+    }
+  ]
+}

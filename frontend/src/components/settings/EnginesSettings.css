@@ -1,0 +1,369 @@
+/**
+ * 引擎连接卡片。
+ * 结构对齐 DevicesSettings 的设备卡片：图标井 + 标题行（名称/类型 + 状态胶囊）、
+ * 连接信息块、说明、可选的授权开关、底栏操作。圆角/间距/描边共用同一套设计 token，
+ * 因此两类卡片在「设备与环境」分组下并排出现时视觉一致。
+ */
+.engines-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: calc(-1 * var(--space-1)) 0 var(--space-6);
+}
+.engines-overview p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.engines-overview > span {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.engines-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-items: stretch;
+  gap: var(--space-4-5);
+}
+
+.engine-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-5) var(--space-5) 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-roomy);
+  background: var(--color-bg-primary);
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.engine-device-status {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+.engine-card:hover {
+  border-color: color-mix(in srgb, var(--el-color-primary) 30%, var(--color-border-light));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 6%);
+}
+/* 不可承接新会话的连接（被停用或未配置凭证）：底色退后一档，与设备卡片的 is-disabled 一致 */
+.engine-card.is-unavailable {
+  background: var(--color-bg-secondary);
+}
+
+.engine-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.engine-icon-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--size-10-5);
+  height: var(--size-10-5);
+  padding: 0;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-tertiary);
+  font-size: var(--size-7);
+  cursor: pointer;
+}
+.engine-icon-well:hover,
+.engine-icon-well[aria-expanded="true"] {
+  background: var(--color-bg-tertiary);
+  border-color: var(--color-border);
+}
+.engine-card-heading {
+  min-width: 0;
+  flex: 1;
+}
+.engine-card-heading h3 {
+  margin: 0 0 var(--space-1-25);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+.engine-card-heading > span {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+.engine-header-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-1-25);
+}
+.engine-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+.engine-presence > i {
+  width: var(--size-1-5);
+  height: var(--size-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-text-placeholder);
+}
+.engine-presence.is-online {
+  color: var(--color-text-secondary);
+}
+.engine-presence.is-online > i {
+  background: var(--el-color-success);
+}
+
+.engine-color-palette {
+  margin-top: var(--space-3);
+}
+.engine-color-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.engine-color-options button {
+  min-height: var(--size-7);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+}
+.engine-color-options button:hover {
+  background: var(--color-bg-hover);
+}
+.engine-color-options button[aria-pressed="true"] {
+  border-color: currentColor;
+  background: var(--color-bg-tertiary);
+}
+.engine-icon-well:focus-visible,
+.engine-color-options button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.engine-color-auto {
+  padding: 0 var(--space-2);
+}
+.engine-color-swatch {
+  display: grid;
+  place-items: center;
+  width: var(--size-7);
+  padding: 0;
+}
+.engine-color-swatch > span {
+  width: var(--size-3-5);
+  height: var(--size-3-5);
+  border-radius: var(--radius-full);
+}
+.engine-color-error {
+  margin: var(--space-2) 0 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-caption);
+}
+
+.engine-connection {
+  margin: var(--space-4-5) 0 var(--space-4);
+  padding: var(--space-3) var(--space-3-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+  min-width: 0;
+}
+.engine-card.is-unavailable .engine-connection {
+  background: var(--color-bg-primary);
+}
+.engine-connection-label {
+  display: block;
+  margin-bottom: var(--space-1-5);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xxs);
+  letter-spacing: 0.02em;
+}
+.engine-connection > code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: 1.6;
+  font-family: var(--font-mono, "SF Mono", Menlo, monospace);
+}
+
+.engine-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1-5) var(--space-3);
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-caption);
+}
+.engine-meta dt {
+  color: var(--color-text-tertiary);
+}
+.engine-meta dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono, "SF Mono", Menlo, monospace);
+}
+
+/* 此电脑接入该引擎：开关与说明并排，说明可换行；关闭时整体退后一档，与卡片其余元信息一致 */
+.engine-local-device {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-3-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+}
+.engine-local-device .el-switch {
+  flex: none;
+  height: auto;
+}
+.engine-local-device-text {
+  min-width: 0;
+}
+.engine-local-device-text label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+.engine-local-device-text p {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xxs);
+  line-height: 1.6;
+}
+
+.engine-hint {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-caption);
+  line-height: 1.6;
+}
+
+.engine-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: var(--size-14);
+  margin: auto calc(-1 * var(--space-5)) 0;
+  border-top: 1px solid var(--color-border-light);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-bg-secondary);
+}
+.engine-managed-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-right: auto;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+.engine-managed-note :deep(.el-icon) {
+  font-size: var(--font-size-sm);
+}
+.engine-action {
+  border-radius: var(--radius-control);
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--color-border-light);
+  --el-button-text-color: var(--color-text-secondary);
+  --el-button-hover-bg-color: var(--color-bg-primary);
+  --el-button-hover-border-color: var(--color-border);
+  --el-button-hover-text-color: var(--color-text-primary);
+}
+.engine-action.is-danger {
+  --el-button-text-color: var(--color-danger);
+  --el-button-hover-text-color: var(--color-danger);
+  --el-button-hover-border-color: var(--color-danger);
+}
+
+/* 限制弹窗高度，由表单所在的 body 滚动。 */
+:global(.engine-editor-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: 84vh;
+}
+:global(.engine-editor-dialog .el-dialog__body) {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.engines-note {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+.engines-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
+.engines-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3-5);
+  min-height: var(--size-60);
+  padding: var(--space-12) var(--space-6);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+.engines-empty-icon {
+  color: var(--color-text-placeholder);
+  font-size: var(--font-size-hero);
+}
+.engines-empty h3 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+.engines-empty p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .engines-overview {
+    margin-bottom: var(--space-4-5);
+  }
+}

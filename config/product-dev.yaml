@@ -1,0 +1,16 @@
+# Development data lives at ~/.anywhere-code-dev, independent of repository and npm/backend cwd.
+# Relative data_root and devices.local_data_root paths resolve from the repository root.
+# The application creates its data directories. ANYWHERE_PRODUCT_DATA_ROOT selects an isolated profile.
+engine:
+  url: http://127.0.0.1:8787
+  # Embedded engine infrastructure (./start.sh).
+  components:
+    store:
+      type: sqlite
+      config:
+        path: engine.db
+    message_bus:
+      type: in_process
+      config: {}
+data_root: ~/.anywhere-code-dev
+# Local device storage derives from the resolved data root, including environment overrides.

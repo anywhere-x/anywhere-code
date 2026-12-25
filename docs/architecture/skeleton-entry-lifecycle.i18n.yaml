@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for docs/architecture/skeleton-entry-lifecycle.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/architecture/skeleton-entry-lifecycle.md
+/skeleton-entry-lifecycle:
+  en: 32df1821835ef469
+  zh: c2b2928bc390f0d1
+/skeleton-entry-lifecycle/data-and-presentation-versions:
+  en: 351003484f0129da
+  zh: cc3d42a62ee0fb7e
+/skeleton-entry-lifecycle/mounting-relocation-and-replacement:
+  en: a465df4c4db64303
+  zh: 69efa2e25c023b52
+/skeleton-entry-lifecycle/restore-and-live-entry:
+  en: 62275e6a8992436f
+  zh: 6f55f0f32141941b
+/skeleton-entry-lifecycle/collapse-and-disposal:
+  en: cd72f7e0de0902f7
+  zh: b3b713bf8e617b37

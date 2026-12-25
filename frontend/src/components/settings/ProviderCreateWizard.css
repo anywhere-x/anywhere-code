@@ -1,0 +1,251 @@
+.provider-create-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+.provider-create-dialog .el-dialog__header,
+.provider-create-dialog .el-dialog__footer {
+  flex-shrink: 0;
+}
+.provider-create-dialog .el-dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.provider-create-wizard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  color: var(--color-text-primary);
+}
+.provider-create-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.provider-create-next.provider-create-saved-hint {
+  margin-bottom: var(--space-4);
+}
+.provider-create-model-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.provider-create-intro,
+.provider-create-help {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.provider-create-intro {
+  flex-shrink: 0;
+}
+.provider-create-steps {
+  flex-shrink: 0;
+  margin: var(--space-5) 0;
+  --el-color-primary: var(--color-primary);
+  --el-color-success: var(--color-primary);
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-placeholder: var(--color-text-tertiary);
+  --el-border-color-light: var(--color-border);
+}
+.provider-create-steps .el-step__head.is-process,
+.provider-create-steps .el-step__title.is-process {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.provider-create-steps .el-step__head.is-process .el-step__icon {
+  background: var(--color-primary-bg);
+}
+.provider-create-steps .el-step__title {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.provider-create-step-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-lg);
+}
+.provider-create-fields,
+.provider-create-protocols {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.provider-create-fields {
+  display: grid;
+  gap: var(--space-5);
+}
+.provider-create-field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.provider-create-field > label,
+.provider-create-protocols legend {
+  color: var(--color-text-primary);
+  font-weight: 500;
+  font-size: var(--font-size-sm);
+}
+.provider-create-protocols legend {
+  margin-bottom: var(--space-2);
+}
+.provider-create-protocols > .provider-create-help {
+  margin-bottom: var(--space-3);
+}
+.provider-create-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+.provider-create-field input::placeholder {
+  color: var(--color-text-tertiary);
+  opacity: 1;
+}
+.provider-create-field input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+.provider-create-field input:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+}
+.provider-create-protocol input:focus-visible,
+.provider-create-wizard button:focus-visible,
+.provider-create-step-title:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.provider-create-protocol {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.provider-create-protocol.selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-bg);
+}
+.provider-create-protocol input {
+  margin-top: 3px;
+  accent-color: var(--color-primary);
+}
+.provider-create-protocol strong {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: 550;
+}
+.provider-create-protocol small {
+  display: block;
+  margin-top: var(--space-1);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.provider-create-key {
+  display: flex;
+  gap: var(--space-2);
+}
+.provider-create-key button {
+  flex-shrink: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.provider-create-fields:disabled {
+  opacity: 0.7;
+}
+.provider-create-fields:disabled label,
+.provider-create-fields:disabled button {
+  cursor: default;
+}
+.provider-create-error {
+  margin: 0 0 var(--space-2);
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.provider-create-review {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-secondary);
+}
+.provider-create-review > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.provider-create-review dt {
+  color: var(--color-text-secondary);
+}
+.provider-create-review dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.provider-create-next {
+  margin: 0;
+  line-height: 1.6;
+}
+.provider-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.provider-create-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.provider-create-action-spacer {
+  flex: 1;
+}
+@media (max-width: 480px) {
+  .provider-create-steps {
+    margin: var(--space-4) 0;
+  }
+  .provider-create-steps .el-step__title {
+    padding: 0 var(--space-1);
+    font-size: var(--font-size-xs);
+  }
+  .provider-create-review > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+  .provider-create-actions > .el-button:last-child {
+    flex: 1;
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+  }
+}

@@ -1,0 +1,543 @@
+@import './tokens.css';
+
+/**
+ * Anywhere UI — warm literati study · design system
+ */
+
+/* ===== Global reset + box-sizing ===== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #app {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* ===== Multi-platform top bar policy (web / darwin / win32, see utils/windowEnv.ts) ===== */
+/* The environment is written to <html data-window-env="…"> by App.vue on startup; macOS fullscreen is written
+   by ChatLayout as <html data-fullscreen="true"> (the traffic lights are hidden, so the reserved offset is reclaimed). */
+:root {
+  --titlebar-height: var(--size-10);
+  --window-content-top: 0px;
+  --app-content-height: 100vh;
+  --window-caption-left: 0px;
+  /* Top-left control-row offset: web/win sit flush; darwin makes way for the traffic lights (the rule below overrides it to 84px). */
+  --tb-left: 8px;
+  /* Left padding of the collapsed status bar: the control row's right edge (8 + 3×28 + 2×2 = 96) + 16 gap. */
+  --statusbar-collapsed-pad: 112px;
+  /* Space reserved for the top-right window controls: on win32 Chromium exposes the WCO geometry via env(), which equals
+     the width of the minimise/maximise/close area; web/darwin have no overlay → the fallback subtraction yields 0. */
+  --window-controls-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+  --tb-right: var(--window-controls-right);
+}
+.app-content { height: var(--app-content-height); width: 100%; }
+:root[data-window-env="win32"] { --titlebar-height: 36px; --window-content-top: var(--titlebar-height); --app-content-height: calc(100vh - var(--window-content-top)); --tb-right: 0px; --statusbar-collapsed-pad: 16px; }
+:root[data-window-env="win32"] .app-content { margin-top: var(--window-content-top); }
+/* The title bar itself ends before the native caption buttons. Paint the seam
+   below the native overlay, across both the menu and caption-button regions. */
+:root[data-window-env="win32"] .app-content::before {
+  content: "";
+  position: fixed;
+  top: var(--window-content-top);
+  inset-inline: 0;
+  height: 1px;
+  background: var(--color-border-lighter);
+  pointer-events: none;
+  z-index: 1001;
+}
+:root[data-window-env="win32"] .titlebar-controls {
+  position: fixed;
+  top: calc((var(--titlebar-height) - var(--size-7)) / 2);
+  z-index: 1100;
+}
+/* Its navigation controls live in the Windows app strip, not over the sidebar. */
+:root[data-window-env="win32"] .sidebar-content { padding-top: var(--space-2); }
+:root[data-window-env="win32"] .sidebar-flyout { top: 0; }
+:root[data-window-env="darwin"]:not([data-fullscreen="true"]) {
+  --window-caption-left: 76px;
+  /* Right of the macOS traffic lights (from x:14, about 60px wide); the forward arrow's right edge is ~176px, so the title padding is 190px. */
+  --tb-left: 84px;
+  --statusbar-collapsed-pad: 190px;
+}
+
+/* ===== Chat column width system =====
+   The timeline body column includes 20px padding on each side, so its net width equals the bottom composer's width;
+   in-place interaction cards in the composer (question / permission / subagent pending) each shrink another 60px. Adjusting the width touches only this one variable. */
+:root {
+  --chat-column-max: 870px;
+  --composer-max: calc(var(--chat-column-max) - 40px);
+  --composer-card-max: calc(var(--composer-max) - 60px);
+}
+
+body {
+  font-family: var(--font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  /* Use the system default antialiasing: macOS Chromium's antialiased makes Chinese text and small sizes look thin and fuzzy. */
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  line-height: 1.5;
+}
+
+/* Form controls do not inherit the document font by default (button/input use Arial under Chrome),
+   so reset them to inherit, keeping button text identical to the app font (such as the sidebar wordmark). */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: var(--size-1-5);
+  height: var(--size-1-5);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-dark, #c9c1b2);
+  border-radius: var(--radius-tight);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-tertiary, #9e978d);
+}
+
+:root {
+  /* Sidebar */
+  --sidebar-width: var(--size-70);
+  --sidebar-collapsed-width: var(--size-14);
+
+  /* Spacing */
+  --spacing-xs: var(--space-1);
+  --spacing-sm: var(--space-2);
+  --spacing-md: var(--space-4);
+  --spacing-lg: var(--space-6);
+  --spacing-xl: var(--space-8);
+  --spacing-2xl: var(--space-12);
+
+  /* Animation */
+  --transition-fast: 0.1s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Shadows */
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.02), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 0 1px rgba(0, 0, 0, 0.2), 0 0 4px rgba(0, 0, 0, 0.02), 0 12px 32px rgba(0, 0, 0, 0.08);
+  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.12);
+
+  /* Fonts */
+  --font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", "Fira Code", "Consolas", "Monaco", "Courier New", monospace;
+
+  /* Line heights */
+  --line-height-tight: 1.35;
+  --line-height-normal: 1.6;
+  --line-height-relaxed: 1.75;
+
+  /* Font weights */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Layers */
+  --z-dropdown: 1000;
+  --z-sticky: 1020;
+  --z-fixed: 1030;
+  --z-modal-backdrop: 1040;
+  --z-modal: 1050;
+  --z-popover: 1060;
+  --z-tooltip: 1070;
+}
+
+.el-overlay {
+  backdrop-filter: blur(6px);
+}
+
+/* ===== Image viewer (el-image-viewer) theming =====
+   Element Plus hardcodes the background of the bottom toolbar, the prev/next arrows and the close button to
+   --el-text-color-regular (the text colour), so once the theme overrides that variable the controls become an out-of-place
+   grey capsule disconnected from the theme. Here they all follow the theme's floating-capsule rule: a translucent dark base + blur
+   (the same family as the markdown renderer's floating chrome), with icons kept white — the viewer's backdrop
+   is always a black mask, so white icons stay readable in both themes. It is teleported to body, hence global styles. */
+.el-image-viewer__actions,
+.el-image-viewer__prev,
+.el-image-viewer__next,
+.el-image-viewer__close {
+  background-color: rgba(20, 21, 24, 0.78);
+  border-color: transparent;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.el-image-viewer__actions:hover,
+.el-image-viewer__prev:hover,
+.el-image-viewer__next:hover,
+.el-image-viewer__close:hover {
+  background-color: rgba(20, 21, 24, 0.92);
+}
+/* Backdrop density follows the theme (lighter mask in the light theme, heavier in dark) instead of the default 0.5 pure black */
+.el-image-viewer__mask {
+  background: var(--overlay-color, rgba(0, 0, 0, 0.5));
+}
+
+/* Element Plus button tweaks */
+.el-button--primary {
+  --el-button-bg-color: var(--color-primary);
+  --el-button-border-color: var(--color-primary);
+  --el-button-text-color: var(--color-text-inverse);
+  --el-button-hover-bg-color: var(--color-primary-dark);
+  --el-button-hover-border-color: var(--color-primary-dark);
+  --el-button-hover-text-color: var(--color-text-inverse);
+  letter-spacing: 0.3px;
+}
+
+.el-button--default {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--color-border);
+  --el-button-text-color: var(--color-text-secondary);
+  --el-button-hover-bg-color: var(--color-bg-hover);
+  --el-button-hover-border-color: var(--color-border-dark);
+  --el-button-hover-text-color: var(--color-text-primary);
+}
+
+.el-dialog {
+  --el-dialog-border-radius: var(--radius-lg);
+}
+
+/* Unified button radius: el-button matches the hand-written primary button (new-task-btn) so radii do not diverge */
+.el-button {
+  --el-border-radius-base: var(--radius-md);
+  border-radius: var(--radius-md);
+}
+
+/* Unified input radius: converged on the small radius so controls do not look too round */
+.el-input__wrapper {
+  border-radius: var(--radius-sm);
+}
+.el-textarea__inner {
+  border-radius: var(--radius-sm);
+}
+.el-select .el-input__wrapper,
+.el-select__wrapper {
+  border-radius: var(--radius-sm);
+}
+
+/* Top messages share one surface; only the leading glyph carries the status color. */
+:root .el-message {
+  --el-message-bg-color: var(--color-bg-tertiary);
+  --el-message-border-color: var(--color-border);
+  --el-message-text-color: var(--color-text-primary);
+  --el-message-close-icon-color: var(--color-text-secondary);
+  --el-message-close-hover-color: var(--color-text-primary);
+  --el-message-close-size: var(--size-3-5);
+  --el-message-padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  min-height: var(--size-10);
+  max-width: min(36rem, calc(100% - var(--space-4) * 2));
+  gap: var(--space-2-5);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text-primary);
+  -webkit-app-region: no-drag;
+}
+.el-message .el-message__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+}
+.el-message .el-message__icon { flex: none; font-size: var(--size-4); }
+.el-message--success .el-message__icon { color: var(--color-success-dark); }
+.el-message--warning .el-message__icon { color: var(--color-warning-dark); }
+.el-message--error .el-message__icon { color: var(--color-danger); }
+.el-message .el-message__closeBtn {
+  flex: none;
+  width: var(--size-6);
+  height: var(--size-6);
+  border-radius: var(--radius-compact);
+}
+.el-message .el-message__closeBtn:hover { background: var(--color-bg-hover); }
+
+.el-message-box {
+  --el-messagebox-border-radius: var(--radius-lg);
+}
+
+/* ===== Desktop merged title bar drag hot zone (companion to the v-drag-region directive) ===== */
+/* In plain web the browser ignores -webkit-app-region, so there are no side effects. */
+.anywhere-drag-region {
+  -webkit-app-region: drag;
+}
+.anywhere-drag-region :is(button, input, a, select, textarea, .el-select, .el-switch, .el-dropdown, [contenteditable]) {
+  -webkit-app-region: no-drag;
+}
+/* Native hit testing is independent of CSS stacking. Subtract actual interactive rectangles
+   rather than placing a mouse-catching overlay above the page. Custom controls can opt out
+   with data-window-no-drag; teleported menus and modal surfaces opt out as a whole. */
+:root:not([data-window-env="web"]) :is(
+  button, input, a, select, textarea, summary, label, [contenteditable],
+  [role="button"], [role="tab"], [role="menuitem"], [role="menu"], [role="listbox"], [role="combobox"], [role="slider"],
+  [tabindex]:not([tabindex="-1"]), [data-window-no-drag], .window-no-drag,
+  .el-select, .el-switch, .el-dropdown, .el-popper, .el-overlay,
+  [role="dialog"], .sidebar-flyout
+),
+:root:not([data-window-env="web"]) :is(
+  button, input, a, select, textarea, summary, label, [contenteditable],
+  [role="button"], [role="tab"], [role="menuitem"], [role="menu"], [role="listbox"], [role="combobox"], [role="slider"],
+  [tabindex]:not([tabindex="-1"]), [data-window-no-drag], .window-no-drag,
+  .el-select, .el-switch, .el-dropdown, .el-popper, .el-overlay,
+  [role="dialog"], .sidebar-flyout
+) * {
+  -webkit-app-region: no-drag;
+}
+/* While a modal overlay (el-drawer/el-dialog/message box and other masked components) is open, give up the window drag hot zone globally:
+   macOS app-region takes effect in its own compositing layer and ignores z-index, so the hot zone rectangle swallows interactions of overlays
+   drawn above it — e.g. the ContextPanel drawer's top tabs sit right under the status bar hot zone and clicks become window drags.
+   Element Plus uses general or component-specific lockscreen classes on body, so handle both;
+   the class is removed when the overlay closes and the drag hot zone recovers automatically. */
+body:is(.el-popup-parent--hidden, .el-message-box-parent--hidden, .el-dialog-parent--hidden, .el-drawer-parent--hidden)
+  :is(.anywhere-drag-region, .desktop-titlebar, .settings-sidenav) {
+  -webkit-app-region: no-drag;
+}
+
+/* Work-in-progress title sweep (v-scan): layers a --color-scan band (darkest on light base / brightest on dark base) */
+.is-scan {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+  isolation: isolate;
+  contain: paint;
+}
+.is-scan::after {
+  content: attr(data-scan);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  text-overflow: inherit;
+  white-space: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  color: var(--color-scan, #000000);
+  opacity: 1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    100deg,
+    transparent 32%,
+    #000 46%,
+    #000 54%,
+    transparent 68%
+  );
+  mask-image: linear-gradient(
+    100deg,
+    transparent 32%,
+    #000 46%,
+    #000 54%,
+    transparent 68%
+  );
+  -webkit-mask-size: 220% 100%;
+  mask-size: 220% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: title-scan 1.6s linear infinite;
+}
+@keyframes title-scan {
+  0% {
+    -webkit-mask-position: 130% 0;
+    mask-position: 130% 0;
+  }
+  100% {
+    -webkit-mask-position: -30% 0;
+    mask-position: -30% 0;
+  }
+}
+
+/* Row mode (inside .scan-row): all segments share the row's coordinate system — the mask width is taken as 2.2× the whole row's text span
+   (--scan-span, on the row) and its position is derived back from the segment offset (--scan-left, on the segment), with the
+   keyframe slope identical for every segment (1.92×span/period) — mathematically it is the same light sweeping across the whole row. */
+.is-scan[data-scan-row]::after {
+  -webkit-mask-size: calc(var(--scan-span, 300px) * 2.2) 100%;
+  mask-size: calc(var(--scan-span, 300px) * 2.2) 100%;
+  animation-name: row-scan;
+}
+@keyframes row-scan {
+  0% {
+    -webkit-mask-position: calc(var(--scan-span, 300px) * -1.56 - var(--scan-left, 0px)) 0;
+    mask-position: calc(var(--scan-span, 300px) * -1.56 - var(--scan-left, 0px)) 0;
+  }
+  100% {
+    -webkit-mask-position: calc(var(--scan-span, 300px) * 0.36 - var(--scan-left, 0px)) 0;
+    mask-position: calc(var(--scan-span, 300px) * 0.36 - var(--scan-left, 0px)) 0;
+  }
+}
+
+/* Reduced motion: the sweep stands still. The overlay copy stays (the element keeps its `.is-scan` mark and the row keeps its
+   layout), only the travelling band is stopped, so "in progress" stays readable without motion. Applies to every sweep — the
+   single-segment and the row mode alike. */
+@media (prefers-reduced-motion: reduce) {
+  .is-scan::after,
+  .is-scan[data-scan-row]::after {
+    animation: none;
+  }
+}
+
+/* ===== Session rename dialog (edit the session name) ===== */
+.anywhere-rename-box {
+  width: var(--size-105);
+  border-radius: var(--radius-md);
+  padding: var(--space-5) var(--space-6) var(--space-4);
+}
+.anywhere-rename-box .el-message-box__title {
+  font-size: var(--font-size-body);
+  font-weight: 700;
+}
+.anywhere-rename-box .el-message-box__message {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.anywhere-rename-box .el-input__wrapper {
+  border-radius: var(--radius-sm);
+}
+/* Without a label, hide the empty message container so the input and the title stay tight */
+.anywhere-rename-box .el-message-box__message:empty {
+  display: none;
+}
+
+/* ===== Hover highlight for dropdown items in the dark theme (not visible enough under Element's dark variables, so deepen it explicitly) ===== */
+:root.dark .el-select-dropdown__item.hover,
+:root.dark .el-select-dropdown__item:hover {
+  background: var(--color-bg-active, #2c2c2e) !important;
+  color: var(--color-text-primary) !important;
+}
+:root.dark .el-select-dropdown__item.is-selected {
+  color: var(--color-text-link) !important;
+}
+
+/* ===== Exploration-group slot FLIP enter/leave (last work-position group only) =====
+ * The render point is gated by :name="entry.live ? 'exp' : 'exp-none'" — history groups render statically
+ * (exp-none has no rules at all, so enter/leave is instantaneous).
+ * The key anti-shake design: .exp-move has 【no transition】 by default — TransitionGroup's move class is applied to
+ * any layout shift, and with a default transition the streaming content growing taller every frame would keep every entry below
+ * running transform compensation animations (the root cause of "the whole Reply is transitioning").
+ * move is enabled only inside the window where enter/leave animations play (container :has enter/leave state), so compensation is smooth
+ * while growth shifts stay instantaneous. It does not play on first render (no appear): refresh/hydration lands in place directly. */
+.exp-enter-active,
+.exp-leave-active {
+  transition:
+    transform 0.26s cubic-bezier(0.33, 1, 0.68, 1),
+    opacity 0.26s cubic-bezier(0.33, 1, 0.68, 1);
+}
+/* Layout reshuffles land in place: FLIP's transform carries both axes, and the indent change when a group forms
+ * would leak into the leave window, so no transform transition may be added to move.
+ * Entries entering/leaving are still carried by their own vertical translateY and opacity transitions. */
+.exp-move {
+  transition: none;
+}
+/* Flowing upward: a finished entry rises a full height and is "folded into" the panel;
+   a new entry rises from one full height below itself and "pops out". The shift uses a percentage
+   (of its own height) — the same order of magnitude as the real distance neighbours compensate, so the rhythm matches; it does not use
+   fixed 22px/-6px (which corresponds to no real distance and would give three different strides on one screen). */
+.exp-enter-from {
+  opacity: 0;
+  transform: translateY(100%);
+}
+/* A tail transient ("composing" and such) only moves up slightly on leave: it is a placeholder sentence replaced by real content,
+   not a work entry being folded into the panel — rising a full height would collide with the new entry popping out below
+   in the same stretch of travel, stacking several animations into one mess. */
+.exploration-slot:has(.loading-entry).exp-leave-active {
+  transition-duration: 0.18s;
+}
+.exploration-slot:has(.loading-entry).exp-leave-to {
+  transform: translateY(-6px);
+}
+.exp-leave-active {
+  overflow: hidden;
+  transition:
+    opacity 0.26s ease-out,
+    transform 0.26s cubic-bezier(0.33, 1, 0.68, 1),
+    height 0.26s cubic-bezier(0.33, 1, 0.68, 1),
+    margin-bottom 0.26s cubic-bezier(0.33, 1, 0.68, 1);
+}
+.exp-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+  height: 0 !important;
+  margin-bottom: calc(0px - var(--exploration-leave-gap, 0px));
+}
+/* During the animation, clip to the panel edge: both rising in and popping out stop at the group body's bounds —
+   "folded into the panel header / emerging from the panel bottom" instead of drifting outside the panel. Static frames are not clipped
+   (tooltip teleport is unaffected; card shadows are not permanently cut). */
+.exploration-slots:has(.exp-enter-active),
+.exploration-slots:has(.exp-leave-active) {
+  overflow: clip;
+}
+
+/* ===== Panel/group body height collapse transition =====
+ * Shared by execution blocks and ExplorationGroup (the work-process group):
+ * expand = height 0 → measured content height + fade in; collapse = measured height → 0 + fade out.
+ * The height start/end values are set by measuring in utils/panelCollapse's Transition JS hooks;
+ * the transition declaration (height+opacity 320ms) lives permanently in the two bodies' component styles —
+ * transition is a shorthand property, and declaring it in the transition classes would override the body's own declaration and make
+ * the animation jump, so only the opacity end state is kept here. */
+.panel-collapse-enter-from,
+.panel-collapse-leave-to {
+  opacity: 0;
+}
+
+/* ===== 库级弹窗（表格放大等）里的产品 Markdown 元素 =====
+ * markdown-renderer 库的全屏弹窗（.md-dialog-wrap）挂在 document.body 下、组件树之外：
+ * 组件 scoped 样式（:deep 也）够不到，而库自带样式只覆盖它自己的表格/对话框结构。
+ * 表格是 outerHTML 原样克隆，产品渲染的文件链接（a.md-inline-file-link / span.md-inline-file-link）、
+ * 图标与文字会裸奔：图标没有 1em 约束按原始尺寸渲染（上下错位）、链接退回浏览器默认蓝下划线。
+ * 这里按组件内同名规则的原始值补一份全局样式；主题变量随弹窗的 themeSource 拷贝带过来，
+ * 产品 --color-* 变量则继承 :root，两端都能解析。 */
+.md-dialog-wrap a.md-inline-file-link,
+.md-dialog-wrap a.md-inline-web-link,
+.md-dialog-wrap span.md-inline-file-link {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  vertical-align: baseline;
+  font-weight: 400;
+  text-decoration: none;
+}
+.md-dialog-wrap a.md-inline-file-link,
+.md-dialog-wrap a.md-inline-web-link {
+  color: var(--color-primary, #4176e6);
+}
+.md-dialog-wrap .md-inline-file-link > .md-inline-link-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.md-dialog-wrap .md-inline-file-link > .md-inline-link-icon {
+  flex: none;
+  position: relative;
+  top: 0.125em;
+}
+.md-dialog-wrap a.md-inline-file-link { cursor: pointer; }
+.md-dialog-wrap a.md-inline-file-link:hover {
+  color: var(--color-primary-dark, #3563c7);
+  text-decoration: underline;
+}
+.md-dialog-wrap a.md-inline-file-link.is-missing {
+  color: var(--color-text-tertiary, #9e978d);
+  cursor: not-allowed;
+}
+.md-dialog-wrap span.md-inline-file-link.is-static { color: inherit; }
+.md-dialog-wrap span.md-inline-file-link.is-unavailable { opacity: 0.5; cursor: not-allowed; }
+.md-dialog-wrap img.md-inline-link-icon,
+.md-dialog-wrap svg.md-inline-link-icon {
+  width: 1em;
+  height: 1em;
+  margin-left: var(--space-0-75);
+  margin-right: var(--space-0-75);
+  vertical-align: -0.125em;
+  object-fit: contain;
+}

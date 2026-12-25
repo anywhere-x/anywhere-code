@@ -1,0 +1,9 @@
+{
+  "name": "anywhere-code",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "check:i18n": "node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs",
+    "test:i18n": "node --test .agents/skills/bilingual-docs/tests/*.test.mjs"
+  }
+}

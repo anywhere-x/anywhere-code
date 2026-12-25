@@ -1,0 +1,71 @@
+/* Shared inline syntax tags for the composer and rendered Markdown. */
+.syntax-tag {
+  display: inline;
+  margin-inline: 0.25em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+}
+
+.syntax-tag[role="button"] {
+  cursor: pointer;
+}
+
+.syntax-tag[role="button"]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.syntax-tag--skill {
+  color: color-mix(in srgb, var(--color-primary) 45%, #a855f7);
+}
+
+.syntax-tag--command {
+  color: color-mix(in srgb, var(--color-warning) 70%, var(--color-text-primary));
+}
+
+.syntax-tag--element,
+.syntax-tag--file {
+  color: var(--color-primary);
+}
+
+.syntax-tag--content {
+  color: color-mix(in srgb, var(--color-success) 70%, var(--color-text-primary));
+}
+
+.syntax-tag-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.3em;
+  color: inherit;
+  line-height: 1;
+  vertical-align: -0.125em;
+}
+
+.syntax-tag-icon > svg,
+.syntax-tag-icon > img {
+  display: block;
+  width: 1em;
+  height: 1em;
+  object-fit: contain;
+}
+
+.syntax-tag-label {
+  display: inline;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}

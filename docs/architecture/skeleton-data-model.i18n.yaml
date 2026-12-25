@@ -1,0 +1,7 @@
+# Bilingual-pair consistency record for docs/architecture/skeleton-data-model.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/architecture/skeleton-data-model.md
+/skeleton-data-model:
+  en: 89df8ab6b42cc0ae
+  zh: db9435207b43e835

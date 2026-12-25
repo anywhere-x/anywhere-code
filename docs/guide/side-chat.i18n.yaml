@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for docs/guide/side-chat.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/side-chat.md
+/side-chat:
+  en: aa52d05b6cc65273
+  zh: a5f4679e4548138f
+/side-chat/opening-first-send-and-closing:
+  en: d5f2c96217716968
+  zh: 611a197918ab6097
+/side-chat/product-interface-and-background:
+  en: a7aefa49281f7eb3
+  zh: 7920c2998e896ead
+/side-chat/identity-and-configuration:
+  en: f65535a96f53480d
+  zh: 2cf16af620426a98
+/side-chat/withdrawing-unread-messages:
+  en: 39af8eca4e012e52
+  zh: 53b606a1a2f69b47
+/side-chat/source-locating-and-connector:
+  en: 5970fe7184007d0c
+  zh: c0c85d74ade7ae75
+/side-chat/resource-cleanup-when-archiving-a-session:
+  en: c697cc184e22b2b6
+  zh: 58b678b02973fb26
+/side-chat/resource-cleanup-when-archiving-a-session/remove-the-product-reference-only-when-the-engine-is-unavailable:
+  en: cd2c0037eb925dd4
+  zh: 2d13b17bfaf7c2b9
+/side-chat/verification:
+  en: 8b578d2bd3a13f38
+  zh: d3ca7d818c97f090

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for docs/guide/https-devices.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/https-devices.md
+/https-devices:
+  en: 1d1cebfbc6303e43
+  zh: ea9ebe7416ed58d5
+/https-devices/installing-the-runtime:
+  en: 20a7c4cd113eea22
+  zh: f35d2df5b8d13501
+/https-devices/starting-stopping-and-updating:
+  en: 5190cd987e0b56c9
+  zh: 05f126939ffecbe7
+/https-devices/certificates-and-tokens:
+  en: 043bb3a13ec1238e
+  zh: f820c4c557035d43
+/https-devices/adding-the-same-device-in-another-anywhere-installation:
+  en: 3963bb04529475a2
+  zh: b5ae531d1b22c9aa
+/https-devices/manually-adding-an-existing-runtime:
+  en: e60b9f48802f8c39
+  zh: 5c59147da04d5677
+/https-devices/troubleshooting-installation-or-startup-failures:
+  en: 5e1c0b20c1fac087
+  zh: 6c906a4909484c9b

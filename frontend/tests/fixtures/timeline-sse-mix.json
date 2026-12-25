@@ -1,0 +1,2817 @@
+{
+ "meta": {
+  "scenario": "product-timeline-mix",
+  "engine_commit": "e13cac7",
+  "note": "原始录制由 capture-timeline-sse.py 生成。模型首个正文和思考片段使用当前 Rust 的带正文 put，首个思考先于移除构思状态。"
+ },
+ "initial": {
+  "rev": 1,
+  "runs": [],
+  "before": null,
+  "agent": {
+   "rev": 1,
+   "status": "idle",
+   "run_id": null,
+   "last_title": null,
+   "last_outcome": null,
+   "suspended": false,
+   "step": 0,
+   "stage": null,
+   "tool_sources": [],
+   "config_request_id": null,
+   "model": null,
+   "permission": null,
+   "device": null,
+   "context_usage": null,
+   "last_call": null,
+   "todos": []
+  }
+ },
+ "frames": [
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 1,
+    "inbox": {
+     "rev": 1,
+     "items": [
+      {
+       "arrival": 1,
+       "kind": "user_message",
+       "title": "看看工作区里有什么",
+       "content": "看看工作区里有什么",
+       "request_id": "R-1"
+      }
+     ]
+    },
+    "agent": {
+     "rev": 1,
+     "status": "idle",
+     "run_id": null,
+     "last_title": null,
+     "last_outcome": null,
+     "suspended": false,
+     "step": 0,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": null,
+     "model": null,
+     "permission": null,
+     "device": null,
+     "context_usage": null,
+     "last_call": null,
+     "todos": []
+    },
+    "subagents": {
+     "rev": 0,
+     "items": []
+    },
+    "processes": {
+     "rev": 0,
+     "items": []
+    },
+    "pending": {
+     "rev": 0,
+     "items": []
+    },
+    "live": {
+     "rev": 0,
+     "items": []
+    },
+    "timeline": []
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 2,
+    "inbox": {
+     "rev": 2,
+     "items": [
+      {
+       "arrival": 1,
+       "kind": "user_message",
+       "title": "看看工作区里有什么",
+       "content": "看看工作区里有什么",
+       "request_id": "R-1"
+      },
+      {
+       "arrival": 2,
+       "kind": "user_message",
+       "title": "开始吧",
+       "content": "开始吧",
+       "request_id": "R-1b"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 3,
+    "timeline": [
+     {
+      "seq": 2,
+      "idx": 0,
+      "entry_key": "r-3365712123",
+      "last_seq": 2,
+      "run_id": "r-3365712123",
+      "step": null,
+      "kind": "run",
+      "rev": 3,
+      "payload": {
+       "title": "看看工作区里有什么",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-1"
+       },
+       "started_at": 1793365712.1230185,
+       "rewind_to_seq": null
+      },
+      "replaces": []
+     },
+     {
+      "seq": 3,
+      "idx": 0,
+      "entry_key": "card:3",
+      "last_seq": 3,
+      "run_id": "r-3365712123",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 3,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "看看工作区里有什么",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "看看工作区里有什么",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-1"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 4,
+      "idx": 0,
+      "entry_key": "card:4",
+      "last_seq": 4,
+      "run_id": "r-3365712123",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 3,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "开始吧",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "开始吧",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-1b"
+      },
+      "replaces": []
+     }
+    ],
+    "inbox": {
+     "rev": 3,
+     "items": []
+    },
+    "agent": {
+     "rev": 3,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 0,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": null,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": null,
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 1,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:1:attempt",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "model_attempt",
+     "started_at": 1793365712.1401238,
+     "label": "正在构思",
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 2,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:1:thinking",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "thinking",
+     "started_at": 1793365712.14169,
+     "attempt": 1,
+     "text": "先看看",
+     "stats": {
+      "first_token_ms": 1.5404580000000223,
+      "output_tokens": 0,
+      "tokens_per_s": null,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 3,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:1:attempt"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 4,
+    "op": "append",
+    "key": "live:r-3365712123:1:thinking",
+    "field": "text",
+    "offset": 3,
+    "text": "工作区里有什么",
+    "stats": {
+     "first_token_ms": 1.5404580000000223,
+     "output_tokens": 2,
+     "tokens_per_s": 8930.2,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 5,
+    "op": "patch",
+    "key": "live:r-3365712123:1:thinking",
+    "set": {
+     "ended_at": 1793365712.142015
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 6,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:1:text",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "text",
+     "started_at": 1793365712.142028,
+     "attempt": 1,
+     "text": "我先列目录",
+     "stats": {
+      "first_token_ms": 1.5404580000000223,
+      "output_tokens": 3,
+      "tokens_per_s": 9007.9,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 7,
+    "op": "put",
+    "item": {
+     "key": "live:tool_call:c1",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "tool_call",
+     "started_at": 1793365712.142354,
+     "call_id": "c1",
+     "name": "Bash",
+     "index": 0,
+     "arguments": ""
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 8,
+    "op": "append",
+    "key": "live:tool_call:c1",
+    "field": "arguments",
+    "offset": 0,
+    "text": "{\"command\": \"printf 'one\\\\ntwo\\\\n'; ls\", \"intent\": \"列出工作区\"}",
+    "stats": {
+     "first_token_ms": 1.5404580000000223,
+     "output_tokens": 21,
+     "tokens_per_s": 31290.7,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 9,
+    "op": "put",
+    "item": {
+     "key": "live:tool_call:c2",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "tool_call",
+     "started_at": 1793365712.142529,
+     "call_id": "c2",
+     "name": "Read",
+     "index": 1,
+     "arguments": ""
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 10,
+    "op": "append",
+    "key": "live:tool_call:c2",
+    "field": "arguments",
+    "offset": 0,
+    "text": "{\"path\": \"a.txt\"}",
+    "stats": {
+     "first_token_ms": 1.5404580000000223,
+     "output_tokens": 27,
+     "tokens_per_s": 31867.8,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 4,
+    "timeline": [
+     {
+      "seq": 7,
+      "idx": 0,
+      "entry_key": "card:7:reasoning",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.reasoning",
+      "rev": 4,
+      "payload": {
+       "reasoning": "先看看工作区里有什么",
+       "timing": {
+        "first_token_ms": 1.5404580000000223,
+        "text_first_ms": 1.873500000000028,
+        "duration_ms": 2.772125000000014
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:1:thinking"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 1,
+      "entry_key": "card:7",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.content",
+      "rev": 4,
+      "payload": {
+       "content": "我先列目录，再读文件。",
+       "timing": {
+        "first_token_ms": 1.5404580000000223,
+        "text_first_ms": 1.873500000000028,
+        "duration_ms": 2.772125000000014
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:1:text"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 2,
+      "entry_key": "tool:c1",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.tool_call",
+      "rev": 4,
+      "payload": {
+       "call_id": "c1",
+       "name": "Bash",
+       "arguments": {
+        "command": "printf 'one\\ntwo\\n'; ls",
+        "intent": "列出工作区"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c1"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 3,
+      "entry_key": "tool:c2",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.tool_call",
+      "rev": 4,
+      "payload": {
+       "call_id": "c2",
+       "name": "Read",
+       "arguments": {
+        "path": "a.txt"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c2"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 4,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 18,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.5404580000000223,
+      "text_first_ms": 1.873500000000028,
+      "duration_ms": 2.772125000000014,
+      "completion_tokens": 8,
+      "tokens_per_s": 6495.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 11,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:1:thinking",
+     "live:r-3365712123:1:text",
+     "live:tool_call:c1",
+     "live:tool_call:c2"
+    ]
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 5,
+    "timeline": [
+     {
+      "seq": 7,
+      "idx": 2,
+      "entry_key": "tool:c1",
+      "last_seq": 8,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.dispatched",
+      "rev": 5,
+      "payload": {
+       "call_id": "c1",
+       "name": "Bash",
+       "arguments": {
+        "command": "printf 'one\\ntwo\\n'; ls",
+        "intent": "列出工作区"
+       },
+       "title": "执行命令",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "command",
+        "reason": "在沙箱内执行",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c1"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 5,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": {
+      "kind": "tool",
+      "call_ids": [
+       "c1"
+      ]
+     },
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 18,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.5404580000000223,
+      "text_first_ms": 1.873500000000028,
+      "duration_ms": 2.772125000000014,
+      "completion_tokens": 8,
+      "tokens_per_s": 6495.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 6,
+    "inbox": {
+     "rev": 6,
+     "items": [
+      {
+       "arrival": 3,
+       "kind": "user_message",
+       "title": "顺便说一句：别改文件",
+       "content": "顺便说一句：别改文件",
+       "request_id": "R-2"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 12,
+    "op": "put",
+    "item": {
+     "key": "live:tool_output:c1",
+     "run_id": "r-3365712123",
+     "step": 1,
+     "kind": "tool_output",
+     "started_at": 1793365712.162719,
+     "call_id": "c1",
+     "text": "",
+     "dropped": 0
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 13,
+    "op": "append",
+    "key": "live:tool_output:c1",
+    "field": "text",
+    "offset": 0,
+    "text": "one\ntwo\n"
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 14,
+    "op": "append",
+    "key": "live:tool_output:c1",
+    "field": "text",
+    "offset": 8,
+    "text": "a.txt\n"
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 7,
+    "timeline": [
+     {
+      "seq": 7,
+      "idx": 2,
+      "entry_key": "tool:c1",
+      "last_seq": 9,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.ended",
+      "rev": 7,
+      "payload": {
+       "call_id": "c1",
+       "name": "Bash",
+       "arguments": {
+        "command": "printf 'one\\ntwo\\n'; ls",
+        "intent": "列出工作区"
+       },
+       "title": "执行命令",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "command",
+        "reason": "在沙箱内执行",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "completed",
+       "message": {
+        "role": "tool",
+        "content": "one\ntwo\na.txt\n",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c1",
+        "tool_name": "Bash",
+        "is_error": false,
+        "execution_time_ms": 19.415855407714844,
+        "attachments": [],
+        "outcome": "completed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c1",
+       "live:tool_output:c1"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 7,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 18,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.5404580000000223,
+      "text_first_ms": 1.873500000000028,
+      "duration_ms": 2.772125000000014,
+      "completion_tokens": 8,
+      "tokens_per_s": 6495.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 15,
+    "op": "remove",
+    "keys": [
+     "live:tool_output:c1"
+    ]
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 8,
+    "timeline": [
+     {
+      "seq": 7,
+      "idx": 3,
+      "entry_key": "tool:c2",
+      "last_seq": 10,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.dispatched",
+      "rev": 8,
+      "payload": {
+       "call_id": "c2",
+       "name": "Read",
+       "arguments": {
+        "path": "a.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c2"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 8,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": {
+      "kind": "tool",
+      "call_ids": [
+       "c2"
+      ]
+     },
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 18,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.5404580000000223,
+      "text_first_ms": 1.873500000000028,
+      "duration_ms": 2.772125000000014,
+      "completion_tokens": 8,
+      "tokens_per_s": 6495.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 9,
+    "timeline": [
+     {
+      "seq": 7,
+      "idx": 3,
+      "entry_key": "tool:c2",
+      "last_seq": 11,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.ended",
+      "rev": 9,
+      "payload": {
+       "call_id": "c2",
+       "name": "Read",
+       "arguments": {
+        "path": "a.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "completed",
+       "message": {
+        "role": "tool",
+        "content": "hello\n",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c2",
+        "tool_name": "Read",
+        "is_error": false,
+        "execution_time_ms": 0.41294097900390625,
+        "attachments": [],
+        "outcome": "completed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c2",
+       "live:tool_output:c2"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 9,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 18,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.5404580000000223,
+      "text_first_ms": 1.873500000000028,
+      "duration_ms": 2.772125000000014,
+      "completion_tokens": 8,
+      "tokens_per_s": 6495.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 10,
+    "timeline": [
+     {
+      "seq": 13,
+      "idx": 0,
+      "entry_key": "card:13",
+      "last_seq": 13,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "input.received",
+      "rev": 10,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "顺便说一句：别改文件",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "顺便说一句：别改文件",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-2"
+      },
+      "replaces": []
+     }
+    ],
+    "inbox": {
+     "rev": 10,
+     "items": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 16,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:2:attempt",
+     "run_id": "r-3365712123",
+     "step": 2,
+     "kind": "model_attempt",
+     "started_at": 1793365712.168857,
+     "label": "正在构思",
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 17,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:2:thinking",
+     "run_id": "r-3365712123",
+     "step": 2,
+     "kind": "thinking",
+     "started_at": 1793365712.1699681,
+     "attempt": 1,
+     "text": "再确认",
+     "stats": {
+      "first_token_ms": 1.0892909999999922,
+      "output_tokens": 0,
+      "tokens_per_s": null,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 18,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:2:attempt"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 19,
+    "op": "append",
+    "key": "live:r-3365712123:2:thinking",
+    "field": "text",
+    "offset": 3,
+    "text": "一个不存在的文件",
+    "stats": {
+     "first_token_ms": 1.0892909999999922,
+     "output_tokens": 2,
+     "tokens_per_s": 7969.4,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 20,
+    "op": "patch",
+    "key": "live:r-3365712123:2:thinking",
+    "set": {
+     "ended_at": 1793365712.170326
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 21,
+    "op": "put",
+    "item": {
+     "key": "live:tool_call:c3",
+     "run_id": "r-3365712123",
+     "step": 2,
+     "kind": "tool_call",
+     "started_at": 1793365712.17034,
+     "call_id": "c3",
+     "name": "Read",
+     "index": 0,
+     "arguments": ""
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 22,
+    "op": "append",
+    "key": "live:tool_call:c3",
+    "field": "arguments",
+    "offset": 0,
+    "text": "{\"path\": \"missing.txt\"}",
+    "stats": {
+     "first_token_ms": 1.0892909999999922,
+     "output_tokens": 10,
+     "tokens_per_s": 27195.4,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 11,
+    "timeline": [
+     {
+      "seq": 15,
+      "idx": 0,
+      "entry_key": "card:15:reasoning",
+      "last_seq": 15,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "model.call.reasoning",
+      "rev": 11,
+      "payload": {
+       "reasoning": "再确认一个不存在的文件",
+       "timing": {
+        "first_token_ms": 1.0892909999999922,
+        "text_first_ms": null,
+        "duration_ms": 1.9250410000000162
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:2:thinking"
+      ]
+     },
+     {
+      "seq": 15,
+      "idx": 1,
+      "entry_key": "tool:c3",
+      "last_seq": 15,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "model.call.tool_call",
+      "rev": 11,
+      "payload": {
+       "call_id": "c3",
+       "name": "Read",
+       "arguments": {
+        "path": "missing.txt"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c3"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 11,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 2,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 25,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.0892909999999922,
+      "text_first_ms": null,
+      "duration_ms": 1.9250410000000162,
+      "completion_tokens": 5,
+      "tokens_per_s": 5982.7
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 23,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:2:thinking",
+     "live:tool_call:c3"
+    ]
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 12,
+    "timeline": [
+     {
+      "seq": 15,
+      "idx": 1,
+      "entry_key": "tool:c3",
+      "last_seq": 16,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "tool.dispatched",
+      "rev": 12,
+      "payload": {
+       "call_id": "c3",
+       "name": "Read",
+       "arguments": {
+        "path": "missing.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c3"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 12,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 2,
+     "stage": {
+      "kind": "tool",
+      "call_ids": [
+       "c3"
+      ]
+     },
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 25,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.0892909999999922,
+      "text_first_ms": null,
+      "duration_ms": 1.9250410000000162,
+      "completion_tokens": 5,
+      "tokens_per_s": 5982.7
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 13,
+    "timeline": [
+     {
+      "seq": 15,
+      "idx": 1,
+      "entry_key": "tool:c3",
+      "last_seq": 17,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "tool.ended",
+      "rev": 13,
+      "payload": {
+       "call_id": "c3",
+       "name": "Read",
+       "arguments": {
+        "path": "missing.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "failed",
+       "message": {
+        "role": "tool",
+        "content": "PATH_NOT_FOUND: '/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk/missing.txt' 不存在",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c3",
+        "tool_name": "Read",
+        "is_error": true,
+        "execution_time_ms": 0,
+        "attachments": [],
+        "outcome": "failed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c3",
+       "live:tool_output:c3"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 13,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 2,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 25,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.0892909999999922,
+      "text_first_ms": null,
+      "duration_ms": 1.9250410000000162,
+      "completion_tokens": 5,
+      "tokens_per_s": 5982.7
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 24,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:3:attempt",
+     "run_id": "r-3365712123",
+     "step": 3,
+     "kind": "model_attempt",
+     "started_at": 1793365712.1740968,
+     "label": "正在构思",
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 25,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:3:retry",
+     "run_id": "r-3365712123",
+     "step": 3,
+     "kind": "model_retry_wait",
+     "started_at": 1793365712.174902,
+     "label": "1 秒后第 2 次重试",
+     "attempt": 1,
+     "remaining_s": 1
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 26,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:3:attempt"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 27,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:3:retry"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 28,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:3:attempt",
+     "run_id": "r-3365712123",
+     "step": 3,
+     "kind": "model_attempt",
+     "started_at": 1793365713.1773021,
+     "label": "正在构思",
+     "attempt": 2
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 29,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:3:thinking",
+     "run_id": "r-3365712123",
+     "step": 3,
+     "kind": "thinking",
+     "started_at": 1793365713.1805692,
+     "attempt": 2,
+     "text": "汇总",
+     "stats": {
+      "first_token_ms": 3.1019160000000934,
+      "output_tokens": 0,
+      "tokens_per_s": null,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 30,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:3:attempt"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 31,
+    "op": "append",
+    "key": "live:r-3365712123:3:thinking",
+    "field": "text",
+    "offset": 2,
+    "text": "结果",
+    "stats": {
+     "first_token_ms": 3.1019160000000934,
+     "output_tokens": 1,
+     "tokens_per_s": 977.3,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 32,
+    "op": "patch",
+    "key": "live:r-3365712123:3:thinking",
+    "set": {
+     "ended_at": 1793365713.1818109
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 33,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365712123:3:text",
+     "run_id": "r-3365712123",
+     "step": 3,
+     "kind": "text",
+     "started_at": 1793365713.181847,
+     "attempt": 2,
+     "text": "看完了：",
+     "stats": {
+      "first_token_ms": 3.1019160000000934,
+      "output_tokens": 2,
+      "tokens_per_s": 1439.9,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 14,
+    "timeline": [
+     {
+      "seq": 2,
+      "idx": 0,
+      "entry_key": "r-3365712123",
+      "last_seq": 20,
+      "run_id": "r-3365712123",
+      "step": null,
+      "kind": "run",
+      "rev": 14,
+      "payload": {
+       "title": "看看工作区里有什么",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-1"
+       },
+       "started_at": 1793365712.1230185,
+       "rewind_to_seq": null,
+       "answer_key": "card:20"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 20,
+      "idx": 0,
+      "entry_key": "card:20:reasoning",
+      "last_seq": 20,
+      "run_id": "r-3365712123",
+      "step": 3,
+      "kind": "model.call.reasoning",
+      "rev": 14,
+      "payload": {
+       "reasoning": "汇总结果",
+       "timing": {
+        "first_token_ms": 3.1019160000000934,
+        "text_first_ms": 4.490874999999894,
+        "duration_ms": 6.356000000000028
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:3:thinking"
+      ]
+     },
+     {
+      "seq": 20,
+      "idx": 1,
+      "entry_key": "card:20",
+      "last_seq": 20,
+      "run_id": "r-3365712123",
+      "step": 3,
+      "kind": "model.call.content",
+      "rev": 14,
+      "payload": {
+       "content": "看完了：a.txt 有内容，missing.txt 不存在。",
+       "timing": {
+        "first_token_ms": 3.1019160000000934,
+        "text_first_ms": 4.490874999999894,
+        "duration_ms": 6.356000000000028
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:3:text"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 14,
+     "status": "running",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 3,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 39,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 3.1019160000000934,
+      "text_first_ms": 4.490874999999894,
+      "duration_ms": 6.356000000000028,
+      "completion_tokens": 9,
+      "tokens_per_s": 2765.8
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 34,
+    "op": "remove",
+    "keys": [
+     "live:r-3365712123:3:thinking",
+     "live:r-3365712123:3:text"
+    ]
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 15,
+    "timeline": [
+     {
+      "seq": 2,
+      "idx": 0,
+      "entry_key": "r-3365712123",
+      "last_seq": 22,
+      "run_id": "r-3365712123",
+      "step": null,
+      "kind": "run",
+      "rev": 15,
+      "payload": {
+       "title": "看看工作区里有什么",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-1"
+       },
+       "started_at": 1793365712.1230185,
+       "rewind_to_seq": 0,
+       "answer_key": "card:20",
+       "outcome": "completed",
+       "ended_at": 1793365713.1860182
+      },
+      "replaces": []
+     }
+    ],
+    "agent": {
+     "rev": 15,
+     "status": "idle",
+     "run_id": "r-3365712123",
+     "last_title": "看看工作区里有什么",
+     "last_outcome": "completed",
+     "suspended": false,
+     "step": 3,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 39,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 3.1019160000000934,
+      "text_first_ms": 4.490874999999894,
+      "duration_ms": 6.356000000000028,
+      "completion_tokens": 9,
+      "tokens_per_s": 2765.8
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 16,
+    "inbox": {
+     "rev": 16,
+     "items": [
+      {
+       "arrival": 4,
+       "kind": "user_message",
+       "title": "还有别的吗",
+       "content": "还有别的吗",
+       "request_id": "R-3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 17,
+    "timeline": [
+     {
+      "seq": 23,
+      "idx": 0,
+      "entry_key": "r-3365713191",
+      "last_seq": 23,
+      "run_id": "r-3365713191",
+      "step": null,
+      "kind": "run",
+      "rev": 17,
+      "payload": {
+       "title": "还有别的吗",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-3"
+       },
+       "started_at": 1793365713.1910071,
+       "rewind_to_seq": null
+      },
+      "replaces": []
+     },
+     {
+      "seq": 24,
+      "idx": 0,
+      "entry_key": "card:24",
+      "last_seq": 24,
+      "run_id": "r-3365713191",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 17,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "还有别的吗",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "还有别的吗",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-3"
+      },
+      "replaces": []
+     }
+    ],
+    "inbox": {
+     "rev": 17,
+     "items": []
+    },
+    "agent": {
+     "rev": 17,
+     "status": "running",
+     "run_id": "r-3365713191",
+     "last_title": "还有别的吗",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 0,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 39,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 3.1019160000000934,
+      "text_first_ms": 4.490874999999894,
+      "duration_ms": 6.356000000000028,
+      "completion_tokens": 9,
+      "tokens_per_s": 2765.8
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 35,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365713191:1:attempt",
+     "run_id": "r-3365713191",
+     "step": 1,
+     "kind": "model_attempt",
+     "started_at": 1793365713.194614,
+     "label": "正在构思",
+     "attempt": 1
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 36,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365713191:1:thinking",
+     "run_id": "r-3365713191",
+     "step": 1,
+     "kind": "thinking",
+     "started_at": 1793365713.196238,
+     "attempt": 1,
+     "text": "简单",
+     "stats": {
+      "first_token_ms": 1.592541999999808,
+      "output_tokens": 0,
+      "tokens_per_s": null,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 37,
+    "op": "remove",
+    "keys": [
+     "live:r-3365713191:1:attempt"
+    ]
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 38,
+    "op": "append",
+    "key": "live:r-3365713191:1:thinking",
+    "field": "text",
+    "offset": 2,
+    "text": "回答",
+    "stats": {
+     "first_token_ms": 1.592541999999808,
+     "output_tokens": 1,
+     "tokens_per_s": 2672.3,
+     "estimated": true
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 39,
+    "op": "patch",
+    "key": "live:r-3365713191:1:thinking",
+    "set": {
+     "ended_at": 1793365713.196756
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 40,
+    "op": "put",
+    "item": {
+     "key": "live:r-3365713191:1:text",
+     "run_id": "r-3365713191",
+     "step": 1,
+     "kind": "text",
+     "started_at": 1793365713.19678,
+     "attempt": 1,
+     "text": "好的",
+     "stats": {
+      "first_token_ms": 1.592541999999808,
+      "output_tokens": 1,
+      "tokens_per_s": 1891.3,
+      "estimated": true
+     },
+     "ended_at": null
+    }
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 18,
+    "timeline": [
+     {
+      "seq": 23,
+      "idx": 0,
+      "entry_key": "r-3365713191",
+      "last_seq": 26,
+      "run_id": "r-3365713191",
+      "step": null,
+      "kind": "run",
+      "rev": 18,
+      "payload": {
+       "title": "还有别的吗",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-3"
+       },
+       "started_at": 1793365713.1910071,
+       "rewind_to_seq": null,
+       "answer_key": "card:26"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 26,
+      "idx": 0,
+      "entry_key": "card:26:reasoning",
+      "last_seq": 26,
+      "run_id": "r-3365713191",
+      "step": 1,
+      "kind": "model.call.reasoning",
+      "rev": 18,
+      "payload": {
+       "reasoning": "简单回答",
+       "timing": {
+        "first_token_ms": 1.592541999999808,
+        "text_first_ms": 2.121291999999997,
+        "duration_ms": 3.0148749999998614
+       }
+      },
+      "replaces": [
+       "live:r-3365713191:1:thinking"
+      ]
+     },
+     {
+      "seq": 26,
+      "idx": 1,
+      "entry_key": "card:26",
+      "last_seq": 26,
+      "run_id": "r-3365713191",
+      "step": 1,
+      "kind": "model.call.content",
+      "rev": 18,
+      "payload": {
+       "content": "好的，还有别的吗？",
+       "timing": {
+        "first_token_ms": 1.592541999999808,
+        "text_first_ms": 2.121291999999997,
+        "duration_ms": 3.0148749999998614
+       }
+      },
+      "replaces": [
+       "live:r-3365713191:1:text"
+      ]
+     }
+    ],
+    "agent": {
+     "rev": 18,
+     "status": "running",
+     "run_id": "r-3365713191",
+     "last_title": "还有别的吗",
+     "last_outcome": null,
+     "suspended": false,
+     "step": 1,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 44,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.592541999999808,
+      "text_first_ms": 2.121291999999997,
+      "duration_ms": 3.0148749999998614,
+      "completion_tokens": 4,
+      "tokens_per_s": 2812.3
+     },
+     "todos": []
+    }
+   }
+  },
+  {
+   "event": "live",
+   "data": {
+    "rev": 41,
+    "op": "remove",
+    "keys": [
+     "live:r-3365713191:1:thinking",
+     "live:r-3365713191:1:text"
+    ]
+   }
+  },
+  {
+   "event": "docs",
+   "data": {
+    "agent_id": "m",
+    "rev": 19,
+    "timeline": [
+     {
+      "seq": 23,
+      "idx": 0,
+      "entry_key": "r-3365713191",
+      "last_seq": 28,
+      "run_id": "r-3365713191",
+      "step": null,
+      "kind": "run",
+      "rev": 19,
+      "payload": {
+       "title": "还有别的吗",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-3"
+       },
+       "started_at": 1793365713.1910071,
+       "rewind_to_seq": 22,
+       "answer_key": "card:26",
+       "outcome": "completed",
+       "ended_at": 1793365713.1990135
+      },
+      "replaces": []
+     }
+    ],
+    "agent": {
+     "rev": 19,
+     "status": "idle",
+     "run_id": "r-3365713191",
+     "last_title": "还有别的吗",
+     "last_outcome": "completed",
+     "suspended": false,
+     "step": 1,
+     "stage": null,
+     "tool_sources": [],
+     "config_request_id": "R-1",
+     "model": {
+      "name": "product-timeline-mix",
+      "provider": "openai-chat"
+     },
+     "permission": {
+      "preset": "workspace_default",
+      "presence": "attended",
+      "attitude": "cautious"
+     },
+     "device": {
+      "id": "dev-1",
+      "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+     },
+     "context_usage": {
+      "used": 44,
+      "window": 128000,
+      "compact_at": 102400
+     },
+     "last_call": {
+      "first_token_ms": 1.592541999999808,
+      "text_first_ms": 2.121291999999997,
+      "duration_ms": 3.0148749999998614,
+      "completion_tokens": 4,
+      "tokens_per_s": 2812.3
+     },
+     "todos": []
+    }
+   }
+  }
+ ],
+ "final": {
+  "page": {
+   "rev": 19,
+   "runs": [
+    {
+     "run": {
+      "seq": 2,
+      "idx": 0,
+      "entry_key": "r-3365712123",
+      "last_seq": 22,
+      "run_id": "r-3365712123",
+      "step": null,
+      "kind": "run",
+      "rev": 15,
+      "payload": {
+       "title": "看看工作区里有什么",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-1"
+       },
+       "started_at": 1793365712.1230185,
+       "rewind_to_seq": 0,
+       "answer_key": "card:20",
+       "outcome": "completed",
+       "ended_at": 1793365713.1860182
+      },
+      "replaces": []
+     },
+     "items": [
+      {
+       "seq": 3,
+       "idx": 0,
+       "entry_key": "card:3",
+       "last_seq": 3,
+       "run_id": "r-3365712123",
+       "step": 0,
+       "kind": "input.received",
+       "rev": 3,
+       "payload": {
+        "messages": [
+         {
+          "role": "user",
+          "content": "看看工作区里有什么",
+          "timestamp": 0,
+          "metadata": {},
+          "origin": "user",
+          "attachments": []
+         }
+        ],
+        "kind": "user_message",
+        "source": "inbox",
+        "title": "看看工作区里有什么",
+        "wake": true,
+        "compaction_intent": false,
+        "into_model_input": true,
+        "request_id": "R-1"
+       },
+       "replaces": []
+      },
+      {
+       "seq": 20,
+       "idx": 1,
+       "entry_key": "card:20",
+       "last_seq": 20,
+       "run_id": "r-3365712123",
+       "step": 3,
+       "kind": "model.call.content",
+       "rev": 14,
+       "payload": {
+        "content": "看完了：a.txt 有内容，missing.txt 不存在。",
+        "timing": {
+         "first_token_ms": 3.1019160000000934,
+         "text_first_ms": 4.490874999999894,
+         "duration_ms": 6.356000000000028
+        }
+       },
+       "replaces": [
+        "live:r-3365712123:3:text"
+       ]
+      }
+     ]
+    },
+    {
+     "run": {
+      "seq": 23,
+      "idx": 0,
+      "entry_key": "r-3365713191",
+      "last_seq": 28,
+      "run_id": "r-3365713191",
+      "step": null,
+      "kind": "run",
+      "rev": 19,
+      "payload": {
+       "title": "还有别的吗",
+       "trigger": {
+        "kind": "user_message",
+        "request_id": "R-3"
+       },
+       "started_at": 1793365713.1910071,
+       "rewind_to_seq": 22,
+       "answer_key": "card:26",
+       "outcome": "completed",
+       "ended_at": 1793365713.1990135
+      },
+      "replaces": []
+     },
+     "items": [
+      {
+       "seq": 24,
+       "idx": 0,
+       "entry_key": "card:24",
+       "last_seq": 24,
+       "run_id": "r-3365713191",
+       "step": 0,
+       "kind": "input.received",
+       "rev": 17,
+       "payload": {
+        "messages": [
+         {
+          "role": "user",
+          "content": "还有别的吗",
+          "timestamp": 0,
+          "metadata": {},
+          "origin": "user",
+          "attachments": []
+         }
+        ],
+        "kind": "user_message",
+        "source": "inbox",
+        "title": "还有别的吗",
+        "wake": true,
+        "compaction_intent": false,
+        "into_model_input": true,
+        "request_id": "R-3"
+       },
+       "replaces": []
+      },
+      {
+       "seq": 26,
+       "idx": 1,
+       "entry_key": "card:26",
+       "last_seq": 26,
+       "run_id": "r-3365713191",
+       "step": 1,
+       "kind": "model.call.content",
+       "rev": 18,
+       "payload": {
+        "content": "好的，还有别的吗？",
+        "timing": {
+         "first_token_ms": 1.592541999999808,
+         "text_first_ms": 2.121291999999997,
+         "duration_ms": 3.0148749999998614
+        }
+       },
+       "replaces": [
+        "live:r-3365713191:1:text"
+       ]
+      }
+     ]
+    }
+   ],
+   "before": null,
+   "agent": {
+    "rev": 19,
+    "status": "idle",
+    "run_id": "r-3365713191",
+    "last_title": "还有别的吗",
+    "last_outcome": "completed",
+    "suspended": false,
+    "step": 1,
+    "stage": null,
+    "tool_sources": [],
+    "config_request_id": "R-1",
+    "model": {
+     "name": "product-timeline-mix",
+     "provider": "openai-chat"
+    },
+    "permission": {
+     "preset": "workspace_default",
+     "presence": "attended",
+     "attitude": "cautious"
+    },
+    "device": {
+     "id": "dev-1",
+     "workspace": "/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk"
+    },
+    "context_usage": {
+     "used": 44,
+     "window": 128000,
+     "compact_at": 102400
+    },
+    "last_call": {
+     "first_token_ms": 1.592541999999808,
+     "text_first_ms": 2.121291999999997,
+     "duration_ms": 3.0148749999998614,
+     "completion_tokens": 4,
+     "tokens_per_s": 2812.3
+    },
+    "todos": []
+   }
+  },
+  "runs": {
+   "r-3365712123": {
+    "rev": 19,
+    "run": {
+     "seq": 2,
+     "idx": 0,
+     "entry_key": "r-3365712123",
+     "last_seq": 22,
+     "run_id": "r-3365712123",
+     "step": null,
+     "kind": "run",
+     "rev": 15,
+     "payload": {
+      "title": "看看工作区里有什么",
+      "trigger": {
+       "kind": "user_message",
+       "request_id": "R-1"
+      },
+      "started_at": 1793365712.1230185,
+      "rewind_to_seq": 0,
+      "answer_key": "card:20",
+      "outcome": "completed",
+      "ended_at": 1793365713.1860182
+     },
+     "replaces": []
+    },
+    "items": [
+     {
+      "seq": 3,
+      "idx": 0,
+      "entry_key": "card:3",
+      "last_seq": 3,
+      "run_id": "r-3365712123",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 3,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "看看工作区里有什么",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "看看工作区里有什么",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-1"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 4,
+      "idx": 0,
+      "entry_key": "card:4",
+      "last_seq": 4,
+      "run_id": "r-3365712123",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 3,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "开始吧",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "开始吧",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-1b"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 7,
+      "idx": 0,
+      "entry_key": "card:7:reasoning",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.reasoning",
+      "rev": 4,
+      "payload": {
+       "reasoning": "先看看工作区里有什么",
+       "timing": {
+        "first_token_ms": 1.5404580000000223,
+        "text_first_ms": 1.873500000000028,
+        "duration_ms": 2.772125000000014
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:1:thinking"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 1,
+      "entry_key": "card:7",
+      "last_seq": 7,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "model.call.content",
+      "rev": 4,
+      "payload": {
+       "content": "我先列目录，再读文件。",
+       "timing": {
+        "first_token_ms": 1.5404580000000223,
+        "text_first_ms": 1.873500000000028,
+        "duration_ms": 2.772125000000014
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:1:text"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 2,
+      "entry_key": "tool:c1",
+      "last_seq": 9,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.ended",
+      "rev": 7,
+      "payload": {
+       "call_id": "c1",
+       "name": "Bash",
+       "arguments": {
+        "command": "printf 'one\\ntwo\\n'; ls",
+        "intent": "列出工作区"
+       },
+       "title": "执行命令",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "command",
+        "reason": "在沙箱内执行",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "completed",
+       "message": {
+        "role": "tool",
+        "content": "one\ntwo\na.txt\n",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c1",
+        "tool_name": "Bash",
+        "is_error": false,
+        "execution_time_ms": 19.415855407714844,
+        "attachments": [],
+        "outcome": "completed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c1",
+       "live:tool_output:c1"
+      ]
+     },
+     {
+      "seq": 7,
+      "idx": 3,
+      "entry_key": "tool:c2",
+      "last_seq": 11,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "tool.ended",
+      "rev": 9,
+      "payload": {
+       "call_id": "c2",
+       "name": "Read",
+       "arguments": {
+        "path": "a.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "completed",
+       "message": {
+        "role": "tool",
+        "content": "hello\n",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c2",
+        "tool_name": "Read",
+        "is_error": false,
+        "execution_time_ms": 0.41294097900390625,
+        "attachments": [],
+        "outcome": "completed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c2",
+       "live:tool_output:c2"
+      ]
+     },
+     {
+      "seq": 13,
+      "idx": 0,
+      "entry_key": "card:13",
+      "last_seq": 13,
+      "run_id": "r-3365712123",
+      "step": 1,
+      "kind": "input.received",
+      "rev": 10,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "顺便说一句：别改文件",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "顺便说一句：别改文件",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-2"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 15,
+      "idx": 0,
+      "entry_key": "card:15:reasoning",
+      "last_seq": 15,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "model.call.reasoning",
+      "rev": 11,
+      "payload": {
+       "reasoning": "再确认一个不存在的文件",
+       "timing": {
+        "first_token_ms": 1.0892909999999922,
+        "text_first_ms": null,
+        "duration_ms": 1.9250410000000162
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:2:thinking"
+      ]
+     },
+     {
+      "seq": 15,
+      "idx": 1,
+      "entry_key": "tool:c3",
+      "last_seq": 17,
+      "run_id": "r-3365712123",
+      "step": 2,
+      "kind": "tool.ended",
+      "rev": 13,
+      "payload": {
+       "call_id": "c3",
+       "name": "Read",
+       "arguments": {
+        "path": "missing.txt"
+       },
+       "title": "读取文件",
+       "allow_basis": {
+        "verdict": "trusted",
+        "source": "path",
+        "reason": "整盘可读",
+        "presence": "attended",
+        "attitude": "cautious",
+        "redline": false,
+        "responder": "policy",
+        "disposition": "allow"
+       },
+       "outcome": "failed",
+       "message": {
+        "role": "tool",
+        "content": "PATH_NOT_FOUND: '/var/folders/yd/q2p9z8md2_361t601kdlrvbh0000gn/T/hv-capture-vr96xxzk/missing.txt' 不存在",
+        "timestamp": 0,
+        "metadata": {},
+        "tool_call_id": "c3",
+        "tool_name": "Read",
+        "is_error": true,
+        "execution_time_ms": 0,
+        "attachments": [],
+        "outcome": "failed"
+       }
+      },
+      "replaces": [
+       "live:tool_call:c3",
+       "live:tool_output:c3"
+      ]
+     },
+     {
+      "seq": 20,
+      "idx": 0,
+      "entry_key": "card:20:reasoning",
+      "last_seq": 20,
+      "run_id": "r-3365712123",
+      "step": 3,
+      "kind": "model.call.reasoning",
+      "rev": 14,
+      "payload": {
+       "reasoning": "汇总结果",
+       "timing": {
+        "first_token_ms": 3.1019160000000934,
+        "text_first_ms": 4.490874999999894,
+        "duration_ms": 6.356000000000028
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:3:thinking"
+      ]
+     },
+     {
+      "seq": 20,
+      "idx": 1,
+      "entry_key": "card:20",
+      "last_seq": 20,
+      "run_id": "r-3365712123",
+      "step": 3,
+      "kind": "model.call.content",
+      "rev": 14,
+      "payload": {
+       "content": "看完了：a.txt 有内容，missing.txt 不存在。",
+       "timing": {
+        "first_token_ms": 3.1019160000000934,
+        "text_first_ms": 4.490874999999894,
+        "duration_ms": 6.356000000000028
+       }
+      },
+      "replaces": [
+       "live:r-3365712123:3:text"
+      ]
+     }
+    ]
+   },
+   "r-3365713191": {
+    "rev": 19,
+    "run": {
+     "seq": 23,
+     "idx": 0,
+     "entry_key": "r-3365713191",
+     "last_seq": 28,
+     "run_id": "r-3365713191",
+     "step": null,
+     "kind": "run",
+     "rev": 19,
+     "payload": {
+      "title": "还有别的吗",
+      "trigger": {
+       "kind": "user_message",
+       "request_id": "R-3"
+      },
+      "started_at": 1793365713.1910071,
+      "rewind_to_seq": 22,
+      "answer_key": "card:26",
+      "outcome": "completed",
+      "ended_at": 1793365713.1990135
+     },
+     "replaces": []
+    },
+    "items": [
+     {
+      "seq": 24,
+      "idx": 0,
+      "entry_key": "card:24",
+      "last_seq": 24,
+      "run_id": "r-3365713191",
+      "step": 0,
+      "kind": "input.received",
+      "rev": 17,
+      "payload": {
+       "messages": [
+        {
+         "role": "user",
+         "content": "还有别的吗",
+         "timestamp": 0,
+         "metadata": {},
+         "origin": "user",
+         "attachments": []
+        }
+       ],
+       "kind": "user_message",
+       "source": "inbox",
+       "title": "还有别的吗",
+       "wake": true,
+       "compaction_intent": false,
+       "into_model_input": true,
+       "request_id": "R-3"
+      },
+      "replaces": []
+     },
+     {
+      "seq": 26,
+      "idx": 0,
+      "entry_key": "card:26:reasoning",
+      "last_seq": 26,
+      "run_id": "r-3365713191",
+      "step": 1,
+      "kind": "model.call.reasoning",
+      "rev": 18,
+      "payload": {
+       "reasoning": "简单回答",
+       "timing": {
+        "first_token_ms": 1.592541999999808,
+        "text_first_ms": 2.121291999999997,
+        "duration_ms": 3.0148749999998614
+       }
+      },
+      "replaces": [
+       "live:r-3365713191:1:thinking"
+      ]
+     },
+     {
+      "seq": 26,
+      "idx": 1,
+      "entry_key": "card:26",
+      "last_seq": 26,
+      "run_id": "r-3365713191",
+      "step": 1,
+      "kind": "model.call.content",
+      "rev": 18,
+      "payload": {
+       "content": "好的，还有别的吗？",
+       "timing": {
+        "first_token_ms": 1.592541999999808,
+        "text_first_ms": 2.121291999999997,
+        "duration_ms": 3.0148749999998614
+       }
+      },
+      "replaces": [
+       "live:r-3365713191:1:text"
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

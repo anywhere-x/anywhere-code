@@ -1,0 +1,11 @@
+{
+  "name": "@anywhere-code/local-engine-identity",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": ["index.cjs", "index.d.ts", "windows-private.cjs"],
+  "scripts": {
+    "test": "node --test test/*.test.cjs"
+  }
+}

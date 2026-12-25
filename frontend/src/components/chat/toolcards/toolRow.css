@@ -1,0 +1,296 @@
+/* Shared row styles for tool cards (moved out of ToolCallItem.vue, declarations kept one by one).
+ *
+ * This is the unified metric of the "minimal single row": 12px muted, no border and no background,
+ * min-height 22px, line-height 18px. Every built-in tool card's row is built on it; custom cards
+ * (dispatch/todo/wait) layer their own styles inside their component.
+ *
+ * -- Inline flex contract (read this before changing anything) ----------------------------
+ * Only one kind of thing may absorb width on the row: **the variable segment**.
+ *
+ *   fixed words (status prefix / action word / countdown / count / duration) -> `flex: none`
+ *   variable segment (summary / filename / tool name / intent / current task) -> `flex: 0 1 auto`
+ *         + `min-width: 0` + `overflow: hidden` + `text-overflow: ellipsis`
+ *
+ * Both are required: with only `flex: none` and no clipping on the variable segment, long content
+ * paints outside its box, covers the countdown and the status icon, and can break the row; with only
+ * clipping and no `flex: none`, flex shrinks everything by max-content ratio and short words next to
+ * a long summary get crushed as well.
+ *
+ * `tests/toolCardRowContract.test.ts` guards the key declarations in this file. */
+
+.tool-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--size-5-5);
+  padding: var(--space-0-5) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-tertiary, #9e978d);
+  font-size: var(--font-size-xs);
+  line-height: var(--font-size-xl);
+  cursor: default;
+  user-select: none;
+  transition: color 0.2s;
+  width: 100%;
+  text-align: left;
+}
+
+/* Disabled state (not expandable: WaitMailbox is always disabled, blocked, not ready, preparing)
+   only neutralizes the browser's greying of a disabled button and **does not change the row's own
+   text colour** — with `color: inherit` these rows would inherit the container colour (the chat
+   container is --color-text-primary, near white in dark mode), which inside an exploration group is
+   masked by the group's --color-text-tertiary, but turns brighter once the row renders outside the
+   group (WaitMailbox / dispatch cards do not enter groups) and leaves almost no contrast against the
+   same-hue shine overlay. */
+.tool-row:disabled { color: var(--color-text-tertiary, #9e978d); opacity: 1; }
+.tool-row.is-expandable { cursor: pointer; }
+.tool-row.is-expandable:hover { color: var(--color-text-secondary, #6e6860); }
+/* Only the symbol carries the semantic colour: "·" is a structural separator and stays neutral grey
+   — colouring at cluster level would turn the ::before separator red and make it disagree with the
+   grey separators of the other cards. */
+.tool-row.is-problem .tool-row-status-icon { color: var(--color-danger); }
+/* Waiting-for-confirmation warning: amber, aligned with ShellCard/FileActionCard — the row grey
+ * cannot be used; the blocked semantic colour must match across the three cards. */
+.tool-row.is-blocked .tool-row-status { color: var(--color-warning, #b8863c); }
+
+.tool-row-title {
+  color: var(--color-text-secondary, #6e6860);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  position: relative;
+  min-width: 0;
+}
+.tool-row-tool-icon { width: 1em; height: 1em; font-size: var(--font-size-md); flex-shrink: 0; }
+/* Subagent message rows (send message / report up): brand gold #F4B63F, drawn at full 14px.
+ * The speech-bubble glyph leaves only a small margin inside its canvas, so no scale correction; the
+ * former 0.82 shrink belonged to the old thick-filled artwork and made the icon read one size small. */
+.tool-row-tool-icon.is-dispatch {
+  color: #f4b63f;
+}
+/* The dispatch row alone wears the subagent purple on its magic wand: "a worker is conjured up", as opposed to the two
+   gold message rows (send down / report up) it sits next to. The token is the subagent-lifecycle purple the inbox rows
+   already use for a subagent's words (mid-way report / final result), declared by the theme next to the other semantic
+   colours — dispatch and final result are the head and tail of one story and stay one hue. */
+.tool-row-tool-icon.is-dispatch-identity {
+  color: var(--color-subagent, #8b5cf6);
+}
+/* Read's book keeps a mild optical inset; Write/Edit use the square SVG at full size. */
+.tool-row-tool-icon.chat-icon-read-file { transform: scale(0.9); }
+/* The query magnifier has extra source padding; enlarge only its tool-row presentation. */
+.tool-row-tool-icon.chat-icon-search { transform: scale(1.1); }
+
+/* Dispatch and subagent replies use matching slots for action, separators, identity and task. */
+.tool-row-agent-action,
+.tool-row-agent-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.tool-row-agent-action { flex: none; white-space: nowrap; }
+/* The identity shows the subagent's own name, which the model picks and which is not bounded.
+   It takes the width the name needs with no cap on how long a name may be. When the row is too narrow
+   it yields to the task title, but not to nothing: flex shrinks in proportion to basis, and a very long
+   title has a basis so large that a proportional split left the name at 0px — the avatar slot collapsed
+   and the name vanished (the name is the one thing on this row that tells the agents apart). The floor
+   keeps the avatar and a few characters of the name on screen, ellipsized; the title takes the rest. */
+.tool-row-agent-identity {
+  flex: 0 1 auto;
+  /* Avatar (16px on the dispatch and inbox rows) + the gap + a few characters of the name. */
+  min-width: calc(var(--size-4) + var(--space-1) + 3em);
+  font-weight: 500;
+}
+/* Slight optical lift for the avatar artwork. Keep the flex slot and row height unchanged. */
+.tool-row-agent-avatar { flex: none; transform: translateY(-1px); }
+.tool-row-agent-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-row-file-icon { flex: none; }
+
+/* No matter how long the search term is, the search scope still needs readable space; an overlong directory name ellipsizes within its own scope. */
+.tool-row-search-scope { flex-shrink: 0; max-width: 40%; }
+
+.tool-row-state {
+  flex: none;
+  font-family: var(--font-mono, "SF Mono", Menlo, monospace);
+  white-space: nowrap;
+}
+.tool-state-sep { flex: none; color: var(--color-text-tertiary, #9e978d); opacity: 0.6; }
+/* A state prefix is the action; the following identity/report title is supporting context. */
+.tool-row-title:has(.tool-row-state) > .tool-row-name,
+.tool-row-title > .tool-path-label { color: var(--color-text-tertiary, #9e978d); }
+.tool-row-name {
+  font-family: var(--font-mono, "SF Mono", Menlo, monospace);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Fixed action word: does not shrink, giving all the width to the summary behind it. */
+.tool-row-name.is-fixed { flex: none; }
+.tool-wait-countdown {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary, #9e978d);
+}
+.tool-row-detail {
+  font-family: var(--font-mono, "SF Mono", Menlo, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: var(--color-text-tertiary, #9e978d);
+  opacity: 0.9;
+}
+/* Filenames must not be ellipsized: they wrap inside the summary when they do not fit, so they stay fully visible. */
+.tool-row-detail.wrap-full {
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.45;
+}
+/* Separator dot between name and summary: read file · /path, view skill · skill name */
+.tool-row-detail::before { content: '·'; margin-right: var(--space-1); opacity: 0.6; }
+.tool-row-detail.has-file-icon::before { content: none; }
+.tool-row-server {
+  font-size: var(--font-size-caption);
+  padding: 0 var(--space-1-25);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-primary, #3d7a6e) 12%, transparent);
+  color: var(--color-primary, #3d7a6e);
+  flex-shrink: 0;
+}
+/* Long-duration readout (>3 minutes): orange hint — a slow call deserves to be seen at a glance.
+   The leading "·" uses the same separator convention as the other row fields (duration is an extra
+   field, not part of the name). */
+.tool-row-duration {
+  color: var(--color-warning, #b8863c);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tool-row-duration::before { content: '·'; margin-right: var(--space-0-75); opacity: 0.6; }
+.tool-row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+.tool-row-status::before { content: '·'; margin-right: var(--space-0-5); opacity: 0.6; }
+.tool-row-status-icon {
+  width: var(--size-3-25);
+  height: var(--size-3-25);
+  font-size: var(--font-size-sm);
+  flex-shrink: 0;
+}
+.tool-row-status-icon.is-loading {
+  /* A 13px icon's bounding box is about 19px while rotating; reserve space on both sides so it never crosses the row end during the animation. */
+  margin-inline: var(--space-0-75);
+  animation: tool-row-spin 1s linear infinite;
+}
+.tool-row-arrow {
+  font-size: var(--font-size-xs);
+  opacity: 0.6;
+  flex-shrink: 0;
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s;
+}
+.tool-row-arrow.expanded { transform: rotate(90deg); }
+.tool-row:hover .tool-row-arrow { opacity: 1; }
+
+@keyframes tool-row-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* Collapsible panel · level 1 (tray): a light-background container holding segmented cards, setting them apart from the summary row. */
+.tool-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1-5);
+  padding: var(--space-2);
+  /* The tray grows with its sections; only the code areas own height limits and scrolling. */
+  border: 1px solid var(--color-border-light, #e8e2d8);
+  border-radius: var(--radius-sm);
+  /* No background: a tray background matching the code card fence (--color-bg-secondary) would blur
+     into a single block, so the card sits directly on the item background and layers by its own
+     surface. */
+  background: transparent;
+}
+/* Input/result cards keep their natural height up to their own code-area cap,
+   without compressing short inputs or creating an outer scrolling tray. */
+.tool-row-body > .code-view {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.tool-row-meta {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-0-5);
+}
+.tc-empty {
+  padding: var(--space-3-5) var(--space-2-5);
+  text-align: center;
+  color: var(--color-text-tertiary, #9e978d);
+  font-size: var(--font-size-xs);
+}
+/* Image result: scaled to fit from the original size (small images as-is, large ones constrained by
+   the segment width) and centred; the path is already visible on the summary row, so it is not
+   repeated. */
+.tc-image { margin: 0; padding: var(--space-2) var(--space-2-5); }
+.tc-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.tc-image-fallback {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-3) var(--space-2-5);
+  color: var(--color-text-tertiary, #9e978d);
+  font-size: var(--font-size-xs);
+}
+/* Body laid out directly (report/instruction bodies): markdown directly inside the tray, with a
+   little padding so the body does not touch the tray border. */
+.tool-row-report {
+  padding: var(--space-0-5) var(--space-1);
+  color: var(--color-text-primary, #2d2a26);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+.tool-row-link {
+  align-self: flex-start;
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-tertiary, #9e978d);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+}
+.tool-row-link:hover { color: var(--color-text-secondary, #6e6860); }
+
+/* Wait-tool hourglass animation: one cycle = flip 180° (ease-in-out) -> pause -> flip 180° -> pause,
+   repeating — the "turn, then rest" hourglass rhythm, distinct from a constantly spinning loading. */
+@keyframes hourglass-flip {
+  0% { transform: rotate(0deg); }
+  35% { transform: rotate(180deg); }
+  50% { transform: rotate(180deg); }
+  85% { transform: rotate(360deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.tool-row-tool-icon.is-hourglass-waiting {
+  animation: hourglass-flip 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  transform-origin: center;
+}

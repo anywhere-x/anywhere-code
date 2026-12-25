@@ -1,0 +1,233 @@
+import { createHash } from 'node:crypto';
+import { accessSync, constants, statSync } from 'node:fs';
+import path from 'node:path';
+import { connectLocalDevice, FileWriteError, newRequestId, type AuthAuthContext, type Device,
+  type LocalDevice, type LocalDeviceReady, type OwnerScope } from '@anywhere-x/sdk';
+import { productConfig } from '../config';
+import { LocalDeviceScope, localDeviceFailure as failure } from './local-device-scope';
+
+const terminalFollowOperations = [
+  'terminal.open', 'terminal.status', 'terminal.input', 'terminal.resize', 'terminal.output', 'terminal.close',
+] as const;
+
+interface Binding {
+  device: LocalDevice;
+  scope: LocalDeviceScope;
+}
+interface Controller {
+  startup: AbortController;
+  binding: Promise<Binding>;
+}
+
+const devices = new Map<string, Controller>();
+const productRoot = path.resolve(__dirname, '../../..');
+let hostScope: OwnerScope | undefined;
+let allowWindowsDesktopTerminal = false;
+let stopping: Promise<void> | undefined;
+
+/** Trusted launch path shared by direct and reverse Rust Device connections. */
+export function localExecutablePath(): string {
+  const name = process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device';
+  const explicit = process.env.ANYWHERE_DEVICE_BIN;
+  const engine = process.env.ANYWHERE_ENGINE_BIN;
+  const executable = explicit?.trim() ? path.resolve(productRoot, explicit)
+    : engine?.trim() ? path.join(path.dirname(path.resolve(productRoot, engine)), name)
+    : path.join(productRoot, 'engine', 'bin', name);
+  try {
+    if (!statSync(executable).isFile()) throw new Error('Expected an executable file');
+    accessSync(executable, constants.X_OK);
+  } catch {
+    failure('DEVICE_UNAVAILABLE', 'Local Rust Device executable is unavailable. Check ANYWHERE_DEVICE_BIN or the engine installation.', 503);
+  }
+  return executable;
+}
+
+/** Both direct controllers and reverse connectors borrow the same explicit host authority. */
+export function configureProductLocalRuntimeScope(scope: OwnerScope, options?: { allowWindowsDesktopTerminal?: boolean }): void {
+  if (devices.size || stopping) failure('REQUEST_CONFLICT', 'Local Runtime authority cannot change while a controller is active', 409);
+  hostScope = structuredClone(scope);
+  allowWindowsDesktopTerminal = options?.allowWindowsDesktopTerminal === true;
+}
+
+export function productLocalRuntimeScope(): OwnerScope {
+  if (stopping) failure('DEVICE_UNAVAILABLE', 'Local Device Runtime is stopping', 503);
+  if (!hostScope) failure('ENGINE_DEVICE_HOST_SCOPE_REQUIRED', 'Local Device Runtime host scope has not been explicitly configured', 409);
+  return structuredClone(hostScope);
+}
+
+/** A borrowed SDK view never changes the host's operation and path authorization. */
+export class ProductLocalDevice implements Device {
+  constructor(private readonly device: LocalDevice, private readonly scope: LocalDeviceScope,
+    private readonly runtimeInstanceId: string) {}
+
+  get deviceId(): string { return this.device.deviceId; }
+  get root(): string { return this.device.root; }
+
+  withRoot(root: string): ProductLocalDevice {
+    return new ProductLocalDevice(this.device.withRoot(root), this.scope, this.runtimeInstanceId);
+  }
+  withContext(authContext: AuthAuthContext): ProductLocalDevice {
+    return new ProductLocalDevice(this.device.withContext(authContext), this.scope, this.runtimeInstanceId);
+  }
+
+  private require(operation: string): void {
+    if (!this.scope.operations.has(operation)) failure('PERMISSION_DENIED', 'Operation is outside the Local Device host scope', 403);
+  }
+
+  private canOpenTerminal(facts: LocalDeviceReady): boolean {
+    return facts.terminal_follow === true && this.scope.hasPaths('read')
+      && terminalFollowOperations.every(operation => this.scope.operations.has(operation));
+  }
+
+  async localCapabilities(options?: { probeSandbox?: boolean }): Promise<LocalDeviceReady> {
+    this.require('capabilities');
+    const facts = await this.device.localCapabilities(options);
+    const terminalFollow = this.canOpenTerminal(facts);
+    return Object.freeze({ ...facts, terminal_follow: terminalFollow,
+      file_stat_hash: this.scope.operations.has('file.stat') && this.scope.hasPaths('read') && facts.file_stat_hash,
+      file_create_new: this.scope.operations.has('file.write') && this.scope.hasPaths('write') && facts.file_create_new });
+  }
+
+  async capabilities(): Promise<Awaited<ReturnType<Device['capabilities']>>> {
+    return this.localCapabilities();
+  }
+
+  private permissionGate<Args extends unknown[], Result>(operation: string, call: (...args: Args) => Promise<Result>) {
+    return async (...args: Args): Promise<Result> => {
+      this.require(operation);
+      return call(...args);
+    };
+  }
+
+  private target(access: 'read' | 'write', pathname: string, root?: string, kind?: 'entry' | 'subtree' | 'directory') {
+    return this.scope.isUnrestricted(access) ? pathname : this.scope.target(this.device, access, pathname, root ?? this.root, kind);
+  }
+
+  readonly files: Device['files'] = {
+    read: this.permissionGate('file.read', async (pathname, options) => {
+      const captured = options && { ...options };
+      return this.device.files.read(await this.target('read', pathname, captured?.root), captured);
+    }),
+    stat: this.permissionGate('file.stat', (pathname, options) => this.scope.stat(this.device, pathname, options && { ...options })),
+    list: this.permissionGate('file.list', async (pathname, options) => {
+      const captured = options && { ...options };
+      if (this.scope.isUnrestricted('read')) return this.device.files.list(pathname, captured);
+      const target = await this.target('read', pathname, captured?.root);
+      const listing = await this.device.files.list(target, captured);
+      // The Device lists one level without following child links. Omit entries denied by the product scope.
+      return { ...listing, entries: listing.entries.filter(entry => !this.scope.isDenied(this.scope.joinEntry(target, entry.name))) };
+    }),
+    mkdir: this.permissionGate('file.mkdir', async (pathname, options) => {
+      const captured = options && { ...options };
+      return this.device.files.mkdir(await this.target('write', pathname, captured?.root, 'directory'), captured);
+    }),
+    delete: this.permissionGate('file.delete', async (pathname, options) => {
+      const captured = options && { ...options };
+      return this.device.files.delete(await this.target('write', pathname, captured?.root, 'subtree'), captured);
+    }),
+    move: this.permissionGate('file.move', async (from, to, options) => {
+      const captured = options && { ...options };
+      const source = await this.target('write', from, captured?.root, 'subtree');
+      const destination = await this.target('write', to, captured?.root, 'subtree');
+      return this.device.files.move(source, destination, captured);
+    }),
+    write: async (pathname, bytes, options) => {
+      const captured = { ...options, requestId: options?.requestId ?? newRequestId() };
+      let target: string;
+      try {
+        this.require('file.write');
+        target = await this.target('write', pathname, captured.root, captured.createNew === true ? 'entry' : undefined);
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code ?? 'INVALID_ARGUMENT';
+        throw new FileWriteError(code, error instanceof Error ? error.message : 'Local write authorization failed', {
+          request_id: captured.requestId, device_id: this.deviceId, runtime_instance_id: this.runtimeInstanceId,
+        }, 'not_sent', 'not_executed');
+      }
+      return this.device.files.write(target, bytes, captured);
+    },
+  };
+
+  readonly exec: Device['exec'] = this.permissionGate('exec', async (command, options) => {
+    const authorized = await this.scope.command(this.device, options && structuredClone(options));
+    return this.device.exec(command, authorized);
+  });
+  readonly terminalOpen: Device['terminalOpen'] = async (command, options) => {
+    this.require('terminal.open');
+    const captured = structuredClone(options);
+    const facts = await this.device.localCapabilities();
+    if (!this.canOpenTerminal(facts)) {
+      failure('DEVICE_UNSUPPORTED', 'Interactive Local terminals require authorized continuous output and terminal controls', 400);
+    }
+    const device = captured.root === undefined ? this.device : this.device.withRoot(captured.root);
+    const authorized = await this.scope.command(device, captured, 'terminal');
+    // Local SDK probes on explicit sandbox requests before sending terminal.open.
+    return device.terminalOpen(command, { ...captured, ...authorized });
+  };
+  readonly terminalStatus: Device['terminalStatus'] = this.permissionGate('terminal.status', (...args) => this.device.terminalStatus(...args));
+  readonly terminalRuntimeStatus: Device['terminalRuntimeStatus'] = this.permissionGate('terminal.status', (...args) => this.device.terminalRuntimeStatus(...args));
+  readonly terminalInput: Device['terminalInput'] = this.permissionGate('terminal.input', (...args) => this.device.terminalInput(...args));
+  readonly terminalResize: Device['terminalResize'] = this.permissionGate('terminal.resize', (...args) => this.device.terminalResize(...args));
+  readonly terminalClose: Device['terminalClose'] = this.permissionGate('terminal.close', (...args) => this.device.terminalClose(...args));
+
+  async *terminalOutput(...args: Parameters<Device['terminalOutput']>): ReturnType<Device['terminalOutput']> {
+    this.require('terminal.output');
+    yield* this.device.terminalOutput(...args);
+  }
+}
+
+/** Product owns one Rust IPC controller per local host profile. Each call receives its own root and context. */
+export async function localProductDevice(root: string, authContext: AuthAuthContext): Promise<ProductLocalDevice> {
+  if (stopping) failure('DEVICE_UNAVAILABLE', 'Local Device Runtime is stopping', 503);
+  const scope = hostScope;
+  if (!scope) failure('PERMISSION_DENIED', 'Local Device Runtime host scope has not been explicitly configured', 403);
+  const context = structuredClone(authContext);
+  // The transport and host profile identify the local executor. Catalogue
+  // references, request roots and caller context only select a borrowed view.
+  const key = JSON.stringify([productConfig.localDeviceDataRoot, 'local']);
+  let controller = devices.get(key);
+  if (!controller) {
+    LocalDeviceScope.validate(scope);
+    const stableId = 'product-local-' + createHash('sha256').update(key).digest('hex');
+    const startup = new AbortController();
+    const binding = connectLocalDevice({ executablePath: localExecutablePath(), deviceId: stableId, root,
+      authContext: context, signal: startup.signal }).then(async device => {
+      try { return { device, scope: await LocalDeviceScope.bind(scope, device, allowWindowsDesktopTerminal) }; }
+      catch (error) { await device.close(); throw error; }
+    });
+    const owned = { startup, binding };
+    devices.set(key, owned);
+    void binding.catch(() => { if (!stopping && devices.get(key) === owned) devices.delete(key); });
+    controller = owned;
+  }
+  const borrowed = await controller.binding;
+  let facts: LocalDeviceReady;
+  try {
+    facts = await borrowed.device.localCapabilities();
+  } catch (error) {
+    // Retire a closed binding so a subsequent explicit request may connect again.
+    if ((error as { code?: string } | null)?.code === 'DEVICE_UNAVAILABLE' && !stopping) {
+      await borrowed.device.close();
+      if (!stopping && devices.get(key) === controller) devices.delete(key);
+    }
+    throw error;
+  }
+  if (stopping || devices.get(key) !== controller) failure('DEVICE_UNAVAILABLE', 'Local Device Runtime is stopping', 503);
+  return new ProductLocalDevice(borrowed.device.withContext(context).withRoot(root), borrowed.scope, facts.runtime_instance_id);
+}
+
+/** Product host shutdown only. Cancel pending starts and await each owned process. */
+export async function closeLocalTerminalRuntime(): Promise<void> {
+  if (stopping) return stopping;
+  const active = [...devices.entries()];
+  stopping = Promise.resolve().then(async () => {
+    const outcomes = await Promise.allSettled(active.map(async ([key, controller]) => {
+      controller.startup.abort();
+      const binding = await controller.binding.catch(() => undefined);
+      await binding?.device.close();
+      devices.delete(key);
+    }));
+    const failed = outcomes.find(outcome => outcome.status === 'rejected');
+    if (failed) throw failed.reason;
+  });
+  try { await stopping; } finally { stopping = undefined; }
+}

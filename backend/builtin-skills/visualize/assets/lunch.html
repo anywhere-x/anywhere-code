@@ -1,0 +1,102 @@
+<style>
+#lunch { border: 0; min-width: 0; margin: 0; font: 14px/1.5 system-ui; color: inherit; padding: 4px; }
+#lunch h3 { margin: 4px 0; font-size: 20px; }
+#lunch label:not([hidden]) { display: block; padding: 9px 12px; border-radius: 8px; margin: 3px 0; }
+#lunch input { margin: 0 8px 0 0; accent-color: var(--md-color-primary, #3980ed); }
+#lunch label:has(input[type=radio]:checked) {
+  background: color-mix(in srgb, var(--md-color-primary, #3980ed) 16%, transparent);
+  outline: 1px solid var(--md-color-primary, #3980ed);
+}
+#lunch output { display: block; margin-top: 16px; font-size: 13px; }
+#lunch button { margin: 12px 6px 0 0; padding: 7px 16px; border: 1px solid currentColor; border-radius: 8px; font: inherit; color: inherit; background: transparent; }
+#lunch button:last-child { background: color-mix(in srgb, var(--md-color-primary) 18%, transparent); color: var(--md-color-text); border-color: var(--md-color-primary); }
+#lunch .result, #lunch .skip,
+:is([data-anywhere-status="answered"], [data-anywhere-status="skipped"]) #lunch :is(.preview, .actions) { display: none; }
+[data-anywhere-status="answered"] #lunch .result, [data-anywhere-status="skipped"] #lunch .skip { display: inline; }
+</style>
+<fieldset disabled id="lunch" aria-label="午餐选择">
+  <script id="lunch-data" type="application/json">
+  [
+    { "菜品": "香菇鸡肉饭", "价格": "¥28", "步行": "6 分钟" },
+    { "菜品": "番茄牛肉面", "价格": "¥32", "步行": "8 分钟" },
+    { "菜品": "鱼汤米线", "价格": "¥36", "步行": "15 分钟" }
+  ]
+  </script>
+  <label><input type="checkbox">只看步行 10 分钟以内</label>
+  <div role="radiogroup" aria-label="候选菜品"></div>
+  <output aria-live="polite"><span class="preview">午餐候选</span><span class="result">今天就吃这道</span><span class="skip">已跳过</span></output>
+  <h3></h3>
+  <div class="detail"></div>
+  <div class="actions">
+    <button type="button">换一道</button><button type="button" data-anywhere-confirm>就它了</button>
+  </div>
+</fieldset>
+<script>
+(() => {
+  const root = document.getElementById('lunch');
+  const near = root.querySelector('input');
+  const list = root.querySelector('[role=radiogroup]');
+  const change = root.querySelector('button');
+  const meals = JSON.parse(root.querySelector('#lunch-data').textContent);
+  const nearby = '步行 10 分钟以内';
+  const close = meals.filter(m => parseInt(m.步行, 10) <= 10);
+  let selected;
+  function preview(meal) {
+    update({ ...meal, 范围: near.checked ? nearby : '不限' });
+  }
+  const rows = meals.map(meal => {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'lunch-choice';
+    radio.onchange = () => preview(meal);
+    label.append(radio, meal.菜品);
+    list.append(label);
+    return { meal, label, radio };
+  });
+  near.disabled = !close.length;
+  const update = anywhere_card({
+    initial: { ...meals[0], 范围: '不限' },
+    result(value) {
+      const escape = raw => {
+        const span = document.createElement('span');
+        span.textContent = raw;
+        return span.innerHTML;
+      };
+      return {
+        text: `就吃${value.菜品}，${value.价格}，步行 ${value.步行}，筛选范围：${value.范围}`,
+        html: `<div style="display:flex;align-items:center;gap:12px;color:var(--md-color-text)">
+          <span style="background-color:var(--md-color-bg-light);border-radius:var(--md-radius);font-size:1.55em;padding:6px">🍜</span>
+          <div><strong>就吃${escape(value.菜品)}</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px;font-size:var(--md-font-size-s)">
+              <b style="color:var(--md-color-text);background-color:color-mix(in srgb,var(--md-color-primary) 15%,transparent);padding:1px 8px;border-radius:var(--md-radius)">${escape(value.价格)}</b>
+              <span style="color:var(--md-color-text-light)">步行 ${escape(value.步行)}</span>
+            </div>
+          </div>
+        </div>`
+      };
+    },
+    render(value) {
+      selected = value?.菜品;
+      near.checked = value?.范围 === nearby;
+      const visible = near.checked ? close : meals;
+      for (const { meal, label, radio } of rows) {
+        label.hidden = !visible.includes(meal);
+        radio.checked = meal.菜品 === selected;
+      }
+      root.querySelector('h3').textContent = selected ?? '';
+      root.querySelector('.detail').textContent = value ? `${value.价格} · 步行 ${value.步行}` : '';
+      change.disabled = visible.length < 2;
+    }
+  });
+  near.onchange = () => {
+    const choices = near.checked ? close : meals;
+    preview(choices.find(m => m.菜品 === selected) ?? choices[0]);
+  };
+  change.onclick = () => {
+    const choices = near.checked ? close : meals;
+    const index = choices.findIndex(m => m.菜品 === selected);
+    preview(choices[(index + 1) % choices.length]);
+  };
+})();
+</script>

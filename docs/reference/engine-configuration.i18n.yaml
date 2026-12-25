@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for docs/reference/engine-configuration.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/reference/engine-configuration.md
+/engine-configuration-and-integration:
+  en: 631c21bf510b56f7
+  zh: 01cd220468a31e10
+/engine-configuration-and-integration/direct-product-device-calls-and-terminal:
+  en: f398180bb8d6be20
+  zh: 24fcdaa921caadc5
+/engine-configuration-and-integration/run-limit-wiring-contract:
+  en: 83b7be29282efa7d
+  zh: f0512bfa76ce97c7
+/engine-configuration-and-integration/message-level-metadata-contract:
+  en: 65b825aad2f0da34
+  zh: 845557aee5cbb83d
+/engine-configuration-and-integration/permission-wiring-contract:
+  en: 414fb2a11e607baa
+  zh: 3cd6ae5835e4fb5d
+/engine-configuration-and-integration/session-archive-and-deletion-contract:
+  en: c9ca84ae94ef2ffc
+  zh: c48e86222112f35d
+/engine-configuration-and-integration/web-development-environment:
+  en: 9fb60b85108ad4e6
+  zh: 677c905aeaa255d0
+/engine-configuration-and-integration/web-development-environment/engine-side-requirements:
+  en: 0ff5cf1d596b8110
+  zh: c229343e2b4b97ba
+/engine-configuration-and-integration/web-development-environment/product-side-environment-variables:
+  en: 89da4a648c3b5936
+  zh: 1f6c640170d9b3a2
+/engine-configuration-and-integration/web-development-environment/electron-source-development-and-release-boundary:
+  en: 95f59aa480c56116
+  zh: 5bf3b1ebd938bbce
+/engine-configuration-and-integration/backend-responsibilities:
+  en: 58ee7c2d06bbccf2
+  zh: 9d3fa0eba38e361c
+/engine-configuration-and-integration/frontend-read-path:
+  en: cdc0ab7b48f24425
+  zh: ede6aa9807eeb8e4
+/engine-configuration-and-integration/capability-decisions:
+  en: 37517e4b78703e65
+  zh: 05c3fec5e31f9bbe
+/engine-configuration-and-integration/known-limitations:
+  en: 8fe6069638a39679
+  zh: 5e742f99f3431d18
+/engine-configuration-and-integration/product-model-identity:
+  en: fda08c2d89dc08c0
+  zh: 04e5f763d7167c41
+/engine-configuration-and-integration/session-status-read:
+  en: 0ce7b04c5a13464c
+  zh: f9f365d05ec6d129
+/engine-configuration-and-integration/glossary:
+  en: 6699698420320997
+  zh: cc896193199fe1fa

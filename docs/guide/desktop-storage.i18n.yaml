@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for docs/guide/desktop-storage.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/desktop-storage.md
+/desktop-kv-storage-contract:
+  en: f848139c6da73e94
+  zh: cfe3a85205766aca
+/desktop-kv-storage-contract/import-and-recovery:
+  en: 49559b36a68eca63
+  zh: fbf0b8f8add85974
+/desktop-kv-storage-contract/persistence-and-errors:
+  en: 2f3abb9dbbd89403
+  zh: 75b1c8176711c2c8
+/desktop-kv-storage-contract/verification:
+  en: 5e4edcaf82ae08f2
+  zh: edaa02f5450703e2

@@ -1,0 +1,82 @@
+/* Shared by the main ChatInput footer and the read-only subagent footer. Width decisions use
+   the composer's own inline-size container, never the viewport. Existing product classes remain. */
+.composer-footer {
+  --footer-action-size: var(--size-7);
+  --footer-model-max: var(--size-65);
+  --footer-model-name-max: var(--size-65);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  user-select: none;
+}
+.composer-footer-left {
+  display: flex;
+  align-items: center;
+  column-gap: var(--space-1);
+  row-gap: var(--space-1-5);
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-footer-right {
+  display: flex;
+  align-items: center;
+  column-gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+.composer-footer-right .model-trigger,
+.composer-footer-right .sa-model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--footer-model-max);
+}
+.composer-footer-right .model-trigger-name,
+.composer-footer-right .sa-model-name {
+  min-width: 0;
+  max-width: var(--footer-model-name-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-footer-stop {
+  flex: 0 0 auto;
+  width: var(--size-6);
+  height: var(--size-6);
+  /* Keep the same footprint as Send when the two actions switch. */
+  margin: var(--space-0-5);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-text-primary);
+  color: var(--color-composer-bg, var(--color-bg-primary));
+  cursor: pointer;
+  transition: opacity .15s ease, transform .15s ease;
+}
+.composer-footer-stop:hover:not(:disabled) { opacity: .88; }
+.composer-footer-stop:active:not(:disabled) { transform: scale(.95); }
+.composer-footer-stop:disabled { opacity: .35; cursor: not-allowed; }
+/* Even dimensions keep the square's inset on whole pixels inside the 24px button at DPR 1. */
+.composer-footer-stop-mark {
+  width: var(--size-2-5);
+  height: var(--size-2-5);
+  border-radius: var(--radius-tight);
+  background: currentColor;
+}
+@container (max-width: 480px) {
+  .composer-footer { --footer-model-max: var(--size-50); --footer-model-name-max: var(--size-35); }
+}
+@container (max-width: 400px) {
+  .composer-footer { --footer-model-max: var(--size-37-5); --footer-model-name-max: var(--size-24); }
+  .composer-footer .thinking-badge,
+  .composer-footer .sa-thinking-chip { display: none; }
+}

@@ -1,0 +1,166 @@
+# Bilingual-pair consistency record for docs/reference/verification.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/reference/verification.md
+/product-verification-guide:
+  en: 8c8fc63724c8785c
+  zh: dbc7cdb70f8cb0e4
+/product-verification-guide/targeted-verification-for-the-anywhere-rename-2026-11-24:
+  en: f620cc6fdc177368
+  zh: c0f2f0d1320dd192
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine:
+  en: 99d99b4a2be94a46
+  zh: f683e830e34aa8f2
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/main-tree-wiring-record-before-the-port-2026-11-24:
+  en: 7ced45678e62b18e
+  zh: 7879b453d26143ab
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/device-probing-and-authorization-after-the-merge:
+  en: 01c6783a9b9c06ea
+  zh: 4ae3d46fde83c20a
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/product-database-startup-upgrade:
+  en: 8d347f6501de55c9
+  zh: b25b8caadb40ba19
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/same-generation-first-send-receipt-recovery-and-subtask-model-selection:
+  en: 92e1447e6a38015b
+  zh: f3e40a48fc3c6a40
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/source-backend-and-rust-engine-smoke-tests:
+  en: 7d07d92ab290158b
+  zh: 0f97a1abe90862c4
+/product-verification-guide/acceptance-entry-points-for-the-rust-engine/local-rust-terminal:
+  en: c8c21cb1234e7cdb
+  zh: 6b8ee001bc43fdcb
+/product-verification-guide/desktop-ssh-devices:
+  en: c2fdb3c7fb4547c4
+  zh: e0fce71ae744f547
+/product-verification-guide/desktop-ssh-devices/x86_64-ci-verification-for-the-rust-device:
+  en: 3a4903649303ddb3
+  zh: e5283255f57ef586
+/product-verification-guide/desktop-ssh-devices/linux-installer-for-the-rust-device:
+  en: d7d47b72999a1b86
+  zh: a82bccdd60b86fd4
+/product-verification-guide/https-device-installation-and-verification:
+  en: 16e5caea9bd262f7
+  zh: 66542ec7e3b6c13c
+/product-verification-guide/https-device-installation-and-verification/rust-verification-of-device-share-import:
+  en: 79f1a4d02aac57fc
+  zh: 82d37a197291d01f
+/product-verification-guide/https-device-installation-and-verification/product-integration-on-an-isolated-linux-guest:
+  en: 68705e8d1b6ead9a
+  zh: 9b3920584d1ada75
+/product-verification-guide/read-only-path-tail-preservation:
+  en: f5195176742405e6
+  zh: e9213776e651439e
+/product-verification-guide/dynamic-work-panel-and-multi-page-browser-regression:
+  en: 7a63a41336190df0
+  zh: e51db48acbb1364b
+/product-verification-guide/side-chat-and-workbench-cleanup-on-archive:
+  en: 8a352774464c5ef4
+  zh: deb3185e063cce64
+/product-verification-guide/browser-script-manual-and-thumbnail-retirement-regression:
+  en: e69d4706234555e6
+  zh: 13e83c6aa74c724e
+/product-verification-guide/model-runtime-parameter-regression:
+  en: ba08a5d120e9f1a7
+  zh: c30279b1522ad230
+/product-verification-guide/session-archive-restore-and-early-deletion-regression:
+  en: 669256c3d43fc6ce
+  zh: dc621f47b7de79a5
+/product-verification-guide/single-pass-scrolling-of-sidebar-session-titles:
+  en: 897d9085b83ad836
+  zh: d34e46d7c4f10a01
+/product-verification-guide/local-launch-identity-sharing-regression:
+  en: 67272710e1e76454
+  zh: c859dc7746bdc698
+/product-verification-guide/package-level-tests-builds-and-static-checks:
+  en: 80fc7fd4525c8777
+  zh: cf467204d3c9da08
+/product-verification-guide/desktop-startup-and-keystroke-storage-regression:
+  en: 1cdf2e0181b81776
+  zh: 6ed516f162fe0f5b
+/product-verification-guide/session-catalog-startup-and-refresh-regression:
+  en: 7484c9df73e628ab
+  zh: 3c096bb728554bbc
+/product-verification-guide/no-project-work-location-for-a-new-session:
+  en: 182cdb8f7aa93a42
+  zh: 7f45463008c48d11
+/product-verification-guide/no-project-work-location-for-a-new-session/local-channels-legacy-direct-ssh-and-pinned-http-mcp:
+  en: ee744c34119b73ed
+  zh: b0635b543b2e134a
+/product-verification-guide/user-message-and-run-footer-timestamps:
+  en: 77a7a5bd0007e576
+  zh: 1d8e60bc4fd87ba5
+/product-verification-guide/compaction-request-message-regression:
+  en: 09763812785e8d6c
+  zh: 0d0614c04ba5624d
+/product-verification-guide/-file-and-directory-references-in-the-composer:
+  en: dc2801aa08c53452
+  zh: 99fc689db4a9e159
+/product-verification-guide/https-input-and-echo-for-the-interactive-terminal:
+  en: a131e006a84c14fc
+  zh: 465e192fb8dbefad
+/product-verification-guide/background-process-log-regression:
+  en: 112e933478627f77
+  zh: fccf67968ccf2411
+/product-verification-guide/session-observation-protocol-regression:
+  en: 3419827812c542b6
+  zh: 70b6f73a52da998a
+/product-verification-guide/directory-selection-interaction-regression:
+  en: bea967a1ea613592
+  zh: fa2e6c81bcfc6d1e
+/product-verification-guide/browser-environment-and-services:
+  en: 40016e6c3e371eaf
+  zh: d7c1c40974645b28
+/product-verification-guide/browser-environment-and-services/real-rust-background-process-settlement-to-the-browser:
+  en: ff107c4f9ed8f620
+  zh: 50fd3b5fbc191b32
+/product-verification-guide/browser-environment-and-services/source-browser-test-address:
+  en: 1827ca2dc01d6771
+  zh: 590ae75757a92f95
+/product-verification-guide/on-demand-loading-regression-for-charts-and-the-editor:
+  en: a245ed8b2f436f8d
+  zh: b0a78a9f8d5eca28
+/product-verification-guide/appearance-default-preference-regression:
+  en: 21ced069f5373c22
+  zh: 66d2ff6a5d91a1b7
+/product-verification-guide/top-title-bar-geometry-regression-for-sessions:
+  en: 31795ed9fb13b8c5
+  zh: eb511d5d0045a571
+/product-verification-guide/tool-title-regression:
+  en: 233a2c375452c9a3
+  zh: 88042855c20218c7
+/product-verification-guide/tool-title-regression/icon-color-and-copy-of-the-create-agent-row:
+  en: 76df15d5ca5bd938
+  zh: a992d0e40ab3c609
+/product-verification-guide/thinking-body-expansion-regression:
+  en: 411fc11269487ffb
+  zh: 3c548b7340fa261d
+/product-verification-guide/all-browser-and-electron-regressions:
+  en: 5a34b2b6cbe4b2f5
+  zh: 01b628171bb52f12
+/product-verification-guide/fixed-source-model-catalog:
+  en: 6df17466a2838e1b
+  zh: 4b8d757c713e9f5e
+/product-verification-guide/provider-creation-wizard:
+  en: fbb7d6beffe3360f
+  zh: f6dde0c3671082bc
+/product-verification-guide/business-icon-assets:
+  en: 578fa7818a05255d
+  zh: 1a3dbbd4126e0a83
+/product-verification-guide/mirror-dependency-regression-for-desktop-packaging:
+  en: bac298e211a0f3a8
+  zh: d2b153985088948b
+/product-verification-guide/macos-in-bundle-database-upgrade-regression:
+  en: adb1e6a72846f791
+  zh: 4b2afb6f4b1e75cb
+/product-verification-guide/windows-x64-installer-acceptance:
+  en: f6d64559361b6c96
+  zh: b9b767ae5c201537
+/product-verification-guide/delivery-threshold:
+  en: e7cec6a26c0c658f
+  zh: fed8eab00877ced5
+/product-verification-guide/glossary:
+  en: bdede79c12f02da3
+  zh: e4d45fcbf2732d9a
+/product-verification-guide/windows-in-bundle-command-regression:
+  en: 63d2eb9b69d31b77
+  zh: b93163d1d8bfc9dc

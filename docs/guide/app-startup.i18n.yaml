@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for docs/guide/app-startup.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/app-startup.md
+/app-startup-performance:
+  en: 55fcacfff41d1790
+  zh: 7ab5cfdfa731773a
+/app-startup-performance/startup-boundary:
+  en: 24f1c90ea59ffc39
+  zh: ce193016db6bc7de
+/app-startup-performance/deliberate-quit:
+  en: 26e1b1d6b3f58d16
+  zh: 75959823e75eccfa
+/app-startup-performance/desktop-timing:
+  en: d382a4ac351779e8
+  zh: f903a40e71dfca9e
+/app-startup-performance/backend-timing-and-repeated-work:
+  en: b004ae4afaa773ae
+  zh: c51be49afb0d9d35
+/app-startup-performance/engine-maintenance-and-historical-data:
+  en: 9090db11509aea72
+  zh: 250fa1f10db8fe89
+/app-startup-performance/desktop-kv-and-catalog-reads:
+  en: 48ac2c5ef25edd3d
+  zh: d28369e1885a7d20
+/app-startup-performance/verification-principles:
+  en: 187ab957702967a6
+  zh: 8b0a9fa9ccc7548d

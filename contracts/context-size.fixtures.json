@@ -1,0 +1,50 @@
+[
+  {
+    "input": "1M",
+    "expect": 1000000
+  },
+  {
+    "input": "1m",
+    "expect": 1000000
+  },
+  {
+    "input": "200K",
+    "expect": 200000
+  },
+  {
+    "input": "200 k",
+    "expect": 200000
+  },
+  {
+    "input": "1.5M",
+    "expect": 1500000
+  },
+  {
+    "input": 1000000,
+    "expect": 1000000
+  },
+  {
+    "input": 4096,
+    "expect": 4096
+  },
+  {
+    "input": "0",
+    "expect": null
+  },
+  {
+    "input": "abc",
+    "expect": null
+  },
+  {
+    "input": "",
+    "expect": null
+  },
+  {
+    "input": "-1M",
+    "expect": null
+  },
+  {
+    "input": null,
+    "expect": null
+  }
+]

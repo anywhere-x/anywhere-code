@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write README.md
+/anywhere:
+  en: 0419dcdbf592c9a0
+  zh: 52d193e543c764cb
+/anywhere/what-it-does:
+  en: 039af333855944f9
+  zh: 23f766e72299bf07
+/anywhere/how-it-splits-the-work-with-the-engine:
+  en: 30ba4c84d116061c
+  zh: a8d46d2c6c7307aa
+/anywhere/layout:
+  en: ae24e441095e2ea8
+  zh: 04d9a4c73a8e32d0
+/anywhere/getting-started/desktop-app:
+  en: 7011ad04a59f30a5
+  zh: 5c5a2d266fe0d0bc
+/anywhere/getting-started/from-source:
+  en: 59eb73712eb5d62c
+  zh: 749d36d1f37c6616
+/anywhere/going-deeper:
+  en: 319f21f81faf7ed2
+  zh: d82fae6109432bd0
+/anywhere/taking-part:
+  en: 43959d3d398493f1
+  zh: d215448be441e5ce
+/anywhere/glossary:
+  en: 713789e645b9f8d9
+  zh: 4d1f05f106c0aefb

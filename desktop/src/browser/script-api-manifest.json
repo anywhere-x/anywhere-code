@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "backend": { "id": "iab", "name": "Anywhere", "type": "iab" },
+  "tool": { "server": "anywhere-browser", "name": "use", "defaultTimeoutMs": 60000, "maxTimeoutMs": 120000, "freshWorker": true },
+  "bootstrap": "const { setupBrowserRuntime } = await import('anywhere:browser');\nawait setupBrowserRuntime({ globals: globalThis });",
+  "objects": {
+    "agent.browsers": [
+      "list() -> Promise<Array<{id,name,type}>>",
+      "get('iab') -> Promise<Browser>",
+      "getDefault() -> Promise<Browser>",
+      "getForUrl(url) -> Promise<Browser>",
+      "open(url) -> Promise<Tab> (reuse a controlled tab with the same hostname, otherwise create)"
+    ],
+    "agent.documentation": ["get('workflow' | 'screenshots' | 'credentials' | 'api') -> Promise<string>"],
+    "browser": ["id: 'iab'", "browserId: 'iab'", "type: 'iab'", "documentation() -> Promise<string>", "tabs: Tabs"],
+    "browser.tabs": [
+      "list() -> Promise<Array<{id,url,title,active}>>",
+      "get(id) -> Promise<Tab> (validate existence and activate in its owning session)",
+      "new(url?) -> Promise<Tab> (create and activate in its owning session)",
+      "selected() -> Promise<Tab | null>",
+      "finalize({keep:[{tab: id | Tab | {id}, status:'handoff' | 'deliverable'}]}) -> Promise<void> (mark only; never close omitted tabs)"
+    ],
+    "tab": [
+      "id: string",
+      "goto(urlOrAbsoluteHtmlPath) -> Promise<void>",
+      "url() -> Promise<string>",
+      "title() -> Promise<string>",
+      "reload() -> Promise<void>",
+      "back() -> Promise<void>",
+      "forward() -> Promise<void>",
+      "close() -> Promise<void>",
+      "setViewportSize({width,height}) -> Promise<void>",
+      "viewportSize() -> Promise<{width,height}>",
+      "screenshot() -> Promise<{data:base64,mimeType:string}>",
+      "consoleMessages() -> Promise<Array<ConsoleMessage>>",
+      "networkRequests() -> Promise<Array<NetworkRequest>>",
+      "credentials: Credentials",
+      "playwright: PageAPI"
+    ],
+    "tab.credentials": [
+      "list() -> Promise<Array<{id,label,urlPattern,username,updatedAt}>> (redacted metadata only)",
+      "autofill({credentialId?}?) -> Promise<{filled,label?,usernameFilled?}> (never returns passwords)"
+    ],
+    "tab.playwright": [
+      "domSnapshot() -> Promise<string>",
+      "getByRole(role,{name?:string | RegExp,exact?:boolean}?) -> Locator",
+      "getByText(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByLabel(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByPlaceholder(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByTestId(value:string | RegExp) -> Locator",
+      "locator(css) -> Locator",
+      "evaluate(functionOrExpression,arg?:JSON) -> Promise<JSON>",
+      "waitForLoadState({state?:'load' | 'domcontentloaded',timeoutMs?:number}?) -> Promise<void>",
+      "waitForURL(url:string | RegExp,{timeoutMs?:number}?) -> Promise<void>"
+    ],
+    "locator": [
+      "locator(css) -> Locator",
+      "getByRole(role,{name?:string | RegExp,exact?:boolean}?) -> Locator",
+      "getByText(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByLabel(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByPlaceholder(text:string | RegExp,{exact?:boolean}?) -> Locator",
+      "getByTestId(value:string | RegExp) -> Locator",
+      "click({timeoutMs?:number}?) -> Promise<void>",
+      "hover({timeoutMs?:number}?) -> Promise<void>",
+      "fill(text,{timeoutMs?:number}?) -> Promise<void>",
+      "press(key,{timeoutMs?:number}?) -> Promise<void>",
+      "selectOption(value | {value?,label?,index?} | Array<value | {value?,label?,index?}>,{timeoutMs?:number}?) -> Promise<JSON>",
+      "check({timeoutMs?:number}?) -> Promise<void>",
+      "uncheck({timeoutMs?:number}?) -> Promise<void>",
+      "count() -> Promise<number>",
+      "textContent({timeoutMs?:number}?) -> Promise<string | null>",
+      "innerText({timeoutMs?:number}?) -> Promise<string>",
+      "allTextContents() -> Promise<string[]>",
+      "getAttribute(name,{timeoutMs?:number}?) -> Promise<string | null>",
+      "isVisible() -> Promise<boolean>",
+      "isEnabled() -> Promise<boolean>",
+      "waitFor({state?:'attached' | 'detached' | 'visible' | 'hidden',timeoutMs?:number}?) -> Promise<void>",
+      "evaluate((element,arg)=>value,arg?:JSON) -> Promise<JSON>"
+    ],
+    "nodeRepl": [
+      "write(value) -> void (append text output)",
+      "emitImage(imageLike) -> void (append an MCP image content block)"
+    ]
+  },
+  "capabilities": {
+    "navigation": ["http:", "https:", "about:blank", "absolute .html/.htm paths", "file: HTML URLs"],
+    "frames": "Current document, open Shadow DOM and supported iframe CDP contexts including cross-origin OOPIF; frame identity is validated before execution.",
+    "input": "Trusted CDP input for locator actions; strict unique target, no arbitrary first match.",
+    "pageWaitTimeoutMs": 3000,
+    "viewport": "width 200..7680; height 200..4320 CSS pixels",
+    "login": "Independent in-memory page partitions; credentials autofill is explicit and host checked.",
+    "lifecycle": "Scripts end without closing pages; explicit close affects one page. Account changes and product-session deletion cancel bound scripts and clean their resources.",
+    "unsupported": ["Chrome extension backend", "managed headless backend", "Computer Use SDK", "closed Shadow DOM", "networkidle", "frameLocator", "nth/first/last locator shortcuts", "file chooser/upload", "recording", "user-tab claim API", "arbitrary host modules/filesystem/environment"]
+  }
+}

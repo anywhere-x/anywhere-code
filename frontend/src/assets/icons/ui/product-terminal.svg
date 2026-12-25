@@ -1,0 +1,13 @@
+<svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <!-- Redrawn from the user's reference (iconfont terminal.svg): a fuller square frame with a
+       larger prompt glyph. The old landscape window lives on as monitor.svg, which shares this
+       slot in ChatIcon. -->
+  <!-- Stroke 1.5 is the family standard (task-completed / check / arrow-right): this icon renders
+       in a 14px box, so 16 viewBox units scale by 0.875 — a 1.1 stroke came out at 0.96 physical
+       pixels and read pale; 1.5 lands at 1.31px like the siblings. Coordinates stay on the 1/4
+       grid. Frame spans y 2.0..13.5: shifted 0.25 up from the geometric centre because the
+       prompt glyph sits in the lower half and the optically centred square reads a notch high. -->
+  <rect x="2.25" y="2" width="11.5" height="11.5" rx="2.75" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="m5.25 5.5 2.25 2.25L5.25 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M9.25 10h2.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

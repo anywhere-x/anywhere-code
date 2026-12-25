@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for docs/guide/browser-script-api.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/browser-script-api.md
+/browser-script-api:
+  en: b9fb5c78e88a58f4
+  zh: 3e505d3caed3ad08
+/browser-script-api/goals-and-interaction-rules:
+  en: 98273ce3d0a421f1
+  zh: e4d83bfe1d07df67
+/browser-script-api/model-tool-and-execution-lifecycle:
+  en: 267a5befac89bbdf
+  zh: 9e11a69711ab957c
+/browser-script-api/object-api-and-documentation:
+  en: 5f1a9088bb82f34d
+  zh: b76807b512472571
+/browser-script-api/identity-and-internal-commands:
+  en: a35a35ace619dc7d
+  zh: 7c191b9fac48a482
+/browser-script-api/verification-requirements:
+  en: 98d409968dd40d84
+  zh: 080c0a4de0b4c473

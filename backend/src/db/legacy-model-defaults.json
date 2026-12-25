@@ -1,0 +1,1257 @@
+[
+  {
+    "id": "rule_4718e8c5",
+    "name": "DeepSeek v4+（1M 窗口）",
+    "name_en": "DeepSeek v4+ (1M window)",
+    "provider": "openai",
+    "pattern": "deepseek.*v4",
+    "context_size": 1000000,
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning_effort": "max"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      },
+      "responses": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning": {
+                "effort": "max"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_67cc859d",
+    "name": "Kimi K2.7",
+    "name_en": "Kimi K2.7",
+    "provider": "openai",
+    "pattern": "kimi.*k2\\.7",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_7fcc0186",
+    "name": "GLM 4.5V（强制思考）",
+    "name_en": "GLM 4.5V (forced thinking)",
+    "provider": "openai",
+    "pattern": "glm.*4\\.5v",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_25664ee7",
+    "name": "GLM 5.3+",
+    "name_en": "GLM 5.3+",
+    "provider": "openai",
+    "pattern": "glm.*5\\.3",
+    "context_size": 1000000,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "high"
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "max"
+            }
+          }
+        ]
+      },
+      "responses": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning": {
+                "effort": "max"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_24664d54",
+    "name": "GLM 5.2",
+    "name_en": "GLM 5.2",
+    "provider": "openai",
+    "pattern": "glm.*5\\.2",
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "无",
+            "name_en": "None",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "none"
+            }
+          },
+          {
+            "name": "极轻",
+            "name_en": "Minimal",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "minimal"
+            }
+          },
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "medium"
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "high"
+            }
+          },
+          {
+            "name": "极深",
+            "name_en": "Very deep",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "xhigh"
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "max"
+            }
+          }
+        ]
+      },
+      "responses": {
+        "levels": [
+          {
+            "name": "无",
+            "name_en": "None",
+            "parameters": {
+              "reasoning": {
+                "effort": "none"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "极轻",
+            "name_en": "Minimal",
+            "parameters": {
+              "reasoning": {
+                "effort": "minimal"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning": {
+                "effort": "medium"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "极深",
+            "name_en": "Very deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "xhigh"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning": {
+                "effort": "max"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_3e94877a",
+    "name": "GLM 4.7（强制思考）",
+    "name_en": "GLM 4.7 (forced thinking)",
+    "provider": "openai",
+    "pattern": "glm.*4\\.7",
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_c7f79c13",
+    "name": "DeepSeek 系列",
+    "name_en": "DeepSeek family",
+    "provider": "openai",
+    "pattern": "deepseek",
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning_effort": "max"
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      },
+      "responses": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "reasoning": {
+                "effort": "max"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_01493651",
+    "name": "Kimi K3（强制思考）",
+    "name_en": "Kimi K3 (forced thinking)",
+    "provider": "openai",
+    "pattern": "kimi.*k3",
+    "context_size": 1000000,
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "extra_body": {
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "extra_body": {
+              "reasoning_effort": "high"
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "extra_body": {
+              "reasoning_effort": "max"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_004c64d6",
+    "name": "Gemini 系列",
+    "name_en": "Gemini family",
+    "provider": "openai",
+    "pattern": "gemini",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "extra_body": {
+              "thinking_budget": 4096
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "extra_body": {
+              "thinking_budget": 8192
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "extra_body": {
+              "thinking_budget": 24576
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_dab7a019",
+    "name": "GLM 视觉型",
+    "name_en": "GLM vision",
+    "provider": "openai",
+    "pattern": "glm.*v",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_bd921fa0",
+    "name": "GPT-5+（1M 窗口）",
+    "name_en": "GPT-5+ (1M window)",
+    "provider": "openai",
+    "pattern": "gpt-5",
+    "context_size": 1000000,
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low",
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning_effort": "medium",
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high",
+              "temperature": null
+            }
+          }
+        ]
+      },
+      "responses": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning": {
+                "effort": "medium",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_db95e74e",
+    "name": "Grok 系列",
+    "name_en": "Grok family",
+    "provider": "openai",
+    "pattern": "grok",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low"
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning_effort": "medium"
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_c93bfd57",
+    "name": "Kimi 全家桶系列",
+    "name_en": "Kimi full lineup",
+    "provider": "openai",
+    "pattern": "kimi",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_f7c1fbda",
+    "name": "GPT 系列",
+    "name_en": "GPT family",
+    "provider": "openai",
+    "pattern": "gpt",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "levels": []
+      }
+    }
+  },
+  {
+    "id": "rule_00cb0461",
+    "name": "GLM 通用（可关思考）",
+    "name_en": "GLM general (thinking can be turned off)",
+    "provider": "openai",
+    "pattern": "glm",
+    "protocols": {
+      "chat": {
+        "off": {
+          "extra_body": {
+            "thinking": {
+              "type": "disabled"
+            }
+          }
+        },
+        "levels": [
+          {
+            "name": "思考",
+            "name_en": "Thinking",
+            "extra_body": {
+              "thinking": {
+                "type": "enabled"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_551e29f5",
+    "name": "o1 系列",
+    "name_en": "o1 family",
+    "provider": "openai",
+    "pattern": "o1",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low",
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning_effort": "medium",
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high",
+              "temperature": null
+            }
+          }
+        ]
+      },
+      "responses": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning": {
+                "effort": "medium",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_531e26cf",
+    "name": "o3 系列",
+    "name_en": "o3 family",
+    "provider": "openai",
+    "pattern": "o3",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low",
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning_effort": "medium",
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high",
+              "temperature": null
+            }
+          }
+        ]
+      },
+      "responses": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning": {
+                "effort": "medium",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_501e2216",
+    "name": "o4 系列",
+    "name_en": "o4 family",
+    "provider": "openai",
+    "pattern": "o4",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning_effort": "low",
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning_effort": "medium",
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning_effort": "high",
+              "temperature": null
+            }
+          }
+        ]
+      },
+      "responses": {
+        "supports_off": false,
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "reasoning": {
+                "effort": "medium",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "reasoning": {
+                "effort": "high",
+                "summary": "auto"
+              },
+              "temperature": null
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_4035cead",
+    "name": "OpenAI 兼容兜底",
+    "name_en": "OpenAI-compatible fallback",
+    "provider": "openai",
+    "protocols": {
+      "chat": {
+        "levels": []
+      }
+    }
+  },
+  {
+    "id": "rule_cadc8c8f",
+    "name": "Claude 4.6+（1M 窗口）",
+    "name_en": "Claude 4.6+ (1M window)",
+    "provider": "anthropic",
+    "pattern": "claude.*4\\.[6-9]",
+    "context_size": 1000000,
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 4096
+              }
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 8192
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 16384
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_dba3af83",
+    "name": "DeepSeek（Anthropic 协议）",
+    "name_en": "DeepSeek (Anthropic protocol)",
+    "provider": "anthropic",
+    "pattern": "deepseek",
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 4096
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 8192
+              }
+            }
+          },
+          {
+            "name": "最高",
+            "name_en": "Max",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 16384
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_f303b29f",
+    "name": "Claude 系列",
+    "name_en": "Claude family",
+    "provider": "anthropic",
+    "pattern": "claude",
+    "multimodal": true,
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 4096
+              }
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 8192
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 16384
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_a829445d",
+    "name": "Anthropic 兜底",
+    "name_en": "Anthropic fallback",
+    "provider": "anthropic",
+    "protocols": {
+      "chat": {
+        "levels": [
+          {
+            "name": "轻",
+            "name_en": "Light",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 4096
+              }
+            }
+          },
+          {
+            "name": "中",
+            "name_en": "Medium",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 8192
+              }
+            }
+          },
+          {
+            "name": "深",
+            "name_en": "Deep",
+            "parameters": {
+              "temperature": 1,
+              "max_tokens": 32768
+            },
+            "extra_body": {
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 16384
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "rule_f90c4a3b",
+    "name": "全局兜底",
+    "name_en": "Global fallback",
+    "protocols": {
+      "chat": {
+        "levels": []
+      }
+    }
+  }
+]

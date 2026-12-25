@@ -1,0 +1,433 @@
+/* Mask under the floating composer area: covers only the composer column (aligned with the
+   composer's horizontal padding) and does not span the full width — beyond the right padding is the
+   scrollbar, which must stay uncovered. */
+.message-input-mask {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  height: var(--timeline-bottom-inset, 0);
+  background: var(--color-bg-primary);
+  z-index: 2;
+  pointer-events: none;
+}
+.history-sentinel { height: var(--size-0-25); }
+.history-loading, .history-end { text-align: center; color: var(--color-text-tertiary, #9e978d); font-size: var(--font-size-xs); padding: var(--space-3) 0; }
+/* Empty state */
+.empty-chat { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-20) var(--space-5); text-align: center; }
+.empty-chat .empty-icon { width: var(--size-10); height: var(--size-10); font-size: 2.5rem; color: var(--color-text-tertiary, #8b9098); margin-bottom: var(--space-3); }
+.empty-chat p { font-size: var(--font-size-lg); font-weight: 600; color: var(--color-text-secondary, #6e6860); margin: 0 0 var(--space-1); }
+.empty-chat span { font-size: var(--font-size-sm); color: var(--color-text-tertiary, #9e978d); }
+.msg { max-width: 100%; }
+.user-msg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  gap: var(--space-1);
+  overflow: visible;
+  /* Vertical slot the hover action row occupies under the bubble: 28px button + 4px row gap − 2px
+     negative margin. The row stays laid out (only its opacity changes) so hovering never shifts the
+     message; the mirror spacer above the bubble and the avatar's top offset both derive from this. */
+  --user-msg-actions-slot: calc(var(--size-7) + var(--space-1) - var(--space-0-5));
+}
+/* No action row, no slot: without this the avatar would still be pushed down for a spacer that
+   never renders (read-only hosts, or a message with neither copy nor edit nor withdraw). */
+.user-msg:not(:has(.user-msg-actions-spacer)) { --user-msg-actions-slot: 0px; }
+/* Height reservation bars: absolute and out of the document flow, only extending the message list's
+   scroll range downwards; their heights come per item from inline styles (each user message always
+   carries the same height) and the elements here have no default height. */
+.user-msg-pin {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  pointer-events: none;
+}
+.user-msg-main {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+/* The avatar keeps clear of the bubble's top edge, but the bubble is pushed down by the action-row
+   mirror spacer (`--user-msg-actions-slot`), and the avatar sits in the same flex row — without this
+   offset it would hang a slot's height above the bubble it belongs to. */
+.user-msg-main > .user-avatar {
+  margin-top: calc(var(--space-2-5) + var(--user-msg-actions-slot, 0px));
+}
+/* user-msg-body wraps the text bubble (including inline file chips), right aligned */
+.user-msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: calc(100% - var(--size-12));
+  margin-left: auto;
+}
+/* A right-aligned flex child can otherwise size to an unwrapped code line and spill left of the timeline. */
+.user-msg-editor { max-width: 100%; }
+/* Images have a separate row, aligned with the bubble column. Reserve the avatar column
+   horizontally; gallery height and wrapping never affect the bubble/avatar alignment. */
+.user-msg > .user-msg-images {
+  max-width: calc(100% - var(--size-8) - var(--space-3));
+  margin-right: calc(var(--size-8) + var(--space-3));
+}
+.user-msg-images > .image-gallery--compact {
+  max-width: min(var(--size-70), 100%);
+  justify-content: flex-end;
+}
+.user-msg--cover > .user-msg-images,
+.user-msg:has(.user-msg-edit-root.is-editing) > .user-msg-images {
+  max-width: 100%;
+  margin-right: 0;
+}
+.user-msg--editing .user-msg-body { max-width: 100%; align-items: stretch; width: 100%; }
+/* Inline composer for edit-and-resend (UserMessageEditor's internal state, observed via :has() — the
+   renderer only repaints when node rev changes, so the edit state never passes through it):
+   the bubble column drops the avatar reservation (calc(100% - 48px)) and fills the row width, with the
+   avatar giving way. */
+.user-msg-main:has(.user-msg-edit-root.is-editing) .user-msg-body {
+  max-width: 100%;
+  width: 100%;
+  align-items: stretch;
+}
+.user-msg-main:has(.user-msg-edit-root.is-editing) .user-avatar {
+  display: none;
+}
+/* Initial task in the subagent detail: a card filling the timeline width, no longer a right-aligned bubble. */
+.user-msg--cover {
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.user-msg--cover .user-msg-main {
+  justify-content: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.user-msg--cover .user-msg-body {
+  max-width: 100%;
+  width: 100%;
+  margin-left: 0;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.user-msg--cover .user-avatar { display: none; }
+.user-msg--cover .msg-bubble {
+  width: 100%;
+  max-width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.user-msg--cover .user-bubble::before { display: none; }
+.user-msg-edit-composer { width: 100%; }
+.user-msg:hover .user-msg-actions,
+.user-msg:focus-within .user-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.chat-msg-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--size-7);
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary, #9e978d);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-compact);
+  cursor: pointer;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.chat-msg-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.chat-msg-action:hover:not(:disabled) {
+  color: var(--color-primary, #3d7a6e);
+  background: var(--color-bg-secondary, #f5f4f0);
+}
+.chat-msg-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.rollback-spacer {
+  width: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  transition: height 0.28s ease;
+}
+.timeline-content {
+  width: 100%;
+  overflow: visible;
+}
+.breathing-spacer {
+  width: 100%;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.msg.ai-msg { display: block; }
+.user-avatar { width: var(--size-8); height: var(--size-8); border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; margin-top: var(--space-2-5); background: color-mix(in srgb, var(--color-text-secondary, #6e6860) 14%, var(--color-bg-tertiary, #eae5db)); color: var(--color-text-secondary, #6e6860); font-size: var(--font-size-lg); }
+.user-avatar .chat-icon { width: var(--size-4-5); height: var(--size-4-5); }
+/* user-msg is flex: the bubble is a flex item, so max-width limits its width and reserves avatar space */
+.msg-bubble { padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); line-height: 1.6; font-size: var(--font-size-md); word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; }
+.user-msg .msg-bubble { max-width: 100%; }
+/* Use the neutral surface for the unread bubble, including its tail and long-message fade. */
+.user-msg[data-unread="true"] .user-bubble {
+  --color-user-bubble-bg: var(--color-bg-secondary);
+  --color-user-bubble-border: var(--color-border-lighter);
+}
+.user-bubble {
+  position: relative;
+  border: 1px solid var(--color-user-bubble-border, #e8e2d8);
+  background: var(--color-user-bubble-bg, #f2eee6);
+  color: var(--color-user-bubble-text, #2d2a26);
+}
+/* Chat bubble tail: a small square rotated 45° that inherits the bubble background and border, joining the bubble border seamlessly. */
+.user-bubble::before {
+  content: '';
+  position: absolute;
+  top: 20px;
+  right: -5px;
+  width: var(--size-2);
+  height: var(--size-2);
+  background: var(--color-user-bubble-bg, #f2eee6);
+  border-right: 1px solid var(--color-user-bubble-border, #e8e2d8);
+  border-bottom: 1px solid var(--color-user-bubble-border, #e8e2d8);
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+/* AI replies are not bubbles: background/border/padding/radius are all removed and the content sits
+   directly on the conversation background. In dark mode the bubble background
+   (--color-bg-secondary #28282c) matches the code card fence, so keeping it would blur code blocks and
+   body text into one block; the borderless layout also lets the code cards' rounded surfaces stand
+   naturally. */
+.ai-bubble {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-primary, #2d2a26);
+  border: none;
+}
+/* AI answer body: a softer text colour in dark mode (falls back to the primary text colour in light mode, behaviour unchanged) */
+.ai-bubble :deep(.markdown-body) { color: var(--color-ai-text, var(--color-text-primary, #2d2a26)); }
+.tool-item { margin: 0 !important; width: 100%; box-sizing: border-box; }
+.exploration-child { width: 100%; min-width: 0; }
+.exploration-slots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  /* FLIP positioning anchor: leaving items are absolute and out of flow, referencing this container. */
+  position: relative;
+}
+.think-block { position: relative; width: 100%; box-sizing: border-box; margin-bottom: 0; }
+.think-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: var(--size-5-5);
+  padding: var(--space-0-5) 0;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--font-size-xs);
+  line-height: var(--font-size-xl);
+  color: var(--color-text-tertiary, #9e978d);
+  transition: color 0.2s;
+}
+.think-header:hover { color: var(--color-text-secondary, #6e6860); }
+.think-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  height: var(--size-4-5);
+  line-height: var(--font-size-xl);
+  color: inherit;
+}
+/* Labels retain the action emphasis while previews remain supporting context, including on hover. */
+.think-label { color: var(--color-text-secondary, #6e6860); }
+.think-preview-clip { color: var(--color-text-tertiary, #9e978d); }
+.think-icon {
+  display: block;
+  flex: none;
+  /* One step above the row icons (--size-3-5): the brain glyph's ink is lighter than the filled
+     icons beside it, at equal box size it still read small. 13px → 14px → 15px. */
+  width: var(--size-3-75);
+  height: var(--size-3-75);
+  /* Action icons share the label emphasis; previews remain secondary context. */
+  color: var(--color-text-secondary, #6e6860);
+}
+.think-timer {
+  flex: none;
+  height: var(--size-4-5);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-caption);
+  line-height: var(--font-size-xl);
+  opacity: 0.8;
+}
+/* "dot <-> arrow" toggle button: the dot has a fixed size and the arrow is stacked on the same axis —
+ * both share one centre, so switching never shifts them; the button width equals the dot width (no dead
+ * gap) and the horizontal gaps equal the header's flex gap, matching the separator layout of the other
+ * tools. */
+.think-toggle {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-3);
+}
+.think-toggle-dot {
+  display: block;
+  font-size: var(--font-size-xs);
+  line-height: var(--font-size-xs);
+  opacity: 0.6;
+}
+.think-toggle-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--size-3);
+  height: var(--size-3);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: transform 0.25s ease, opacity 0.15s;
+}
+.think-toggle.expanded .think-toggle-dot { opacity: 0; }
+.think-toggle.expanded .think-toggle-icon {
+  opacity: 0.6;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.think-header:hover .think-toggle-dot { opacity: 0; }
+.think-header:hover .think-toggle-icon { opacity: 0.6; }
+.think-block.streaming .think-label::before { content: ''; display: block; width: var(--size-1-5); height: var(--size-1-5); border-radius: 50%; background: var(--color-text-tertiary, #81858c); animation: think-pulse 1.4s ease-in-out infinite; }
+.think-preview {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--size-4-5);
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  line-height: var(--font-size-xl);
+  opacity: 0.7;
+  scrollbar-width: none;
+}
+.think-preview::-webkit-scrollbar { display: none; }
+.think-body { position: relative; margin-top: var(--space-1-5); }
+/* Height capped at 200 both while thinking and after finishing; the mask is a sibling of the scroll container, pinned to the top and bottom edges of the visible area. */
+.think-content {
+  max-height: var(--size-50);
+  padding: 0;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  font-size: 0.78125rem;
+  line-height: 1.6;
+  color: var(--color-text-tertiary, #9e978d);
+  opacity: 0.55;
+}
+.think-content :deep(p) { margin: 0 0 var(--space-1); }
+.think-content :deep(.markdown-body) { color: inherit; font-size: inherit; line-height: inherit; }
+.think-content::-webkit-scrollbar { width: var(--size-0-75); }
+.think-content::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: var(--radius-2xs); }
+.think-content.streaming { scroll-behavior: auto; }
+.think-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--size-5-5);
+  pointer-events: none;
+}
+.think-fade--top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--color-bg-primary, #fbfbfa), transparent);
+}
+.think-fade--bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--color-bg-primary, #fbfbfa), transparent);
+}
+@keyframes think-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.85); } }
+.inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  padding: var(--space-0-5) 0;
+  background: transparent;
+  color: var(--color-text-tertiary, #81858c);
+  font-size: 0.78125rem;
+  word-break: break-word;
+}
+.inline-error .error-main { color: var(--color-danger); }
+.inline-warning .chat-icon, .inline-error .chat-icon { width: var(--size-3); height: var(--size-3); flex-shrink: 0; margin-top: var(--space-0-5); }
+.inline-warning .chat-icon { color: #e6a700; }
+.inline-error .chat-icon { color: var(--color-danger); }
+/* Error details: with a detail the whole row is clickable (pointer), and clicking expands the exception type/stage/details */
+.error-detail-wrap.has-detail { cursor: pointer; }
+.error-detail-wrap { flex-wrap: wrap; }
+.error-toggle { display: inline-flex; align-items: center; justify-content: center; width: var(--size-4); height: var(--size-4); flex-shrink: 0; margin-top: var(--space-0-25); }
+.error-toggle-icon { width: var(--size-3); height: var(--size-3); transition: transform 0.15s ease; }
+/* The arrow is forced grey and does not reuse .chat-icon's error red */
+.error-detail-wrap .error-toggle-icon.chat-icon { color: var(--color-text-tertiary, #9e978d); }
+.error-toggle-icon.expanded { transform: rotate(90deg); }
+.error-detail { flex-basis: 100%; margin: var(--space-1) 0 var(--space-0-5) var(--space-5); padding: var(--space-2) var(--space-2-5); background: var(--color-bg-secondary, #f5f4f0); border-left: 1px solid var(--color-border-light, #e8e2d8); border-radius: var(--radius-xs); font-size: var(--font-size-xs); line-height: 1.5; }
+.error-detail-row { display: flex; gap: var(--space-2); margin-bottom: var(--space-1); }
+.error-detail-row:last-child { margin-bottom: 0; }
+.error-detail-label { flex-shrink: 0; width: var(--size-14); color: var(--color-text-tertiary, #9e978d); }
+.error-detail code { font-family: var(--font-mono, monospace); font-size: 0.71875rem; color: var(--color-text-secondary, #6b665d); word-break: break-all; }
+.error-detail pre { margin: 0; font-family: var(--font-mono, monospace); font-size: 0.71875rem; color: var(--color-text-secondary, #6b665d); white-space: pre-wrap; word-break: break-word; max-height: var(--size-60); overflow-y: auto; }
+/* LOADING transient rows are rendered and styled entirely by LoadingStatus. */
+.scroll-bottom-btn { position: absolute; left: 50%; bottom: calc(10px + var(--timeline-bottom-inset, 0px)); transform: translateX(-50%); z-index: 3; width: var(--size-9); height: var(--size-9); border: 1px solid var(--color-border, #ddd6c9); border-radius: 50%; background: var(--color-bg-primary, #faf8f4); color: var(--color-text-secondary, #6e6860); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.1); transition: all 0.15s; }
+.scroll-bottom-btn:hover { border-color: var(--color-primary, #3d7a6e); color: var(--color-primary, #3d7a6e); }
+.scroll-bottom-btn .chat-icon { width: var(--size-4); height: var(--size-4); }
+.fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+/* Child-card live stream disconnect notice bar */
+.live-disconnected-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-warning-bg, #fdf6ec);
+  border-bottom: 1px solid var(--color-warning, #b8863c);
+  font-size: var(--font-size-sm);
+  color: var(--color-warning, #b8863c);
+}
+.live-disconnected-btn {
+  padding: var(--space-0-75) var(--space-3);
+  border: 1px solid var(--color-warning, #b8863c);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-warning, #b8863c);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.live-disconnected-btn:hover {
+  opacity: 0.7;
+}
+
+.fork-divider { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-6) 0; color: var(--color-text-tertiary); }
+.fork-divider::before, .fork-divider::after { content: ""; flex: 1; border-top: 1px solid var(--color-border); }
+.fork-divider button { border: 0; background: none; color: var(--color-text-secondary); cursor: pointer; font: inherit; font-size: var(--font-size-xs); }
+.fork-divider button:hover { color: var(--color-primary); }
+
+/* Navigation moves keyboard focus for continuity without drawing a frame around conversation content. */
+[data-hv-key][tabindex="-1"]:focus,
+[data-hv="run-block-foot"]:focus { outline: none; }
+.fork-divider button:focus-visible { outline: none; color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }

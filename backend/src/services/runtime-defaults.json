@@ -1,0 +1,8 @@
+{
+  "max_iters": null,
+  "max_wall_s": 86400,
+  "max_retries": 10,
+  "model_timeout_s": 120,
+  "model_output_idle_timeout_s": 180,
+  "max_running_subagents": null
+}

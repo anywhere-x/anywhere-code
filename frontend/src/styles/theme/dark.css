@@ -1,0 +1,216 @@
+/** Anywhere dark theme: near-black surfaces with readable neutral text. */
+:root.dark {
+  /* Background hierarchy */
+  --color-bg-primary: #121214;
+  --color-bg-secondary: #1b1b1e;
+  --color-bg-tertiary: #252529;
+  --color-bg-muted: #171719;
+  --color-bg-hover: rgba(255, 255, 255, 0.055);
+  --color-bg-active: #2b2b30;
+  --color-bg-selected: #303037;
+  --color-bg-inverse: #f9fafb;
+  --color-sidebar-bg: #171719;
+  --color-sidebar-item-hover: #202023;
+  --color-sidebar-item-active: var(--color-bg-selected);
+  --color-sidebar-item-active-accent: #242630;
+
+  /* Text remains readable even on selected and raised surfaces. */
+  --color-text-primary: #e7e7eb;
+  --color-text-secondary: #bfc1c8;
+  --color-text-tertiary: #a0a3ad;
+  --color-scan: #ffffff;
+  --color-text-placeholder: #898d99;
+  --color-text-inverse: #121214;
+  --color-text-disabled: #626570;
+  --color-text-link: #679efe;
+  --color-text-link-hover: #8bb3fe;
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-border-light: rgba(255, 255, 255, 0.085);
+  --color-border-lighter: rgba(255, 255, 255, 0.055);
+  --color-border-dark: rgba(255, 255, 255, 0.17);
+  --color-border-focus: #679efe;
+
+  --color-ai-avatar-start: #679efe;
+  --color-ai-avatar-end: #4176e6;
+  --color-primary: #679efe;
+  --color-primary-light: #8bb3fe;
+  --color-primary-lighter: #a8c4fe;
+  --color-primary-dark: #5686fe;
+  --color-primary-darker: #4176e6;
+  --color-primary-bg: var(--color-bg-secondary);
+  --color-primary-bg-hover: var(--color-bg-tertiary);
+
+  --color-user-bubble-bg: #202a3b;
+  --color-user-bubble-text: var(--color-text-primary);
+  --color-user-bubble-border: rgba(103, 158, 254, 0.2);
+  --color-inline-code-bg: var(--color-bg-tertiary);
+  --color-inline-code-text: var(--color-text-primary);
+  --color-inline-code-border: var(--color-border-light);
+  --color-ai-text: var(--color-text-primary);
+  --color-composer-bg: var(--color-bg-secondary);
+  --color-composer-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.22);
+  --color-selector-bg: var(--color-bg-tertiary);
+
+  /* Functional colors retain their existing semantic values. */
+  --color-success: #4ade80;
+  --color-success-light: #86efac;
+  --color-success-dark: #22c55e;
+  --color-success-bg: #14261a;
+  /* Git tree annotations (file names): modified green, untracked vermilion, mixed blend. */
+  --color-git-modified: #4ade80;
+  --color-git-untracked: #ff7866;
+  --color-git-mixed: #fbbf24;
+  --color-warning: #fbbf24;
+  --color-warning-light: #fcd34d;
+  --color-warning-dark: #f59e0b;
+  --color-warning-bg: #2a2419;
+  --color-danger: #f87171;
+  --color-danger-light: #fca5a5;
+  --color-danger-dark: #ef4444;
+  --color-danger-bg: #2a1c1b;
+  --color-info: #adb2b8;
+  --color-info-light: #cfd3d6;
+  --color-info-dark: #81858c;
+  --color-info-bg: var(--color-bg-secondary);
+
+  /* ===== Subagent colour =====
+     The one purple of the subagent lifecycle: the dispatch row's magic wand (a worker is conjured up) and the
+     inbox rows that carry a subagent's words back (mid-way report / final result). Head and tail of the same
+     story, so they share one hue. Dark theme lifts it to a pale lavender so it stays distinct on near-black surfaces. */
+  --color-subagent: #c4b5fd;
+
+  --color-code-block-bg: #0e0e11;
+  --color-code-block-head: var(--color-bg-muted);
+  --color-code-block-text: var(--color-text-primary);
+  --color-code-block-lang: var(--color-text-secondary);
+  --color-code-block-border: var(--color-border-light);
+  --color-code-block-copy-hover: var(--color-bg-hover);
+  --color-code-bg: var(--color-code-block-bg);
+  --color-code-text: var(--color-text-primary);
+  --color-code-comment: var(--color-text-tertiary);
+  --color-code-keyword: #ff7b72;
+  --color-code-string: #a5d6ff;
+  --color-code-number: #79c0ff;
+  --color-code-function: #d2a8ff;
+  --color-think-bg: var(--color-bg-muted);
+  --color-think-border: var(--color-border-light);
+  --color-think-text: var(--color-text-secondary);
+  --color-deep-think-bg: #30240d;
+  --color-deep-think-border: #f59e0b;
+  --color-deep-think-text: #f3d8a6;
+  --color-tool-bg: var(--color-bg-muted);
+  --color-tool-border: var(--color-border);
+  --color-tool-text: var(--color-text-secondary);
+  --color-tool-success: #4ade80;
+  --color-tool-error: #f87171;
+  --color-shell-bg: var(--color-bg-primary);
+  --color-shell-border: var(--color-border-light);
+  --color-shell-header: var(--color-bg-muted);
+  --color-shell-text: var(--color-text-primary);
+  --color-shell-prompt: #4ade80;
+  --color-shell-command: var(--color-text-secondary);
+  --color-file-bg: var(--color-bg-secondary);
+  --color-file-border: var(--color-border);
+  --color-file-text: #a8c4fe;
+  --scrollbar-bg: transparent;
+  --scrollbar-thumb: #3a3a43;
+  --scrollbar-thumb-hover: #565964;
+
+  --color-text: var(--color-text-primary);
+  --color-bg-subtle: var(--color-bg-muted);
+  --color-bg-base: var(--color-bg-primary);
+  --color-bg-interactive: var(--color-bg-hover);
+  --color-border-secondary: var(--color-border-light);
+  --border-width-base: 1px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-xl: 0 18px 44px rgba(0, 0, 0, 0.40);
+  --overlay-color: rgba(0, 0, 0, 0.68);
+  --overlay-color-light: rgba(0, 0, 0, 0.44);
+  --hljs-background: var(--color-code-block-bg);
+  --hljs-color: var(--color-text-primary);
+  --hljs-comment: var(--color-text-tertiary);
+  --hljs-keyword: #f87171;
+  --hljs-string: #a9c7a9;
+  --hljs-number: #79c0ff;
+  --hljs-function: #c7b3e5;
+  --hljs-variable: #fbbf24;
+  --hljs-title: #c7b3e5;
+
+  /* Element surfaces and text share the same semantic palette. */
+  --el-color-primary: #679efe;
+  --el-color-primary-light-3: #8bb3fe;
+  --el-color-primary-light-5: #a8c4fe;
+  --el-color-primary-light-7: #c9dbfe;
+  --el-color-primary-light-8: #dce8fe;
+  --el-color-primary-light-9: var(--color-primary-bg);
+  --el-color-primary-dark-2: #5686fe;
+  --el-bg-color: var(--color-bg-primary);
+  --el-bg-color-page: var(--color-bg-muted);
+  --el-bg-color-overlay: var(--color-bg-secondary);
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-tertiary);
+  --el-text-color-placeholder: var(--color-text-placeholder);
+  --el-text-color-disabled: var(--color-text-disabled);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border-light);
+  --el-border-color-lighter: var(--color-border-lighter);
+  --el-border-color-extra-light: rgba(255, 255, 255, 0.035);
+  --el-border-color-dark: var(--color-border-dark);
+  --el-border-color-darker: rgba(255, 255, 255, 0.2);
+  --el-fill-color: var(--color-bg-tertiary);
+  --el-fill-color-blank: var(--color-bg-muted);
+  --el-fill-color-light: var(--color-bg-secondary);
+  --el-fill-color-lighter: var(--color-bg-muted);
+  --el-fill-color-extra-light: var(--color-bg-primary);
+  --el-fill-color-dark: var(--color-bg-active);
+  --el-fill-color-darker: var(--color-bg-selected);
+  --el-fill-color-disabled: var(--color-bg-tertiary);
+
+  --md-color-scheme: dark;
+  --md-color-primary: var(--color-primary);
+  --md-color-error: var(--color-danger);
+  --md-color-text: var(--color-text-primary);
+  --md-color-text-heavy: var(--color-text-primary);
+  --md-color-text-light: var(--color-text-secondary);
+  --md-color-text-ignore: var(--color-text-tertiary);
+  --md-font-size: var(--font-size-sm);
+  --md-font-size-s: var(--font-size-xs);
+  --md-font-size-l: var(--font-size-md);
+  --md-font-size-xs: var(--font-size-xxs);
+  --md-font-size-h1: var(--font-size-xl);
+  --md-font-size-h2: var(--font-size-lg);
+  --md-font-size-h4: var(--font-size-md);
+  --md-font-size-code: var(--font-size-sm);
+  --md-font-size-math: 1.1em;
+  --md-color-bg-light: var(--color-bg-primary);
+  --md-color-bg: var(--color-bg-secondary);
+  --md-color-bg-heavy: var(--color-bg-tertiary);
+  --md-color-bg-dark: var(--color-bg-active);
+  --md-color-bg-mask: var(--overlay-color-light);
+  --md-color-loading-mask: rgba(0, 0, 0, 0.36);
+  --md-bd: 1px solid var(--color-border);
+  --md-radius: var(--radius-md);
+  --md-radius-s: var(--radius-sm);
+  --md-radius-l: var(--radius-lg);
+  --md-color-fence: var(--color-bg-secondary);
+  --md-color-hover: var(--color-bg-hover);
+  --md-chrome-bg: rgba(27, 27, 30, 0.96);
+  --md-chrome-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --md-radius-xl: var(--radius-md);
+  --md-radius-dialog: var(--radius-lg);
+  --md-scroll-track: var(--scrollbar-bg);
+  --md-scroll-thumb: var(--scrollbar-thumb);
+  --md-scroll-thumb-hover: var(--scrollbar-thumb-hover);
+  --md-shadow: var(--shadow-md);
+}
+
+/* Element's primary disabled defaults use light-5, which is intentionally bright for accents.
+   Override the disabled slots on the button so accent changes keep inactive actions subdued. */
+.dark .el-button--primary {
+  --el-button-disabled-bg-color: color-mix(in srgb, var(--color-primary) 8%, var(--color-bg-secondary));
+  --el-button-disabled-border-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-bg-tertiary));
+  --el-button-disabled-text-color: color-mix(in srgb, var(--color-text-tertiary) 75%, var(--color-text-disabled));
+}

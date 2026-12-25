@@ -1,0 +1,7 @@
+# Bilingual-pair consistency record for docs/guide/input-reference-syntax.md (.agents/skills/bilingual-docs/SKILL.md): per heading section,
+# a hash of its English and Chinese prose outside code blocks.
+# After editing either side, bring the other along and re-record with:
+#   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/input-reference-syntax.md
+/input-and-markdown-reference-syntax:
+  en: 66fea40476fdd2bd
+  zh: 4bee5c3425808f79

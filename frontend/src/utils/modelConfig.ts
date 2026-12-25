@@ -1,0 +1,18 @@
+import { hasMessage, t } from '../composables/useLocale'
+/** Selection and display over saved model names; no global model-name rules. */
+export interface ThinkingOption { value: string; label: string }
+export function clampThinkingToOptions(
+  options: ThinkingOption[],
+  candidate: string,
+): string {
+  if (candidate === "") return "";
+  if (options.length === 0) return "off";
+  if (options.some((option) => option.value === candidate)) return candidate;
+  return options[0]?.value || "off";
+}
+
+/** Translation is only a view of a declared name, never a replacement identity. */
+export function thinkingNameLabel(name: string): string {
+  const key = `chat.model.effort.${name}`
+  return hasMessage(key) ? t(key) : name
+}

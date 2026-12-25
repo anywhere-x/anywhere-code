@@ -1,0 +1,332 @@
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  height: var(--app-content-height, 100vh);
+  width: 100vw;
+  background: var(--color-bg-primary);
+  overflow: hidden;
+}
+:global(:root[data-window-env="win32"]) .settings-page {
+  --settings-sidenav-top: var(--space-2);
+}
+/* DesktopTitlebar supplies the shared top strip; native and application controls
+   reserve their own no-drag regions independently of the page layout. */
+.settings-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--color-bg-primary);
+  overflow: hidden;
+}
+/* Sidebar geometry aligned with the home page's .sidebar (width 280 + padding 6/12), so the logo header and the boundary do not jitter when switching pages */
+.settings-sidenav {
+  display: flex;
+  flex-direction: column;
+  width: var(--size-70);
+  flex-shrink: 0;
+  border-right: 1px solid var(--color-border-light, #e8e2d8);
+  background: var(--color-bg-sidebar, var(--color-bg-secondary, #f7f4ee));
+  padding: var(--space-1-5) var(--space-3);
+  /* Top spacing: the macOS traffic lights + the settings page's drag hot zone float above it */
+  padding-top: var(--settings-sidenav-top, var(--space-10));
+  box-sizing: border-box;
+  user-select: none;
+  /* Desktop fused title bar: the left column's blank area can drag the window (the traffic lights float above it), and interactive elements restore no-drag. */
+  -webkit-app-region: drag;
+}
+.settings-sidenav :is(button, input, a, .el-select, .el-switch) {
+  -webkit-app-region: no-drag;
+}
+.nav-back {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2-25) var(--space-3);
+  margin-bottom: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary, #2d2a26);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.nav-back:hover {
+  background: var(--color-bg-hover, #ece7dd);
+}
+.nav-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.nav-group {
+  padding: var(--space-3) 0 var(--space-2);
+}
+.nav-group + .nav-group {
+  padding-top: var(--space-4-5);
+}
+.nav-group-title {
+  margin: 0 var(--space-3) var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.nav-group .nav-item + .nav-item {
+  margin-top: var(--space-0-5);
+}
+/* Aligned with the conversation sidebar's .nav-item spec: gap 8 / 16px icon / secondary text (primary on hover) */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.nav-item .el-icon {
+  font-size: var(--font-size-lg);
+}
+.nav-item:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.nav-item.active {
+  background: color-mix(in srgb, var(--color-primary, #59677d) 14%, transparent);
+  color: var(--color-primary, #59677d);
+  font-weight: 600;
+}
+.nav-bottom {
+  flex-shrink: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-light, #e8e2d8);
+}
+/* Desktop notification switch row (the same bottom preference area as the theme switch, rendered on desktop only) */
+.notify-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-1-5);
+}
+.notify-toggle-label {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-6);
+  box-sizing: border-box;
+}
+.settings-content {
+  max-width: var(--size-225);
+  margin: 0 auto;
+}
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* win: the top-right "new" button yields to the WCO system window controls (0 on web/darwin, so it has no effect) */
+  padding-right: var(--tb-right, 0);
+  margin-bottom: var(--space-5);
+}
+/* Filler drag hot zone between the title and the add button (the same structure as the conversation page's status bar) */
+.settings-header-fill {
+  flex: 1;
+  height: var(--size-8);
+}
+.settings-header h2 {
+  color: var(--color-text-primary, #2d2a26);
+  font-size: var(--font-size-heading);
+  font-weight: 700;
+}
+
+.settings-preferences-page .settings-main {
+  padding: var(--space-10) var(--space-10) var(--space-16);
+}
+.settings-preferences-page .settings-content {
+  max-width: var(--size-240);
+}
+.settings-preferences-page .settings-header {
+  margin-bottom: var(--space-8);
+}
+.settings-preferences-page .settings-header h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-semibold);
+}
+@media (max-width: 1000px) {
+  .settings-preferences-page .settings-main { padding: var(--space-8) var(--space-6); }
+}
+@media (max-width: 760px) {
+  .settings-preferences-page .settings-main { padding: var(--space-8) var(--space-4); }
+  .settings-preferences-page .settings-sidenav { width: var(--size-50); }
+}
+
+.settings-resource-page .settings-main {
+  padding: var(--space-10) var(--space-10) var(--space-16);
+}
+.settings-resource-page .settings-content {
+  max-width: var(--size-280);
+}
+.settings-resource-page .settings-header {
+  gap: var(--space-3);
+  margin-bottom: var(--space-7);
+}
+.settings-resource-page .settings-header h2 {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+}
+.settings-resource-page .settings-heading {
+  min-width: 0;
+}
+.settings-resource-page .settings-heading p {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.settings-resource-page .settings-header-fill {
+  align-self: stretch;
+  min-width: var(--size-3);
+}
+.settings-resource-page .settings-header > .el-button {
+  flex-shrink: 0;
+  margin-left: 0;
+}
+.settings-resource-page .settings-main:focus {
+  outline: none;
+}
+.settings-resource-page .settings-content :deep(.el-button) {
+  border-radius: var(--radius-compact);
+  box-shadow: none;
+  font-size: var(--font-size-xs);
+}
+.settings-resource-page .settings-content :deep(.el-tag) {
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-caption);
+}
+.settings-resource-page .settings-content :deep(.empty-state) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3-5);
+  min-height: var(--size-60);
+  padding: var(--space-12) var(--space-6);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+.settings-resource-page .settings-content :deep(.empty-state p) {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.settings-resource-page .settings-content :deep(.empty-icon) {
+  color: var(--color-text-placeholder);
+  font-size: var(--font-size-hero);
+}
+.settings-load-error {
+  margin-bottom: var(--space-5);
+}
+.settings-loading {
+  padding: var(--space-18) var(--space-6);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+.settings-panels {
+  min-width: 0;
+}
+@media (max-width: 1200px) {
+  .settings-resource-page .settings-main {
+    padding: var(--space-8) var(--space-6) var(--space-12);
+  }
+}
+@media (max-width: 760px) {
+  .settings-resource-page .settings-main {
+    padding: var(--space-8) var(--space-4);
+  }
+  .settings-resource-page .settings-header {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5-5);
+  }
+  .settings-resource-page .settings-heading {
+    flex-basis: 100%;
+  }
+
+  .settings-layout { flex-direction: column; }
+  .settings-page .settings-sidenav {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    /* Preserve the fused desktop title strip above all interactive controls. */
+    padding: var(--settings-sidenav-top, var(--space-10)) var(--space-3) var(--space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-light);
+  }
+  .nav-back { width: auto; margin: 0; white-space: nowrap; }
+  .nav-menu {
+    min-width: 0;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scroll-padding-inline: var(--space-1);
+    -webkit-app-region: no-drag;
+  }
+  .nav-group, .nav-group + .nav-group {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--space-0-5);
+    padding: 0;
+  }
+  /* Keep section names available to aria-labelledby without consuming a row. */
+  .nav-group-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nav-item { width: auto; flex: 0 0 auto; white-space: nowrap; }
+  .nav-group .nav-item + .nav-item { margin-top: 0; }
+  .nav-item:focus-visible, .nav-back:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  .nav-bottom { grid-column: 1 / -1; padding: 0; border-top: 0; }
+  .nav-bottom:empty { display: none; }
+  .notify-toggle { justify-content: flex-start; gap: var(--space-3); margin-top: 0; }
+  .settings-page .settings-main {
+    width: 100%;
+    min-height: 0;
+    padding: var(--space-5) var(--space-4);
+  }
+}

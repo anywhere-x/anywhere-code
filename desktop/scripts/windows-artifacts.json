@@ -1,0 +1,12 @@
+{
+  "electron": {
+    "version": "44.4.4",
+    "archive": "electron-v44.4.4-win32-x64.zip",
+    "sha256": "47a3097f1e14030c99937a5ff9534446f44cf0c0032b88f2466360bab4ca9cdc"
+  },
+  "python": {
+    "archive_sha256": "f05531bff16fa77b53be0776587b97b466070e768e6d5920894de988bdcd547a",
+    "windowless_binary": "python/pythonw.exe",
+    "windowless_sha256": "d7e7c81b0c0b4cd0dcff64ae4fca6f8455bf99a99c6288bf0721ada76516c998"
+  }
+}
