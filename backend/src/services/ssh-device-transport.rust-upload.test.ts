@@ -1,32 +1,47 @@
 /**
- * The Rust archive upload for an ordinary SSH host, RUN rather than string-matched.
+ * The Rust package upload for an ordinary SSH host, RUN rather than string-matched.
  *
- * `uploadRustRuntime` in `ssh-device-transport.ts` sends one POSIX shell
- * script over the exec channel and streams the archive into its stdin. The
- * tests here drive the REAL exported function through a fake `ssh2` `Client`
- * whose `exec` starts a real `/bin/sh -c <text>` child and wires the channel
- * to its stdin/stdout/stderr — so the production `commandResult` (with its
- * `createReadStream` → `pipeline` → channel archive streaming) is exercised
- * end to end, and every assertion is on what actually landed on disk.
+ * `uploadRustRuntime` in `ssh-device-transport.ts` sends ONE remote script — the real
+ * `anywhere-device-package-publish` — and streams the archive into its stdin. The tests here drive the
+ * REAL exported function over a REAL SSH transport: the ssh2 client, the host-key pin, the password
+ * authentication of `connectSsh`, and the exec request the product composes. The host is an ssh2 server
+ * that, for this suite only, does what a real one does with an exec: it runs the request's text with a
+ * real `/bin/sh -c` child and wires the channel to that child's stdin/stdout/stderr. So the product's
+ * streaming of the archive, its reading of the exit status, and the script's own work are exercised end
+ * to end, and the assertions are on what actually landed on disk.
  *
- * Linux, on a Mac. The script insists on Linux x64 with glibc 2.28 and uses
- * GNU tools; a Linux host needs none of this. Here a private `tools/` on PATH
- * carries stand-ins for exactly the GNU invocations the script makes:
- * `uname`, `getconf`, `stat -c`, `sha256sum`, and `mv -T -n` (whose skip
- * returns 0 — the very behaviour the script must not trust). Everything
- * else — tar, mktemp, cmp, the modes, the cleanup, the bytes — is real.
+ * WHY THE SCRIPT IS RUN FOR REAL HERE. Design B.3 moved the upload into a script. What that script
+ * guarantees — the exact store layout, the modes, the two markers, never overwriting a package that is
+ * already there, never repairing one that was tampered with, leaving no staging behind — is checked below
+ * against the bytes on disk, exactly as it was for the product-side script it replaced. Those guarantees
+ * did not change; only where the shell text lives did.
+ *
+ * Linux, on a Mac. The script insists on Linux x64 with glibc 2.28 and uses GNU tools and `flock`; a
+ * Linux host needs none of this. Here a private `tools/` on PATH carries stand-ins for exactly the
+ * invocations the script makes: `uname`, `getconf`, `stat -c`, `sha256sum`, `readlink -f`, and `flock`
+ * (free: a single test process holds no other lock). Everything else — tar, mktemp, cmp, the modes,
+ * the cleanup, the bytes — is real. The script finds the account's home through the seam its authors
+ * provide for exactly this, `ANYWHERE_DEVICE_ACCOUNT_HOME_TEST`, because a Mac has no `getent`; every
+ * owner, mode and link check still runs on the directory it names.
+ *
+ * WHAT IS THE FIXTURE'S AND WHAT IS THE PRODUCT'S. Two rewrites are made to the copy of the request
+ * the server EXECUTES, and never to the request the product sent: the system PATH literal is replaced
+ * by one with the stand-ins in front, and the account-home seam is set. The request itself — its shape,
+ * the script it names, its two arguments, the archive on its stdin — is asserted on as the product
+ * composed it, from `commands`, which records it untouched.
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { chmod, copyFile, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { EventEmitter } from "node:events";
+import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Duplex } from "node:stream";
-import type { Client, ClientChannel } from "ssh2";
+import { Server, utils, type Connection } from "ssh2";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
-import { readRustDeviceArtifact, rustRuntimeUploadScript, uploadRustRuntime } from "./ssh-device-transport";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { parseRemoteScriptRequest, type RemoteScriptRequest } from "../test-utils/remote-script-request";
+import { remoteScript } from "./remote-device-scripts-registry";
+import { connectSsh, readRustDeviceArtifact, uploadRustRuntime, type RustDeviceArtifact } from "./ssh-device-transport";
 
 const run = promisify(execFile);
 // These fixtures execute /bin/sh and verify POSIX filesystem modes on the test host.
@@ -35,14 +50,23 @@ const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).diges
 
 const scratches = new Set<string>();
 const spawned = new Set<ChildProcess>();
+const servers: Array<{ server: Server; sockets: Set<Connection> }> = [];
 afterEach(async () => {
   for (const child of spawned) { try { child.kill("SIGKILL"); } catch { /* already gone */ } }
   spawned.clear();
+  for (const { server, sockets } of servers) {
+    for (const socket of sockets) socket.end();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  servers.length = 0;
   for (const dir of scratches) await rm(dir, { recursive: true, force: true });
   scratches.clear();
 });
 
 const deviceBytes = Buffer.from("#!/bin/sh\necho this is not the real executor; only its bytes matter\n");
+/** The one system PATH the scripts fix for themselves; the fixture puts its stand-ins in front of it. */
+const systemPath = "/usr/sbin:/usr/bin:/sbin:/bin";
+const password = "fixture-password";
 
 /**
  * A private Linux-shaped account: an isolated HOME, the GNU stand-ins, and a
@@ -56,30 +80,38 @@ async function host() {
   const standIns: Record<string, string> = {
     uname: '#!/bin/sh\n[ "$1" = -s ] && printf "Linux\\n" || printf "x86_64\\n"\n',
     getconf: '#!/bin/sh\nprintf "glibc 2.28\\n"\n',
-    // GNU `stat -c FMT FILE`: %a is the permission bits, %s the size, %u the uid.
-    stat: '#!/bin/sh\nexec /usr/bin/stat -f "$(printf \'%s\' "$2" | sed -e \'s/%a/%Lp/g\' -e \'s/%s/%z/g\' -e \'s/%u/%u/g\')" "$3"\n',
+    // GNU `stat -c FMT FILE`, for the five formats the script and the fragments it inlines use. BSD
+    // `stat -f`: %Lp permission bits, %z size, %u uid.
+    stat: '#!/bin/sh\nfmt="$2"; file="$3"\ncase "$fmt" in\n'
+      + "  '%u') exec /usr/bin/stat -f '%u' \"$file\" ;;\n"
+      + "  '%a') exec /usr/bin/stat -f '%Lp' \"$file\" ;;\n"
+      + "  '%s') exec /usr/bin/stat -f '%z' \"$file\" ;;\n"
+      + "  '%u:%a') exec /usr/bin/stat -f '%u:%Lp' \"$file\" ;;\n"
+      + "  '%u:%a:%s') exec /usr/bin/stat -f '%u:%Lp:%z' \"$file\" ;;\n"
+      + '  *) exit 1 ;;\nesac\n',
     // GNU `sha256sum` prints `<hex>  -` for stdin and `<hex>  <file>` for a file. The script only reads field 1.
     sha256sum: '#!/bin/sh\nif [ $# -eq 0 ]; then cat | /usr/bin/shasum -a 256 | cut -d " " -f 1 | sed \'s/$/  -/\'; else for f in "$@"; do printf \'%s  %s\\n\' "$(/usr/bin/shasum -a 256 "$f" | cut -d " " -f 1)" "$f"; done; fi\n',
-    // GNU `mv -T -n SRC DST`, honouring the flags it is given: `-n` means an existing DST (or a
-    // dangling link at DST) is SKIPPED with exit 0 — the behaviour the script must not trust on its
-    // own; without `-n` GNU mv would move SRC INTO DST (a directory) or refuse, never atomically
-    // replace it with -T. `-T` is accepted (macOS mv has no -T; rename is already "no-target").
-    mv: '#!/bin/sh\nno_clobber=false; while [ $# -gt 2 ]; do case "$1" in -T) shift;; -n) no_clobber=true; shift;; --) shift; break;; *) break;; esac; done\n'
-      + 'if $no_clobber && { [ -e "$2" ] || [ -L "$2" ]; }; then exit 0; fi\nexec /bin/mv "$1" "$2"\n',
+    // GNU `readlink -f`: the physical path with every link resolved. macOS has realpath(1) for exactly that.
+    readlink: '#!/bin/sh\n[ "$1" = -f ] && exec /bin/realpath "$2"\nexec /usr/bin/readlink "$@"\n',
+    // A single test process holds no other lock, so the account is never contended. It is "held" by
+    // this shell and so released when the script exits, as a real flock would be.
+    flock: '#!/bin/sh\nexit 0\n',
   };
   // Linux provides these GNU commands with the interface the real script uses.
   if (process.platform === "linux") {
     delete standIns.stat;
     delete standIns.sha256sum;
+    delete standIns.readlink;
   }
   for (const [name, body] of Object.entries(standIns)) await writeFile(path.join(tools, name), body, { mode: 0o700 });
-  const env = { HOME: home, PATH: tools + ":/usr/bin:/bin", LC_ALL: "C" };
+  const env = { HOME: home, PATH: tools + ":" + systemPath, LC_ALL: "C" };
   const base = path.join(home, ".local", "share", "anywhere-device-runtime");
   return { scratch, home, tools, env, base };
 }
+type Host = Awaited<ReturnType<typeof host>>;
 
 /** Build a real archive from the given package tree, with the exact members the builder writes. */
-async function archiveOf(h: Awaited<ReturnType<typeof host>>, members: string[], source = path.join(h.scratch, "pkg"), extra: Record<string, string> = {}) {
+async function archiveOf(h: Host, members: string[], source = path.join(h.scratch, "pkg"), extra: Record<string, string> = {}) {
   await mkdir(path.join(source, "bin"), { recursive: true });
   await writeFile(path.join(source, "bin", "anywhere-device"), deviceBytes, { mode: 0o755 });
   await writeFile(path.join(source, "manifest.json"), '{"schemaVersion":1}\n');
@@ -89,92 +121,170 @@ async function archiveOf(h: Awaited<ReturnType<typeof host>>, members: string[],
   return archive;
 }
 
-function artifactOf(archive: string, deviceSha256 = sha(deviceBytes)) {
+function artifactOf(archive: string, deviceSha256 = sha(deviceBytes)): RustDeviceArtifact {
   return { archive, digest: "", minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceSha256 };
 }
 
 /** An `RustDeviceArtifact` whose digest is the archive's real SHA-256, as `readRustDeviceArtifact` would produce. */
-async function verifiedArtifact(archive: string, deviceSha256 = sha(deviceBytes)) {
-  const artifact = artifactOf(archive, deviceSha256);
-  return { ...artifact, digest: sha(await readFile(archive)) };
+async function verifiedArtifact(archive: string, deviceSha256 = sha(deviceBytes)): Promise<RustDeviceArtifact> {
+  return { ...artifactOf(archive, deviceSha256), digest: sha(await readFile(archive)) };
 }
 
 /**
- * An ssh2 `Client` whose `exec` runs the request text the way the remote login
- * shell does — `/bin/sh -c '<text>'` — and binds the channel to that child.
- * What is written to the channel's stdin reaches the script; the script's
- * stdout/stderr and exit status come back on the channel.
+ * An ssh2 server that stands in for the remote host and RUNS what it is asked to.
+ *
+ * Every exec is recorded untouched in `commands`. Its text is then run the way a remote login shell
+ * would run it — `/bin/sh -c '<text>'` — with the channel bound to that child: what the product writes
+ * on the channel's stdin reaches the script, and the script's stdout/stderr and exit status come back.
+ * Only the copy handed to the child carries the two rewrites the header describes.
  */
-function fakeSsh(h: Awaited<ReturnType<typeof host>>) {
-  const client = new EventEmitter() as unknown as Client;
-  const requests: string[] = [];
-  return Object.assign(client, {
-    requests,
-    exec: (text: string, _options: unknown, callback: (error: Error | undefined, channel?: ClientChannel) => void) => {
-      requests.push(text);
-      const child = spawn("/bin/sh", ["-c", text], { env: h.env, stdio: ["pipe", "pipe", "pipe"] });
+async function runningHost(h: Host) {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" },
+    publicKeyEncoding: { type: "pkcs1", format: "pem" } });
+  const key = utils.parseKey(privateKey);
+  if (key instanceof Error || Array.isArray(key)) throw new Error("Could not construct the fixture host key");
+  const hostKeyFingerprint = "SHA256:" + createHash("sha256").update(key.getPublicSSH()).digest("base64").replace(/=+$/, "");
+  const sockets = new Set<Connection>();
+  const commands: string[] = [];
+  /** Everything that reached a script on stdin, per request: the archive, whole. */
+  const stdinOf: Buffer[][] = [];
+  const server = new Server({ hostKeys: [privateKey] }, (client) => {
+    sockets.add(client);
+    client.on("error", () => undefined);
+    client.once("close", () => sockets.delete(client));
+    client.on("authentication", (ctx) => {
+      if (ctx.method !== "password") { ctx.reject(["password"]); return; }
+      if (ctx.username === "fixture" && ctx.password === password) ctx.accept();
+      else ctx.reject(["password"]);
+    });
+    client.on("session", (accept) => accept().on("exec", (open, reject, info) => {
+      commands.push(info.command);
+      const parsed = parseRemoteScriptRequest(info.command);
+      // Anything that is not one remote-script request is refused, so a stray command never runs here.
+      if (!parsed) { reject(); return; }
+      const run = info.command.replaceAll(systemPath, `${h.tools}:${systemPath}`)
+        .replace('"HOME=$HOME"', '"HOME=$HOME" "ANYWHERE_DEVICE_ACCOUNT_HOME_TEST=$HOME"');
+      const child = spawn("/bin/sh", ["-c", run], { env: h.env, stdio: ["pipe", "pipe", "pipe"] });
       spawned.add(child);
       child.once("close", () => spawned.delete(child));
-      const stream = new Duplex({
-        write(chunk: Buffer, _encoding, callback) { child.stdin.write(chunk, callback); },
-        read() { /* the child pushes; nothing is pulled */ },
-        final(callback) { child.stdin.end(); callback(); },
-      });
-      // ssh2 types stderr as Readable; it is a Duplex at run time, so the child's stderr is piped into the same object.
-      const stderr = new Duplex({ write(_chunk: Buffer, _encoding, callback) { callback(); }, read() { /* drained by commandResult */ } });
-      const channel = Object.assign(stream, { stderr }) as unknown as ClientChannel;
-      child.stdout.pipe(stream, { end: false });
-      child.stderr.pipe(stderr, { end: false });
+      const received: Buffer[] = [];
+      stdinOf.push(received);
+      child.stdout.once("data", () => undefined);
+      const channel = open();
+      channel.on("data", (chunk: Buffer) => { received.push(Buffer.from(chunk)); child.stdin.write(chunk); });
+      channel.once("end", () => child.stdin.end());
+      // An upload refused before it reads closes its stdin early; the child's write side must not keep it alive.
       child.stdin.on("error", () => undefined);
-      child.once("close", (code) => { stream.emit("close", code ?? undefined); });
-      child.once("error", callback);
-      child.once("spawn", () => { child.off("error", callback); callback(undefined, channel); });
-    },
+      channel.stderr.on("data", () => undefined);
+      let size = 0;
+      child.stdout.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 64 * 1024) { channel.destroy(); return; }
+        channel.stdout.write(chunk);
+      });
+      child.stderr.on("data", (chunk: Buffer) => channel.stderr.write(chunk));
+      child.once("error", () => { reject(); });
+      child.once("close", (code) => { channel.exit(code ?? 1); channel.end(); });
+    }));
   });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  servers.push({ server, sockets });
+  return {
+    commands, stdinOf,
+    config: { host: "127.0.0.1", port: (server.address() as { port: number }).port, username: "fixture", host_key_fingerprint: hostKeyFingerprint },
+  };
+}
+type RunningHost = Awaited<ReturnType<typeof runningHost>>;
+
+/** A pinned, authenticated Client from the real `connectSsh`: the only way the product pins one. */
+async function pinnedClient(server: RunningHost) {
+  const ssh = await connectSsh(server.config, password, new AbortController().signal);
+  // The product's rule is one request per connection; a test's own teardown must not outlive the process.
+  servers.push({ server: { close: (cb: () => void) => { ssh.end(); cb(); } } as unknown as Server, sockets: new Set() });
+  return ssh;
 }
 
 const mode = async (file: string) => ((await stat(file)).mode & 0o777).toString(8);
 const entries = async (directory: string) => (await readdir(directory)).sort();
 const stagesOf = async (base: string) => (await entries(base)).filter(name => name.startsWith(".upload-rust."));
 
-describe("the upload script is one sh request that names no interpreter", () => {
-  it("has no node, no .cjs and no module path, and is deterministic", () => {
-    const artifact = { ...artifactOf("fixture-only.tgz"), digest: "a".repeat(64) };
-    const { text } = rustRuntimeUploadScript(artifact);
-    expect(text.startsWith("sh -c 'set -eu\n")).toBe(true);
-    for (const forbidden of ["bin/node", ".cjs", "node_modules", /\bnode\b/, /\b(?:python|perl|ruby|bash|eval)\b/]) {
-      expect(text, String(forbidden)).not.toMatch(typeof forbidden === "string" ? new RegExp(forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : forbidden);
-    }
-    expect(rustRuntimeUploadScript(artifact).text).toBe(text);
+/** The request the product sent, taken apart; and it must be the upload, and nothing else. */
+function theUpload(server: RunningHost): RemoteScriptRequest {
+  expect(server.commands).toHaveLength(1);
+  const parsed = parseRemoteScriptRequest(server.commands[0]!);
+  expect(parsed).toBeDefined();
+  expect(parsed!.script).toBe("package-publish");
+  return parsed!;
+}
+
+describe("the upload is one whole script: the package-publish text, the two digests as arguments, the archive on stdin", () => {
+  const good = () => ({ ...artifactOf("fixture-only.tgz"), digest: "a".repeat(64) });
+
+  it("refuses a malformed artifact before anything is sent to any host", async () => {
+    // No connection is needed: the package's identity is judged before SSH state is consulted.
+    // Each refusal is awaited on its own: an assertion left to run in the background would fail
+    // silently and the case would pass without having checked it.
+    const refused = async (patch: Record<string, unknown>) => {
+      const client = { exec: () => { throw new Error("exec must not be reached"); } } as unknown as import("ssh2").Client;
+      await expect(uploadRustRuntime(client, { ...good(), ...patch } as never), JSON.stringify(patch))
+        .rejects.toMatchObject({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE" });
+    };
+    for (const patch of [{ digest: "nothex" }, { deviceSha256: "" }, { minimumGlibc: "2.17" }, { devicePath: "bin/other" },
+      // The archive itself is part of the package's identity: there is nothing to send without one.
+      { archive: undefined }, { archive: "" }]) await refused(patch);
   });
 
-  it("refuses a malformed artifact before anything reaches the host", async () => {
-    const good = { ...artifactOf("fixture-only.tgz"), digest: "a".repeat(64) };
-    const refused = (patch: Record<string, unknown>) =>
-      expect(() => rustRuntimeUploadScript({ ...good, ...patch } as never), JSON.stringify(patch))
-        .toThrow(expect.objectContaining({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE" }));
-    refused({ digest: "nothex" }); refused({ deviceSha256: "" }); refused({ minimumGlibc: "2.17" });
-    refused({ devicePath: "bin/other" });
-    // The transport-level entry refuses the same inputs without issuing any exec at all.
-    let requests = 0;
-    const ssh = { exec: () => { requests++; } } as unknown as Client;
-    await expect(uploadRustRuntime(ssh, { ...good, digest: "nothex" } as never)).rejects.toMatchObject({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE" });
-    expect(requests).toBe(0);
+  it("a named archive that is not there is refused before any exec: the host is never asked", async () => {
+    const h = await host();
+    const server = await runningHost(h);
+    const ssh = await pinnedClient(server);
+    await expect(uploadRustRuntime(ssh, { ...good(), archive: path.join(h.scratch, "no-such-archive", "x.tgz") }))
+      .rejects.toMatchObject({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE" });
+    // The product looks for the file before it makes the request. A missing one is its own fault, and
+    // costs the host nothing: no exec was started, so nothing had to be torn down or waited for.
+    expect(server.commands).toEqual([]);
+    expect(await readdir(h.home)).toEqual([]);
+  });
+
+  it("an unpinned Client is refused before any exec: the upload is a management call like the others", async () => {
+    // A plain ssh2 Client that completed a handshake on its own is NOT pinned by the product's rule.
+    const h = await host();
+    const server = await runningHost(h);
+    const { Client } = await import("ssh2");
+    const stray = new Client();
+    await new Promise<void>((resolve, reject) => {
+      stray.once("error", reject);
+      stray.on("ready", resolve);
+      stray.connect({ ...server.config, password, readyTimeout: 10_000, agentForwarding: false });
+    }).finally(() => stray.end());
+    await expect(uploadRustRuntime(stray as unknown as import("ssh2").Client, good() as never))
+      .rejects.toMatchObject({ code: "SSH_DEVICE_HOST_TRUST_REQUIRED", status: 403 });
+    expect(server.commands).toEqual([]);
   });
 });
 
-posixFixture("uploadRustRuntime publishes the released layout over the real commandResult", () => {
-  it("streams the archive on stdin, lands exactly the package store layout, and leaves no staging behind", async () => {
+posixFixture("uploadRustRuntime publishes the released layout, really running the package-publish script", () => {
+  it("sends the whole script with the digests as its only arguments, streams the archive on stdin, lands exactly the package store layout, and leaves no staging behind", async () => {
     const h = await host();
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
     const artifact = await verifiedArtifact(archive);
-    const ssh = fakeSsh(h);
-    await uploadRustRuntime(ssh as Client, artifact);
+    const server = await runningHost(h);
+    const ssh = await pinnedClient(server);
+    await uploadRustRuntime(ssh, artifact);
 
-    // Two exec requests: the target preflight, then the upload itself. The archive went in on stdin, whole.
-    expect(ssh.requests).toHaveLength(2);
-    expect(ssh.requests[0]).toContain("uname -s");
-    expect(ssh.requests[1]!.startsWith("sh -c 'set -eu\n")).toBe(true);
+    // One request — no platform lookup of the product's own first.
+    const request = theUpload(server);
+    // The script is the registry's whole text, quoted as one shell word; the digests are its only
+    // arguments. Nothing about the package is spliced into the text: neither digest nor the local path.
+    expect(request.text).toBe(remoteScript("package-publish"));
+    expect(request.args).toEqual([artifact.digest, artifact.deviceSha256]);
+    expect(request.rootRisk).toBe(false);
+    expect(server.commands[0]).not.toContain(artifact.archive);
+    expect(server.commands[0]).not.toContain("bin/node");
+    expect(server.commands[0]).not.toContain(".cjs");
+    // The archive went in on stdin, whole.
+    expect(server.stdinOf).toHaveLength(1);
+    expect(Buffer.concat(server.stdinOf[0]!)).toEqual(await readFile(archive));
     // The on-disk result is the layout `prepareRustPackage` leaves, checked field by field.
     const pkg = path.join(h.base, artifact.digest);
     expect(await entries(h.base)).toEqual([artifact.digest]);
@@ -208,7 +318,8 @@ posixFixture("uploadRustRuntime publishes the released layout over the real comm
     await chmod(pkg, 0o700);
     // No manifest.json on purpose: the existing package is the winner and is not completed or repaired.
     const before = (await stat(path.join(pkg, "bin", "anywhere-device"))).mtimeMs;
-    await uploadRustRuntime(fakeSsh(h) as Client, artifact);
+    const server = await runningHost(h);
+    await uploadRustRuntime(await pinnedClient(server), artifact);
     expect(await entries(pkg)).toEqual([".anywhere-artifact-sha256", ".anywhere-device-sha256", "bin"]);
     expect((await stat(path.join(pkg, "bin", "anywhere-device"))).mtimeMs).toBe(before);
     expect(await stagesOf(h.base)).toEqual([]);
@@ -216,11 +327,17 @@ posixFixture("uploadRustRuntime publishes the released layout over the real comm
 });
 
 posixFixture("refuses, and leaves nothing behind, when the archive or the host is not what it claims", () => {
+  const refuses = async (h: Host, artifact: RustDeviceArtifact, expected: Record<string, unknown>) => {
+    const server = await runningHost(h);
+    await expect(uploadRustRuntime(await pinnedClient(server), artifact)).rejects.toMatchObject(expected);
+    return server;
+  };
+
   it("58: the archive bytes do not hash to the declared digest", async () => {
     const h = await host();
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
     const artifact = { ...(await verifiedArtifact(archive)), digest: "c".repeat(64) };
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE", status: 409 });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE", status: 409 });
     expect(await readdir(h.base)).toEqual([]);
     expect(await stagesOf(h.base)).toEqual([]);
   });
@@ -228,8 +345,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
   it("58: the executable inside does not hash to the declared device SHA-256", async () => {
     const h = await host();
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
-    const artifact = await verifiedArtifact(archive, "d".repeat(64));
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
+    await refuses(h, await verifiedArtifact(archive, "d".repeat(64)), { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
     expect(await readdir(h.base)).toEqual([]);
     expect(await stagesOf(h.base)).toEqual([]);
   });
@@ -237,7 +353,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
   it("58: the archive carries an extra member", async () => {
     const h = await host();
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json", "extra.txt"], undefined, { "extra.txt": "surprise\n" });
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, await verifiedArtifact(archive))).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
+    await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
     expect(await readdir(h.base)).toEqual([]);
     expect(await stagesOf(h.base)).toEqual([]);
   });
@@ -256,8 +372,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
       if (kind === "directory") await mkdir(path.join(source, "bin", "anywhere-device"), { recursive: true });
       const archive = path.join(h.scratch, `evil-${kind}.tar.gz`);
       await run("tar", ["-czf", archive, "-C", source, "bin/anywhere-device", "manifest.json"]);
-      await expect(uploadRustRuntime(fakeSsh(h) as Client, await verifiedArtifact(archive)), kind)
-        .rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
+      await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
       expect(await readdir(h.base), kind).toEqual([]);
       expect(await stagesOf(h.base), kind).toEqual([]);
     }
@@ -268,25 +383,36 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     // A `bin/` directory row is a non-regular member with a name that normalizes to 'bin': not one of
     // the two files, so the name check refuses it — and the row-type check would too. Either way: nothing lands.
     const archive = await archiveOf(h, ["bin", "bin/anywhere-device", "manifest.json"]);
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, await verifiedArtifact(archive))).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
+    await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
     expect(await readdir(h.base)).toEqual([]);
   });
 
   it("58: a member of the archive is missing", async () => {
     const h = await host();
     const archive = await archiveOf(h, ["bin/anywhere-device"]);
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, await verifiedArtifact(archive))).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
+    await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE" });
     expect(await readdir(h.base)).toEqual([]);
   });
 
-  it("42: not a Linux x64 glibc host — refused before any byte is sent", async () => {
+  it("42: not a Linux x64 host — refused by the script before any byte of the archive is read", async () => {
     const h = await host();
     await writeFile(path.join(h.tools, "uname"), '#!/bin/sh\nprintf "Darwin\\n"\n', { mode: 0o700 });
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
-    const ssh = fakeSsh(h);
-    await expect(uploadRustRuntime(ssh as Client, await verifiedArtifact(archive))).rejects.toMatchObject({ code: "SSH_DEVICE_TARGET_UNSUPPORTED", status: 422 });
-    // Only the preflight ran; the upload script — and the archive — never reached the host.
-    expect(ssh.requests).toHaveLength(1);
+    const server = await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_TARGET_UNSUPPORTED", status: 422 });
+    // There is no platform lookup of the product's own any more: the one request is the upload, and the
+    // script refuses it before it reads. The account's home was not written to at all.
+    theUpload(server);
+    expect(await readdir(h.home)).toEqual([]);
+  });
+
+  it("42: a host whose glibc is older than the package needs — refused the same way, before any byte is read", async () => {
+    // The glibc floor used to be checked by a lookup of the product's own. It is the script's now, and
+    // this is what shows the floor is still held once that lookup is gone.
+    const h = await host();
+    await writeFile(path.join(h.tools, "getconf"), '#!/bin/sh\nprintf "glibc 2.17\\n"\n', { mode: 0o700 });
+    const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
+    const server = await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_TARGET_UNSUPPORTED", status: 422 });
+    theUpload(server);
     expect(await readdir(h.home)).toEqual([]);
   });
 
@@ -301,7 +427,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), artifact.deviceSha256 + "\n", { mode: 0o600 });
     await chmod(pkg, 0o700);
     const tampered = await readFile(path.join(pkg, "bin", "anywhere-device"));
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED", status: 409 });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED", status: 409 });
     // The tampered bytes are still there: an existing package is verified, not overwritten.
     expect((await readFile(path.join(pkg, "bin", "anywhere-device"))).equals(tampered)).toBe(true);
     expect(await stagesOf(h.base)).toEqual([]);
@@ -319,7 +445,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), artifact.deviceSha256 + "\n", { mode: 0o600 });
     await chmod(pkg, 0o700);
     // 65 bytes, 0600, right owner: only the byte comparison can refuse this one.
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
     expect(await readFile(path.join(pkg, ".anywhere-artifact-sha256"), "utf8")).toBe("f".repeat(64) + "\n");
     expect(await stagesOf(h.base)).toEqual([]);
   }, 30_000);
@@ -337,18 +463,20 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), artifact.deviceSha256 + "\n", { mode: 0o600 });
     await chmod(pkg, 0o700);
     await chmod(path.join(pkg, "bin"), 0o720);
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
   }, 30_000);
 
-  it("53: the package store itself, when group- or other-writable, is refused before any upload", async () => {
+  it("52: the package store itself, when group- or other-writable, is refused before any upload", async () => {
+    // This used to be reported as 53, "the package could not be verified". It is the store that is
+    // unsafe, not the package, and the script now says so: 52 is the code for an unsafe account
+    // directory. The refusal is the same; only its name became exact.
     if (process.getuid?.() === 0) throw new Error("Permission bits bind no root: this case must run as an unprivileged account");
     const h = await host();
     await mkdir(h.base, { recursive: true, mode: 0o700 });
     await chmod(h.base, 0o770);
     const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
-    const ssh = fakeSsh(h);
-    await expect(uploadRustRuntime(ssh as Client, await verifiedArtifact(archive))).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
-    expect(ssh.requests).toHaveLength(2);
+    const server = await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_INSTALL_PATH_UNSAFE", status: 422 });
+    theUpload(server);
     expect(await readdir(h.base)).toEqual([]);
   }, 30_000);
 
@@ -359,7 +487,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await mkdir(h.base, { recursive: true, mode: 0o700 });
     const elsewhere = path.join(h.scratch, "elsewhere");
     await symlink(elsewhere, path.join(h.base, artifact.digest));
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
     // Nothing was created through the link (the target never came to exist), the link is still a
     // link pointing where it did, and no staging directory was left behind.
     await expect(stat(elsewhere)).rejects.toBeDefined();
@@ -380,7 +508,7 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     // The executable's own marker is wrong while the executable itself is right: only its byte comparison can refuse.
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), "e".repeat(64) + "\n", { mode: 0o600 });
     await chmod(pkg, 0o700);
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
     expect(await readFile(path.join(pkg, ".anywhere-device-sha256"), "utf8")).toBe("e".repeat(64) + "\n");
     expect(await stagesOf(h.base)).toEqual([]);
   }, 30_000);
@@ -401,7 +529,8 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), artifact.deviceSha256 + "\n", { mode: 0o600 });
     await chmod(pkg, 0o700);
     const before = await stat(pkg), contents = await entries(pkg);
-    await uploadRustRuntime(fakeSsh(h) as Client, artifact);
+    const server = await runningHost(h);
+    await uploadRustRuntime(await pinnedClient(server), artifact);
     // Same directory inode, the same entries, and our manifest is still there: the staged copy was
     // discarded — neither swapped in for the winner, nor moved into it as a stray `package/` child.
     const after = await stat(pkg);
@@ -422,47 +551,149 @@ posixFixture("refuses, and leaves nothing behind, when the archive or the host i
     await writeFile(path.join(pkg, ".anywhere-artifact-sha256"), artifact.digest + "\n", { mode: 0o600 });
     await writeFile(path.join(pkg, ".anywhere-device-sha256"), artifact.deviceSha256 + "\n", { mode: 0o600 });
     await chmod(pkg, 0o755);
-    await expect(uploadRustRuntime(fakeSsh(h) as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+    await refuses(h, artifact, { code: "SSH_DEVICE_RUST_ARTIFACT_REJECTED" });
+  }, 30_000);
+
+  it("48: another operation holds the account — refused, and nothing is written", async () => {
+    // The lock is the one thing the product-side script did not have: two uploads could interleave.
+    const h = await host();
+    await writeFile(path.join(h.tools, "flock"), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+    const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
+    const server = await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_INSTALL_IN_PROGRESS", status: 409, retryable: true });
+    theUpload(server);
+    expect(await readdir(h.base)).toEqual([]);
+    expect(await stagesOf(h.base)).toEqual([]);
+  }, 30_000);
+
+  it("69: a root account without the user's acceptance — refused by name", async () => {
+    // The script checks `uid` itself. A stand-in `id` is the one way to be root here without being root.
+    const h = await host();
+    const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
+    await writeFile(path.join(h.tools, "id"), '#!/bin/sh\n[ "$1" = -u ] && printf "0\\n" || exec /usr/bin/id "$@"\n', { mode: 0o700 });
+    const server = await refuses(h, await verifiedArtifact(archive), { code: "SSH_DEVICE_ACCOUNT_ROOT", status: 422 });
+    theUpload(server);
+    expect(await readdir(h.home)).toEqual([]);
+  }, 30_000);
+
+  it("the root-risk acknowledgement travels as the exact environment variable, and only when it was given", async () => {
+    const h = await host();
+    const archive = await archiveOf(h, ["bin/anywhere-device", "manifest.json"]);
+    const artifact = await verifiedArtifact(archive);
+    const server = await runningHost(h);
+    const ssh = await pinnedClient(server);
+    await uploadRustRuntime(ssh, artifact, { acceptRootRisk: true });
+    expect(theUpload(server).rootRisk).toBe(true);
+    expect(server.commands[0]).toMatch(/^\/usr\/bin\/env -i "HOME=\$HOME" "ANYWHERE_ACCEPT_ROOT_RISK=1" \/bin\/sh -c /);
+    const second = await runningHost(h);
+    await uploadRustRuntime(await pinnedClient(second), artifact);
+    expect(theUpload(second).rootRisk).toBe(false);
+    expect(second.commands[0]).toMatch(/^\/usr\/bin\/env -i "HOME=\$HOME" \/bin\/sh -c /);
   }, 30_000);
 });
 
-describe("the channel layer maps the remote status to the Rust error vocabulary", () => {
-  const artifact = { archive: "", digest: "a".repeat(64), minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceSha256: "b".repeat(64) };
-
-  it("maps 58, 53 and anything else to the three codes, retrying only the generic failure", async () => {
-    const cases = [[58, "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE", false], [53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", false],
-      [1, "SSH_DEVICE_INSTALL_FAILED", true], [undefined, "SSH_DEVICE_INSTALL_FAILED", true]] as const;
-    for (const [status, code, retryable] of cases) {
-      // The preflight is answered 0 so that the upload request is the one that fails.
-      let n = 0;
-      const client = new EventEmitter() as unknown as Client;
-      const ssh = Object.assign(client, { exec: (_t: string, _o: unknown, cb: (e: Error | undefined, ch: ClientChannel) => void) => {
-        const answer = n++ === 0 ? 0 : status;
-        const stream = new Duplex({ write(_c: Buffer, _e: unknown, done: () => void) { done(); }, read() { /* nothing */ },
-          final(done: (e?: Error | null) => void) { done(); } });
-        const channel = Object.assign(stream, { stderr: new Duplex({ write(_c: Buffer, _e: unknown, cb: () => void) { cb(); }, read() { /* drained */ } }) }) as unknown as ClientChannel;
-        queueMicrotask(() => { cb(undefined, channel); queueMicrotask(() => stream.emit("close", answer)); });
-      } });
-      await expect(uploadRustRuntime(ssh as Client, artifact), String(status)).rejects.toMatchObject({ code, retryable });
-    }
+describe("the script's exit codes are mapped by the one table every management script uses", () => {
+  /** A real archive on disk, so the product has something to stream; its content is never what decides these cases. */
+  let realArchive: string;
+  let bytes: Buffer;
+  // One archive for the whole block. It is made outside `scratches` on purpose: that set is emptied
+  // after EVERY test, and an archive removed after the first case would make the rest refuse for a
+  // reason none of them is about.
+  let archiveScratch: string;
+  beforeAll(async () => {
+    archiveScratch = await realpath(await mkdtemp(path.join(tmpdir(), "ssh-rust-upload-map-")));
+    realArchive = path.join(archiveScratch, "archive.tar.gz");
+    // A few megabytes: enough that the product is still streaming when an early refusal arrives.
+    bytes = Buffer.alloc(4 * 1024 * 1024, 0x5a);
+    await writeFile(realArchive, bytes);
   });
+  afterAll(async () => { await rm(archiveScratch, { recursive: true, force: true }); });
+  const artifact = () => ({ ...artifactOf(realArchive), digest: sha(bytes), deviceSha256: "b".repeat(64) });
 
-  it("maps a preflight that cannot be confirmed to REMOTE_EXEC_FAILED, and never sends the archive", async () => {
+  /**
+   * An ssh2 server that answers the ONE exec it expects with a status, the way a script that refuses
+   * early does: as soon as the first bytes of the archive arrive, the status is given and the channel is
+   * closed — long before the archive is all sent. A session that ends without a status is the one case
+   * where the connection is simply dropped instead.
+   */
+  async function answering(status: number | undefined, stderrLine?: string) {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" },
+      publicKeyEncoding: { type: "pkcs1", format: "pem" } });
+    const key = utils.parseKey(privateKey);
+    if (key instanceof Error || Array.isArray(key)) throw new Error("Could not construct the fixture host key");
+    const hostKeyFingerprint = "SHA256:" + createHash("sha256").update(key.getPublicSSH()).digest("base64").replace(/=+$/, "");
+    const sockets = new Set<Connection>();
+    const commands: string[] = [];
     let calls = 0;
-    const client = new EventEmitter() as unknown as Client;
-    const ssh = Object.assign(client, { exec: (_t: string, _o: unknown, cb: (e: Error | undefined, ch: ClientChannel) => void) => {
-      calls++;
-      const stream = new Duplex({ write(_c: Buffer, _e: unknown, done: () => void) { done(); }, read() { /* nothing */ },
-        final(done: (e?: Error | null) => void) { done(); } });
-      const channel = Object.assign(stream, { stderr: new Duplex({ write(_c: Buffer, _e: unknown, cb: () => void) { cb(); }, read() { /* drained */ } }) }) as unknown as ClientChannel;
-      queueMicrotask(() => { cb(undefined, channel); queueMicrotask(() => stream.emit("close", undefined)); });
-    } });
-    await expect(uploadRustRuntime(ssh as Client, artifact)).rejects.toMatchObject({ code: "SSH_DEVICE_REMOTE_EXEC_FAILED", retryable: true });
-    expect(calls).toBe(1);
+    const server = new Server({ hostKeys: [privateKey] }, (client) => {
+      sockets.add(client);
+      client.on("error", () => undefined);
+      client.once("close", () => sockets.delete(client));
+      client.on("authentication", (ctx) => {
+        if (ctx.method !== "password") { ctx.reject(["password"]); return; }
+        if (ctx.username === "fixture" && ctx.password === password) ctx.accept();
+        else ctx.reject(["password"]);
+      });
+      client.on("session", (accept) => accept().on("exec", (open, reject, info) => {
+        commands.push(info.command);
+        if (!parseRemoteScriptRequest(info.command)) { reject(); return; }
+        calls++;
+        const channel = open();
+        let answered = false;
+        // Answer on the FIRST byte, not on EOF: this is what a refusal before reading looks like from
+        // the sending side, and the product must take the status over the broken send.
+        const answer = () => {
+          if (answered) return;
+          answered = true;
+          if (stderrLine) channel.stderr.write(stderrLine);
+          if (status === undefined) { for (const socket of sockets) socket.end(); return; }
+          channel.exit(status); channel.end();
+        };
+        channel.on("data", () => answer());
+        channel.once("end", () => answer());
+        channel.resume();
+      }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push({ server, sockets });
+    return {
+      commands,
+      calls: () => calls,
+      client: () => pinnedClient({ commands, stdinOf: [], config: { host: "127.0.0.1", port: (server.address() as { port: number }).port, username: "fixture", host_key_fingerprint: hostKeyFingerprint } }),
+    };
+  }
+
+  it.each([
+    [2, "INVALID_ARGUMENT", 400, false],
+    [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422, false],
+    [48, "SSH_DEVICE_INSTALL_IN_PROGRESS", 409, true],
+    [52, "SSH_DEVICE_INSTALL_PATH_UNSAFE", 422, false],
+    [53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409, false],
+    [58, "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE", 409, false],
+    [65, "SSH_DEVICE_RUNTIME_STORAGE_UNSAFE", 422, false],
+    [68, "SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE", 422, false],
+    [69, "SSH_DEVICE_ACCOUNT_ROOT", 422, false],
+    // A code no script is documented to give, and a session that ends without one: a failed upload,
+    // to be retried — the script never overwrites, so a retry cannot damage what may have landed.
+    [1, "SSH_DEVICE_INSTALL_FAILED", 502, true],
+    [undefined, "SSH_DEVICE_INSTALL_FAILED", 502, true],
+  ] as const)("maps %s to %s, taking the status over a send the script cut short", async (status, code, http, retryable) => {
+    const host = await answering(status);
+    await expect(uploadRustRuntime(await host.client(), artifact()), String(status))
+      .rejects.toMatchObject({ code, status: http, retryable });
+    expect(host.calls()).toBe(1);
+    // The one request was the upload, with the digests as its arguments.
+    expect(parseRemoteScriptRequest(host.commands[0]!)?.args).toEqual([artifact().digest, artifact().deviceSha256]);
   });
-  it("readRustDeviceArtifact is re-exported beside the upload so a caller treats both packages with one import", () => {
+
+  it("keeps the remote's own reason on the refusal, so the cause can be shown", async () => {
+    const host = await answering(48, "anywhere-device: lock\n");
+    await expect(uploadRustRuntime(await host.client(), artifact())).rejects.toMatchObject({
+      code: "SSH_DEVICE_INSTALL_IN_PROGRESS", detail: "anywhere-device: lock",
+    });
+  });
+
+  it("readRustDeviceArtifact sits beside the upload so a caller treats both packages with one import", () => {
     expect(typeof readRustDeviceArtifact).toBe("function");
     expect(typeof uploadRustRuntime).toBe("function");
-    expect(typeof rustRuntimeUploadScript).toBe("function");
   });
 });

@@ -38,7 +38,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, write
 import { connect as tcpConnect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { Server, utils, type Connection, type ServerChannel } from "ssh2";
 import { promisify } from "node:util";
 
@@ -168,8 +168,8 @@ const profile = JSON.parse(readFileSync(profileFile, 'utf8'));
 const log = process.env.ANYWHERE_FIXTURE_LOG;
 const record = (entry) => appendFileSync(log, JSON.stringify({ pid: process.pid, ...entry }) + '\n');
 const instance = 'device-instance-' + process.pid;
-const identity = { protocol_version: 11, device_id: deviceId, runtime_instance_id: instance, contract_digest: process.env.DEVICE_CONTRACT_DIGEST };
-const facts = (probe) => ({ protocol_version: 11, contract_digest: process.env.DEVICE_CONTRACT_DIGEST, device_id: deviceId,
+const identity = { protocol_version: DEVICE_PROTOCOL_VERSION, device_id: deviceId, runtime_instance_id: instance };
+const facts = (probe) => ({ protocol_version: DEVICE_PROTOCOL_VERSION, device_id: deviceId,
   runtime_instance_id: instance, runtime_version: 'simulated-device',
   os: 'linux', arch: 'x86_64', shell: '/bin/sh',
   ...(profile.allow_pty ? { terminal_input_dedupe_window: 4096 } : {}),
@@ -272,7 +272,7 @@ export async function rustPackage(scratch: string, home: string, log: string, de
   await writeFile(executable, [
     `#!${process.execPath}`,
     ...[
-      ["DEVICE_PROTOCOL_MODULE", protocolModule], ["DEVICE_CONTRACT_DIGEST", DEVICE_CONTRACT_DIGEST],
+      ["DEVICE_PROTOCOL_MODULE", protocolModule], ["DEVICE_PROTOCOL_VERSION", String(DEVICE_PROTOCOL_VERSION)],
       ["DEVICE_HOME", home], ["ANYWHERE_FIXTURE_LOG", log],
     ].map(([name, value]) => `process.env[${JSON.stringify(name)}] = ${JSON.stringify(value)};`),
     DEVICE_SOURCE, "",
@@ -284,7 +284,7 @@ export async function rustPackage(scratch: string, home: string, log: string, de
   await rm(staging, { recursive: true, force: true });
   await writeFile(path.join(directory, target + ".json"), JSON.stringify({ schemaVersion: 1, profile: "rust-device", target, archive: target + ".tar.gz",
     platform: "linux", arch: "x64", minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceVersion: "0.0.0-fixture",
-    deviceSha256, sha256: digest, protocolVersion: 11, contractDigest: DEVICE_CONTRACT_DIGEST }));
+    deviceSha256, sha256: digest, protocolVersion: DEVICE_PROTOCOL_VERSION }));
   return { directory, digest };
 }
 

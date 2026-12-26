@@ -1,175 +1,113 @@
 /**
- * The Rust management CLI for the manually started HTTPS Device, over a REAL
- * SSH transport.
+ * The five remote-management functions of `ssh-device-transport.ts` over a REAL SSH transport, against a
+ * host that stands in for the remote scripts.
  *
- * WHAT RUNS FOR REAL. `rustManualManagementRequest`, `installRustManualHttpsRuntime`,
- * `startRustManualHttpsRuntime`, `stopRustManualHttpsRuntime` and `connectSsh` in
- * `ssh-device-transport.ts`: the ssh2 client, the host-key pin, the password
- * authentication, the exec requests, the stdin payload, the bounded stdout, the
- * exit-status mapping. The server is a real ssh2 `Server` in this process and
- * every exec request is executed by a real `/bin/sh -c '<text>'` with the
- * account's environment. Nothing on the product side is replaced, and the
- * product source gets no test-only hook: a Client is pinned by completing
- * `connectSsh` against the server, or not at all.
+ * WHAT RUNS FOR REAL. `connectSsh`: the ssh2 client, the host-key pin, the password authentication. And on
+ * the product side of every management call: the `exec` request the product composes — the whole script
+ * text, the script's name as `$0`, its arguments, the fixed environment — the JSON on stdin, the bounded
+ * stdout, the stderr kept as a diagnosis, the exit-status mapping, and the product's own HTTPS
+ * confirmation of a start or an upgrade. Nothing on the product side is replaced and the product source
+ * gets no test-only hook: a Client is pinned by completing `connectSsh`, or not at all.
  *
- * WHAT STANDS IN. Two things, and only two:
- *   · the operating system — this is macOS, so a private `tools/` on PATH carries
- *     stand-ins for the GNU/Linux invocations the script makes (`uname`,
- *     `getconf`, `getent`, `flock`, `stat -c`, `sha256sum`), the same recipe
- *     `ssh-device-remote-fixture.ts` uses plus the two the manual prerequisites
- *     need and a Mac does not have;
- *   · the Device binary — `bin/anywhere-device` in the package is a Node script
- *     that records exactly what crossed the `exec env -i` boundary (environment,
- *     argv, stdin) and answers as the test instructed. The test asserts on that
- *     record, so the exec boundary is observed, not inferred.
+ * WHAT STANDS IN. The remote scripts. The server never runs a shell: it reads which script the product
+ * asked for, records the arguments and the stdin it was handed, and answers as the test instructs. The
+ * scripts' own correctness is the script suite's to prove; what is proved here is that the product sends
+ * the right script with the right input and reads the answer honestly — including when the answer is a
+ * refusal, a malformed reply, or no reply at all.
+ *
+ * WHY THE SCRIPT TEXT IS A STAND-IN TOO. The registry is mocked with one unmistakable placeholder per
+ * script name. This suite is about what the product does with whatever text the registry hands it — it
+ * sends that text, under that name, with those arguments — and not about what the scripts say, which is
+ * the script suite's to prove. A placeholder keeps that boundary exact: a change to a script cannot make
+ * one of these cases pass or fail, and a placeholder on the wire is proof that the product added nothing
+ * of its own. That the registry holds the real scripts, and that they parse, is checked where the
+ * scripts are.
+ *
+ * THE HTTPS CONFIRMATION. A start and an upgrade are only successful once the product has asked the
+ * Runtime, at the address the product will use, who it is and whether it honours the saved token. That
+ * peer is a small scripted HTTPS server here, with a certificate the test's own CA issued, so the
+ * confirmation's success path and each of its refusals are exercised for real. The protocol details of
+ * the probe itself are covered against the real Device binary in `remote-runtime-probe.test.ts`.
  */
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, X509Certificate } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import fs from "node:fs";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION, requestFingerprint } from "@anywhere-x/device-protocol";
 import { Client, Server, utils, type Connection } from "ssh2";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
-import { connectSsh, installRustManualHttpsRuntime, rustManualManagementRequest, startRustManualHttpsRuntime,
-  stopRustManualHttpsRuntime, uninstallRustManualHttpsRuntime, upgradeRustManualHttpsRuntime, type RustDeviceArtifact } from "./ssh-device-transport";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseRemoteScriptRequest } from "../test-utils/remote-script-request";
+import { connectSsh, installRustManualHttpsRuntime, startRustManualHttpsRuntime, stopRustManualHttpsRuntime,
+  uninstallRustManualHttpsRuntime, upgradeRustManualHttpsRuntime, type RustDeviceArtifact } from "./ssh-device-transport";
+
+/** One unmistakable stand-in per script, so a test can tell which text reached the host. */
+const placeholder = (name: string) => `: anywhere-device-${name} STAND-IN; not the real script\nexit 0\n`;
+vi.mock("./remote-device-scripts-registry", async original => {
+  const real = await original<typeof import("./remote-device-scripts-registry")>();
+  return { ...real, remoteScript: (name: real.RemoteScriptName) => placeholder(name) };
+});
 
 const run = promisify(execFile);
-// Only cases that run the shell fixture require POSIX shebangs and modes.
-const needsPosix = process.platform === "win32";
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const token = "dc1_" + "a".repeat(43);
 const tokenSha256 = sha(token);
 const caSha256 = "c".repeat(64);
+const leafSha256 = "d".repeat(64);
 const requestArtifact: RustDeviceArtifact = {
   archive: "", digest: "a".repeat(64), minimumGlibc: "2.28",
   devicePath: "bin/anywhere-device", deviceSha256: "b".repeat(64),
 };
-
-/** The stand-in `anywhere-device`: records its environment, argv and stdin, then answers as its plan says. */
-const DEVICE_SOURCE = String.raw`
-import { readFileSync, writeFileSync } from 'node:fs';
-// Snapshot what exec env -i handed over BEFORE anything else runs in this process.
-const inherited = { ...process.env };
-const PLAN = __PLAN__, SEEN = __SEEN__;
-const [subcommand] = process.argv.slice(2);
-let stdin = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => { stdin += chunk; });
-process.stdin.on('end', () => {
-  const plan = JSON.parse(readFileSync(PLAN, 'utf8'));
-  writeFileSync(SEEN, JSON.stringify({ pid: process.pid, subcommand, env: inherited, argv: process.argv.slice(2), stdin }));
-  if (plan.exit !== 0) { process.stderr.write(plan.stderr ?? ''); process.exit(plan.exit); }
-  process.stdout.write(plan.stdout ?? '');
-});
-`;
+const previousArtifact = { artifactDigest: "e".repeat(64), deviceSha256: "f".repeat(64), protocolVersion: DEVICE_PROTOCOL_VERSION };
 
 const scratches = new Set<string>();
-const servers: Array<{ server: Server; sockets: Set<Connection>; children: Set<ChildProcess> }> = [];
+const servers: Array<{ server: Server; sockets: Set<Connection> }> = [];
+const httpsServers: HttpsServer[] = [];
 afterEach(async () => {
-  // Close from the server side first: a server with live sessions never finishes `close()`.
-  for (const { server, sockets, children } of servers) {
-    for (const child of children) { try { child.kill("SIGKILL"); } catch { /* already gone */ } }
+  vi.restoreAllMocks();
+  for (const { server, sockets } of servers) {
     for (const socket of sockets) socket.end();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
   servers.length = 0;
+  for (const server of httpsServers) { server.closeAllConnections?.(); await new Promise<void>((resolve) => server.close(() => resolve())); }
+  httpsServers.length = 0;
   for (const dir of scratches) await rm(dir, { recursive: true, force: true });
   scratches.clear();
 });
 
-interface Host {
-  scratch: string; home: string; tools: string; env: Record<string, string>; pkg: string; artifact: RustDeviceArtifact;
-  plan: string; seen: string;
-  /** Rewrite what the stand-in Device answers, between requests. */
-  /** `stderr` is what the command explains itself with when it refuses; the transport must not drop it. */
-  answer(exit: number, stdout: string, stderr?: string): Promise<void>;
-  readSeen(): Promise<{ pid: number; subcommand: string; env: Record<string, string>; argv: string[]; stdin: string } | undefined>;
-  /** The physical data root the host verifies for `~/.anywhere-code`. */
-  readonly dataRoot: Promise<string>;
-}
+/** What one exec asked for, as the stand-in host read it. */
+interface Seen { script: string; args: string[]; stdin: string; rootRisk: boolean; text: string }
 
-/** A private Linux-shaped account with the Rust package laid down exactly as `uploadRustRuntime` publishes it. */
-async function host(initial: { exit: number; stdout: string } = { exit: 0, stdout: "" }): Promise<Host> {
-  const scratch = await realpath(await mkdtemp(path.join(tmpdir(), "ssh-rust-manual-")));
-  scratches.add(scratch);
-  const home = path.join(scratch, "home"), tools = path.join(scratch, "tools");
-  // The data root exists before the request, as a user's directory would; the script only has to walk to it.
-  const dataRoot = path.join(home, ".anywhere-code");
-  for (const directory of [home, tools, dataRoot]) await mkdir(directory, { recursive: true, mode: 0o700 });
-  const standIns: Record<string, string> = {
-    uname: '#!/bin/sh\n[ "$1" = -s ] && printf "Linux\\n" || printf "x86_64\\n"\n',
-    getconf: '#!/bin/sh\nprintf "glibc 2.28\\n"\n',
-    // `getent passwd <uid>` → `name:x:uid:gid:gecos:home:shell` (seven fields; the home is the sixth).
-    getent: `#!/bin/sh\n[ "$1" = passwd ] && [ "$2" = "${process.getuid()}" ] && printf 'fixture:x:${process.getuid()}:${process.getuid()}:fixture user:${home}:/bin/sh\\n'\n`,
-    // The prerequisites only require `flock` to exist; the script takes no lock (the CLI holds its own).
-    flock: "#!/bin/sh\nexit 0\n",
-    // GNU `stat -c FMT FILE`, for the five formats the script uses. BSD `stat -f`: %Lp permission bits,
-    // %z size, %u uid, %Xp the raw type+mode in hex (GNU %f). The directory walk's `%f:%u:%a:%d:%i`
-    // needs all five, re-assembled in GNU's order and radix.
-    stat: '#!/bin/sh\nfmt="$2"; file="$3"\n'
-      + 'case "$fmt" in\n'
-      + "  '%u') exec /usr/bin/stat -f '%u' \"$file\" ;;\n"
-      + "  '%a') exec /usr/bin/stat -f '%Lp' \"$file\" ;;\n"
-      + "  '%u:%a') exec /usr/bin/stat -f '%u:%Lp' \"$file\" ;;\n"
-      + "  '%u:%a:%s') exec /usr/bin/stat -f '%u:%Lp:%z' \"$file\" ;;\n"
-      + "  '%f:%u:%a:%d:%i')\n"
-      + "    record=$(/usr/bin/stat -f '%Xp:%u:%d:%i' -- \"$file\") || exit \"$?\"\n"
-      + '    IFS=: read -r hex owner dev inode <<EOF\n$record\nEOF\n'
-      + '    printf \'%s:%s:%o:%s:%s\\n\' "$hex" "$owner" "$((0x$hex & 07777))" "$dev" "$inode" ;;\n'
-      + '  *) exit 1 ;;\nesac\n',
-    sha256sum: '#!/bin/sh\nif [ $# -eq 0 ]; then cat | /usr/bin/shasum -a 256 | cut -d " " -f 1 | sed \'s/$/  -/\'; else for f in "$@"; do printf \'%s  %s\\n\' "$(/usr/bin/shasum -a 256 "$f" | cut -d " " -f 1)" "$f"; done; fi\n',
-  };
-  // Linux provides these GNU commands with the interface the real script uses.
-  if (process.platform === "linux") {
-    delete standIns.stat;
-    delete standIns.sha256sum;
-  }
-  for (const [name, body] of Object.entries(standIns)) await writeFile(path.join(tools, name), body, { mode: 0o700 });
-  const plan = path.join(scratch, "plan.json"), seen = path.join(scratch, "seen.json");
-  await writeFile(plan, JSON.stringify(initial));
-  await writeFile(seen, "");
-  // The stand-in reads its plan and record paths from its own bytes as constants: `env -i` strips
-  // the environment, and it must not add a variable of its own that would show up in the snapshot.
-  const executableBody = [`#!${process.execPath}`, DEVICE_SOURCE.replace("__PLAN__", JSON.stringify(plan)).replace("__SEEN__", JSON.stringify(seen)), ""].join("\n");
-  const deviceSha256 = sha(executableBody);
-  const artifact: RustDeviceArtifact = { archive: "", digest: "a".repeat(64), minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceSha256 };
-  const pkg = path.join(home, ".local", "share", "anywhere-device-runtime", artifact.digest);
-  await mkdir(path.join(pkg, "bin"), { recursive: true, mode: 0o700 });
-  await writeFile(path.join(pkg, "bin", "anywhere-device"), executableBody, { mode: 0o700 });
-  await writeFile(path.join(pkg, ".anywhere-artifact-sha256"), artifact.digest + "\n", { mode: 0o600 });
-  await writeFile(path.join(pkg, ".anywhere-device-sha256"), deviceSha256 + "\n", { mode: 0o600 });
-  await chmod(pkg, 0o700);
-  const env = { HOME: home, PATH: tools + ":/usr/bin:/bin", LC_ALL: "C" };
-  return {
-    scratch, home, tools, env, pkg, artifact, plan, seen,
-    answer: async (exit, stdout, stderr) => { await writeFile(seen, ""); await writeFile(plan, JSON.stringify({ exit, stdout, ...(stderr ? { stderr } : {}) })); },
-    readSeen: async () => {
-      const text = await readFile(seen, "utf8");
-      return text ? JSON.parse(text) : undefined;
-    },
-    dataRoot: realpath(dataRoot),
-  };
-}
+/** How the stand-in host answers one script. */
+interface Answer { exit: number; stdout: string; stderr?: string; /** Drop the connection instead of answering. */ drop?: boolean }
 
-/** Bring up a real ssh2 server for the account; every exec runs as a login shell would. */
-async function sshServer(h: Host | undefined, password: string) {
+/**
+ * A stand-in for the remote host: a real ssh2 server whose every exec is read, not run.
+ *
+ * Each exec is parsed for the script the product named, its arguments and its environment, its stdin is
+ * collected to EOF, and then the answer the test set for that script is written back. A script with no
+ * answer is refused, so a request the test did not plan is never quietly answered.
+ */
+async function scriptHost(password: string) {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" },
     publicKeyEncoding: { type: "pkcs1", format: "pem" } });
   const key = utils.parseKey(privateKey);
   if (key instanceof Error || Array.isArray(key)) throw new Error("Could not construct the fixture host key");
   const hostKeyFingerprint = "SHA256:" + createHash("sha256").update(key.getPublicSSH()).digest("base64").replace(/=+$/, "");
-  const commands: string[] = [], inputs: string[] = [], stderrs: string[] = [], outputs: Array<{ text: string }> = [];
-  const sockets = new Set<Connection>(), children = new Set<ChildProcess>();
-  /** When set, the cable comes out the moment the script's first stdout byte is on its way back: the exec is running, no exit status will ever arrive. */
-  let dropOnFirstOutput = false;
-  const drop = () => {
-    for (const socket of sockets) {
-      ((socket as unknown as { _sock?: { destroy(): void } })._sock ?? (socket as unknown as { destroy(): void })).destroy();
-    }
-  };
+  const sockets = new Set<Connection>();
+  const seen: Seen[] = [];
+  const plans = new Map<string, Answer | Answer[]>();
+  /** The exec's command text, in arrival order, for the tests that assert on the request itself. */
+  const commands: string[] = [];
+  /** Readiness, one per exec, for the tests that must act while a script is still "running". */
+  const arrived: Array<Promise<void>> = [];
+  let onExec: ((index: number) => void) | undefined;
   const server = new Server({ hostKeys: [privateKey] }, (client) => {
     sockets.add(client);
     client.on("error", () => undefined);
@@ -181,186 +119,310 @@ async function sshServer(h: Host | undefined, password: string) {
     });
     client.on("session", (accept) => accept().on("exec", (open, reject, info) => {
       commands.push(info.command);
-      if (!h) {
-        reject();
-        return;
+      const index = commands.length - 1;
+      // The exec is `/usr/bin/env -i "HOME=$HOME" ["ANYWHERE_ACCEPT_ROOT_RISK=1"] /bin/sh -c '<text>' <name> <args…>`.
+      // It is parsed, never evaluated: the host reads what the product said, it does not run it.
+      // The port lookup is the product's own read-only query, not a script. It is answered as a free port
+      // and recorded, so a test can still insist that an install asked before it wrote anything.
+      const probe = /^set -u\nport=(\d+)\n/.exec(info.command);
+      if (probe) {
+        const channel = open();
+        channel.once("end", () => { seen.push({ script: "port-probe", args: [probe[1]!], stdin: "", rootRisk: false, text: "" }); channel.exit(0); channel.end(); });
+        channel.resume(); return;
       }
+      const parsed = parseRemoteScriptRequest(info.command);
+      const plan = plans.get(parsed?.script ?? "");
+      const answer = Array.isArray(plan) ? (plan.length > 1 ? plan.shift()! : plan[0]!) : plan;
+      if (!parsed || !answer) { reject(); return; }
       const channel = open();
-      // The script fixes its own PATH to the system one, as it must on a real host; this macOS
-      // server answers with the stand-ins directory in front of that same path, the way
-      // `ssh-device-persistent-runtime.test.ts` isolates its Linux fixtures. Only the PATH literal
-      // is rewritten, and only in the copy this server executes; the request the test asserts on
-      // is the one the product sent.
-      const command = info.command.replaceAll("/usr/sbin:/usr/bin:/sbin:/bin", `${h.tools}:/usr/sbin:/usr/bin:/sbin:/bin`);
-      const child = spawn("/bin/sh", ["-c", command], { env: h.env, cwd: h.home, stdio: ["pipe", "pipe", "pipe"] });
-      children.add(child);
-      child.once("close", () => children.delete(child));
-      const received: string[] = [];
-      // The script's stdout so far, readable while it runs (a dropped connection is observed mid-flight).
-      const output = { text: "" };
-      outputs.push(output);
-      channel.on("data", (chunk: Buffer) => { received.push(chunk.toString("utf8")); child.stdin.write(chunk); });
-      channel.once("end", () => child.stdin.end());
-      child.stdout.on("data", (chunk: Buffer) => {
-        output.text += chunk.toString("utf8");
-        if (dropOnFirstOutput) { dropOnFirstOutput = false; drop(); return; }
-        channel.write(chunk);
+      const received: Buffer[] = [];
+      const record = () => seen.push({ ...parsed, stdin: Buffer.concat(received).toString("utf8") });
+      if (answer.drop) {
+        // The connection goes with the script "running": no status will ever arrive.
+        channel.on("data", (chunk: Buffer) => received.push(chunk));
+        if (answer.stdout) channel.stdout.write(answer.stdout);
+        for (const socket of sockets) ((socket as unknown as { _sock?: { destroy(): void } })._sock ?? (socket as unknown as { destroy(): void })).destroy();
+        record(); onExec?.(index); return;
+      }
+      channel.on("data", (chunk: Buffer) => received.push(chunk));
+      channel.once("end", () => {
+        record(); onExec?.(index);
+        if (answer.stderr) channel.stderr.write(answer.stderr);
+        if (answer.stdout) channel.stdout.write(answer.stdout);
+        channel.exit(answer.exit); channel.end();
       });
-      child.stderr.on("data", (chunk: Buffer) => { stderrs.push(chunk.toString("utf8")); channel.stderr.write(chunk); });
-      child.stdin.on("error", () => undefined);
-      child.once("close", (code) => { inputs.push(received.join("")); channel.exit(code ?? 1); channel.end(); });
     }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  servers.push({ server, sockets, children });
-  const port = (server.address() as { port: number }).port;
+  servers.push({ server, sockets });
   return {
-    commands, inputs, stderrs, outputs,
-    config: { host: "127.0.0.1", port, username: "fixture" },
+    seen, commands,
+    config: { host: "127.0.0.1", port: (server.address() as { port: number }).port, username: "fixture" },
     hostKeyFingerprint,
-    drop,
-    /** Drop the connection once the exec is running, as a network failure during the request would. */
-    dropOnFirstOutput: () => { dropOnFirstOutput = true; },
+    /** Set how `script` answers; an array answers successive calls in order, then keeps repeating the last. */
+    answer: (script: string, ...answers: Array<Answer>) => { plans.set(script, answers.length === 1 ? answers[0]! : answers); },
+    /** Observe each exec as it arrives, by its index in `commands`. */
+    onExec: (handler: (index: number) => void) => { onExec = handler; },
   };
 }
+type Host = Awaited<ReturnType<typeof scriptHost>>;
 
-/** Complete the real `connectSsh` handshake against the server: a pinned, authenticated Client, or the product's refusal. */
-function connect(server: Awaited<ReturnType<typeof sshServer>>, password: string, pin = server.hostKeyFingerprint) {
-  return connectSsh({ ...server.config, host_key_fingerprint: pin }, password, new AbortController().signal);
+/** Complete the real `connectSsh` handshake against the server: a pinned, authenticated Client. */
+function connect(server: Host, password: string) {
+  return connectSsh({ ...server.config, host_key_fingerprint: server.hostKeyFingerprint }, password, new AbortController().signal);
+}
+const code = (error: unknown) => (error as { code?: string }).code;
+
+/** Poll a cheap in-process fact until it holds or the deadline passes; never a fixed sleep. */
+async function until(fact: () => boolean, what: string, ms = 5_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!fact()) {
+    if (Date.now() > deadline) throw new Error("Timed out waiting for " + what);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
+// ---- the scripted Runtime the product's confirmation talks to ----
+
+/** A one-day CA and a leaf it signed for 127.0.0.1. */
+function authority(directory: string) {
+  const config = "cnf";
+  fs.writeFileSync(path.join(directory, config), `[req]
+distinguished_name=dn
+[dn]
+[ca]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+[leaf]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+subjectAltName=IP:127.0.0.1
+`);
+  const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: directory, stdio: "pipe" });
+  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve", "-nodes"];
+  openssl("req", "-new", "-x509", ...key, "-days", "1", "-sha256", "-config", config, "-extensions", "ca",
+    "-subj", "/CN=fixture CA", "-keyout", "ca.key", "-out", "ca.pem");
+  openssl("req", "-new", ...key, "-config", config, "-subj", "/CN=fixture leaf", "-keyout", "leaf.key", "-out", "leaf.csr");
+  openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "1", "-sha256",
+    "-extfile", config, "-extensions", "leaf", "-out", "leaf.pem");
+  const read = (name: string) => fs.readFileSync(path.join(directory, name), "utf8");
+  const cert = read("leaf.pem");
+  return { caPem: read("ca.pem"), leaf: { cert, key: read("leaf.key") }, leafSha256: createHash("sha256").update(new X509Certificate(cert).raw).digest("hex") };
+}
+
+/** What the scripted Runtime is told to do: who it says it is, and whose token it honours. */
+interface RuntimeBehaviour { deviceId?: string; instance?: string; protocolVersion?: number; acceptToken?: string }
+
+/**
+ * A Runtime the product's confirmation can talk to: one request per connection, as the real Device
+ * serves them, an anonymous identity and an authenticated capability read.
+ */
+async function runtime(_directory: string, ca: ReturnType<typeof authority>, behaviour: RuntimeBehaviour = {}) {
+  const b = { deviceId: "fixture.1", instance: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION, acceptToken: token, ...behaviour };
+  const identity = { protocol_version: b.protocolVersion, device_id: b.deviceId, runtime_instance_id: b.instance };
+  const server: HttpsServer = createHttpsServer({ key: ca.leaf.key, cert: ca.leaf.cert }, (request: IncomingMessage, response) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk: string) => { body += chunk; });
+    request.on("end", () => {
+      if (request.method === "GET" && request.url === "/v1/device/identity") { reply(response, identity); return; }
+      if (request.method === "POST" && request.url === "/v1/device") {
+        const sent = JSON.parse(body) as Record<string, unknown>;
+        if ((sent.authorization as { device_auth?: { credential?: string } })?.device_auth?.credential !== b.acceptToken) {
+          reply(response, { device_id: b.deviceId, runtime_instance_id: b.instance, request_id: sent.request_id, operation: "capabilities",
+            request_fingerprint: requestFingerprint(sent), state: "rejected",
+            error: { code: "CREDENTIAL_INVALID", detail: "the bearer is not this Device credential" }, result_certainty: "not_executed" });
+          return;
+        }
+        const facts = { protocol_version: DEVICE_PROTOCOL_VERSION, device_id: b.deviceId, runtime_instance_id: b.instance,
+          runtime_version: "fixture", os: "linux", arch: "x86_64", shell: "/bin/sh", directories: { home: "/home/fixture" },
+          directory_status: { home: "available", tmp: "missing", desktop: "unsupported", downloads: "unsupported", documents: "missing",
+            pictures: "unknown", music: "error", movies: "unsupported" },
+          sandbox: "none", sandbox_reason: "fixture", scan_no_follow_symlinks: true, request_dedupe: false,
+          admission_clock: { domain: "device_runtime_monotonic", clock_id: "clock", sample_id: "sample-" + String(sent.request_id),
+            runtime_instance_id: b.instance, probe_request_id: sent.request_id, device_sent_at: new Date().toISOString(),
+            sample_expires_at: new Date(Date.now() + 330_000).toISOString(), precision_ms: 1, max_rate_error_ppm: 1000,
+            default_admission_horizon_ms: 30000, max_admission_horizon_ms: 300000 } };
+        reply(response, { device_id: b.deviceId, runtime_instance_id: b.instance, request_id: sent.request_id, operation: "capabilities",
+          request_fingerprint: requestFingerprint(sent), state: "completed", result: facts });
+        return;
+      }
+      response.writeHead(404); response.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", () => { server.off("error", reject); resolve(); }); });
+  httpsServers.push(server);
+  return { port: (server.address() as { port: number }).port };
+}
+function reply(response: ServerResponse, value: unknown): void {
+  response.writeHead(200, { "content-type": "application/json", connection: "close" });
+  response.end(JSON.stringify(value));
+}
+
+/** A real CA and a Runtime behind it, so a start or an upgrade can be confirmed for real. */
+async function liveRuntime(behaviour: RuntimeBehaviour = {}) {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), "ssh-rust-manual-ca-")));
+  scratches.add(directory);
+  const ca = authority(directory);
+  const peer = await runtime(directory, ca, behaviour);
+  return { ca, caPem: ca.caPem, leafSha256: ca.leafSha256, ...peer };
+}
+
+// ---- the answers the scripts give, in the shapes the product reads ----
+
+/** The `start` script's answer. `leaf` is the fingerprint the scripted Runtime really presents, so that a
+ *  confirmation which is meant to succeed can: the script's leaf and the peer's are one fact, not two. */
+const startedLine = (patch: Record<string, unknown> = {}, leaf: string = leafSha256) => JSON.stringify({ started: true, alreadyRunning: false, pid: 2935194,
+  exe: "/home/fixture/.local/share/anywhere-device-runtime/" + requestArtifact.digest + "/bin/anywhere-device", startTime: 52937842, leafSha256: leaf, ...patch }) + "\n";
 const receiptFor = (root: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ deviceId: "fixture.1", root, caPem: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", autostart: false, ...extra }) + "\n";
-const proofFor = (patch: Record<string, unknown> = {}) => JSON.stringify({
-  leaf_sha256: "d".repeat(64), device_id: "fixture.1", runtime_instance_id: "inst-1", contract_digest: DEVICE_CONTRACT_DIGEST,
-  kind: "run", request_id: "req-1", request_fingerprint: "f".repeat(64), ...patch }) + "\n";
 
-describe("the management request is one sh request that carries no secret and no interpreter", () => {
-  it("names only the subcommand, encodes the root, and passes exactly four variables across exec env -i", () => {
-    const request = rustManualManagementRequest(requestArtifact, "install-manual", "~/.anywhere-code");
-    expect(request.startsWith("/usr/bin/env -i \"HOME=")).toBe(true);
-    expect(request).toContain("exec env -i \"HOME=$account_home\" \"PATH=/usr/sbin:/usr/bin:/sbin:/bin\" \"LC_ALL=C\" \"ANYWHERE_DEVICE_DATA_ROOT=$data_root\" \"$package/bin/anywhere-device\" install-manual'");
-    expect(request).not.toContain(".anywhere-code");
-    expect(request).not.toContain(token);
-    // The prerequisites only require `flock` to exist (`command -v flock`); no lock is TAKEN anywhere
-    // in the script, because the CLI holds the account and store locks itself.
-    for (const forbidden of [/\bnode\b/, /\.cjs/, "node_modules", /\b(?:bash|eval)\b/, /\bflock\s+-(?:n|w|x|s)/, /exec\s+\d+</, /lock_runtime_directory/]) {
-      expect(request, String(forbidden)).not.toMatch(forbidden);
-    }
-    expect(request).toContain("command -v \"$tool\" >/dev/null || exit 68");
-    expect(request).toContain("select_data_storage \"$1\" yes");
-    expect(request).not.toMatch(/select_data_storage "\$1" (no|lookup|private)/);
-    // Deterministic; the subcommand is the only thing that differs between the three.
-    expect(rustManualManagementRequest(requestArtifact, "install-manual", "~/.anywhere-code")).toBe(request);
-    expect(rustManualManagementRequest(requestArtifact, "manual-stop", "~/.anywhere-code").replace("manual-stop", "install-manual")).toBe(request);
-  });
+/** A certificate's end as openssl prints it for `notAfter`, the way the scripts report it: `Mar  7 12:00:00 2027 GMT`. */
+const opensslNotAfter = (daysFromNow: number): string => {
+  const d = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, " ")} `
+    + `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} ${d.getUTCFullYear()} GMT`;
+};
+/**
+ * The `status` script's answer, in the shape `status.sh.ts` writes it. A start reads it first, for the leaf's
+ * end and for an unfinished renewal; unless a case says otherwise there is no residue and the leaf is nowhere
+ * near its end (80 of its 90 days left), so that the start is the one under test and not a renewal.
+ */
+const statusLine = (patch: Record<string, unknown> = {}, leaf: string = leafSha256) => JSON.stringify({ installed: true, artifactDigest: requestArtifact.digest,
+  running: false, process: null, residue: false, residueStage: null, leafSha256: leaf, leafNotAfter: opensslNotAfter(80),
+  caNotAfter: opensslNotAfter(3600), ...patch }) + "\n";
 
-  it("refuses a malformed artifact and an unknown subcommand before anything is sent", () => {
-    const artifact = { archive: "", digest: "a".repeat(64), minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceSha256: "b".repeat(64) } as RustDeviceArtifact;
-    expect(() => rustManualManagementRequest({ ...artifact, digest: "nothex" } as never, "install-manual", "/r")).toThrow(expect.objectContaining({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE" }));
-    expect(() => rustManualManagementRequest(artifact, "install" as never, "/r")).toThrow(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
-  });
-});
+const input = { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token };
+/** Any well-formed CA: enough for the product to begin a start it will not get to confirm. */
+const anyCa = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+const root = "/home/fixture/.anywhere-code";
+const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
+const management = { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
 
-describe.skipIf(needsPosix)("over the real transport: the CLI sees exactly the boundary the product promised", () => {
-  it("install-manual: env -i with HOME, PATH, LC_ALL, ANYWHERE_DEVICE_DATA_ROOT; the JSON on stdin; the token nowhere else", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await h.answer(0, receiptFor(root));
-    const installed = await installRustManualHttpsRuntime(ssh, h.artifact,
-      { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token }).catch((error: Error) => {
-        throw new Error(`${error.message} | stderr: ${JSON.stringify(server.stderrs)} | cmd: ${server.commands[0]?.slice(0, 300)}`);
-      });
-    const seen = await h.readSeen();
-    expect(seen?.argv).toEqual(["install-manual"]);
-    // Exactly the four variables the product promised. Two are the test server's doing, not the
-    // product's: this macOS server puts its stand-ins directory in front of PATH (the request text
-    // itself, asserted above, names the bare system path), and the macOS kernel injects
-    // __CF_USER_TEXT_ENCODING into every exec. A Linux host adds nothing.
-    const foreign = (name: string) => name === "__CF_USER_TEXT_ENCODING";
-    const inherited = Object.fromEntries(Object.entries(seen!.env).filter(([name]) => !foreign(name)));
-    expect(Object.keys(inherited).sort()).toEqual(["ANYWHERE_DEVICE_DATA_ROOT", "HOME", "LC_ALL", "PATH"]);
-    expect(inherited).toEqual({ HOME: await realpath(h.home), PATH: `${h.tools}:/usr/sbin:/usr/bin:/sbin:/bin`, LC_ALL: "C", ANYWHERE_DEVICE_DATA_ROOT: root });
-    expect(JSON.parse(seen!.stdin)).toEqual({ deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, artifactDigest: h.artifact.digest, token });
-    // The product's receipt: the host's public facts and the package it is paired with. No token —
-    // the product issued it and already holds it; the host's answer is never a source for it.
-    expect(installed).toEqual({ deviceId: "fixture.1", root, caPem: expect.stringContaining("BEGIN CERTIFICATE"), autostart: false, artifactDigest: h.artifact.digest });
+describe("each management call is one whole script: its text, its name, its arguments, and its input on stdin", () => {
+  it("install sends `storage` to open the root and then `install`, with the token on stdin and nowhere else", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("storage", { exit: 0, stdout: root + "\n" });
+    h.answer("install", { exit: 0, stdout: receiptFor(root) });
+    const installed = await installRustManualHttpsRuntime(ssh, requestArtifact, input);
+    expect(installed).toEqual({ deviceId: "fixture.1", root, caPem: expect.stringContaining("BEGIN CERTIFICATE"), autostart: false,
+      artifactDigest: requestArtifact.digest });
     expect(Object.hasOwn(installed, "token")).toBe(false);
     expect(JSON.stringify(installed)).not.toContain(token);
-    // The private store exists at the verified root, and the request text never carried the root or the token in clear.
-    expect(((await stat(path.join(root, ".anywhere-device-runtime"))).mode & 0o777).toString(8)).toBe("700");
-    // Two commands: the port probe, then the install. The probe is what keeps a taken port from becoming a
-    // failed installation, so it must run first and it must run at all.
-    expect(server.commands).toHaveLength(2);
-    expect(server.commands[0]).toContain("8443");
-    expect(server.commands[0]).not.toContain(token);
-    expect(server.commands[1]).not.toContain(token);
-    expect(server.commands[1]).not.toContain(".anywhere-code");
-    expect(server.inputs).toEqual(["", JSON.stringify({ deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, artifactDigest: h.artifact.digest, token })]);
+    // The port is asked about first — before anything is written — then the private storage is opened
+    // before anything is minted inside it.
+    expect(h.seen.map(call => call.script)).toEqual(["port-probe", "storage", "install"]);
+    expect(h.seen[0]!.args).toEqual(["8443"]);
+    expect(h.commands[0]).not.toContain(token);
+    // The user's spelling goes to the host as data, base64-encoded, never spliced into the script.
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    expect(h.seen[1]).toMatchObject({ args: [b64("~/.anywhere-code"), "yes"], stdin: "", rootRisk: false });
+    expect(h.seen[2]).toMatchObject({ args: [b64("~/.anywhere-code"), requestArtifact.digest, requestArtifact.deviceSha256], rootRisk: false });
+    expect(JSON.parse(h.seen[2]!.stdin)).toEqual({ deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443,
+      artifactDigest: requestArtifact.digest, token });
+    // The exec is the script's own text under the fixed environment, with the script's name as `$0`.
+    for (const [index, name] of ["storage", "install"].entries()) {
+      expect(h.seen[index + 1]!.text).toBe(placeholder(name));
+      expect(h.commands[index + 1]).toBe(`/usr/bin/env -i "HOME=\$HOME" /bin/sh -c '${placeholder(name)}' anywhere-device-${name} `
+        + h.seen[index + 1]!.args.map(arg => `'${arg}'`).join(" "));
+    }
+    // Neither the token nor the user's root, in clear, is anywhere in either request's text.
+    for (const command of h.commands) { expect(command).not.toContain(token); expect(command).not.toContain(".anywhere-code"); }
     ssh.destroy();
   }, 30_000);
 
-  it("manual-start prints the Proof in Rust's snake_case and the product returns it in camelCase, held to the contract", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await h.answer(0, proofFor());
-    const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-    const proof = await startRustManualHttpsRuntime(ssh, h.artifact, target);
-    expect(proof).toEqual({ leafSha256: "d".repeat(64), deviceId: "fixture.1", runtimeInstanceId: "inst-1", contractDigest: DEVICE_CONTRACT_DIGEST,
-      kind: "run", requestId: "req-1", requestFingerprint: "f".repeat(64) });
-    expect((await h.readSeen())?.argv).toEqual(["manual-start"]);
-    expect(server.inputs).toEqual([JSON.stringify({ deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 })]);
-    expect(server.commands[0]).not.toContain(tokenSha256);
+  it("the root-risk acknowledgement travels as the exact environment variable the scripts check, on every script", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("storage", { exit: 0, stdout: root + "\n" });
+    h.answer("install", { exit: 0, stdout: receiptFor(root) });
+    await installRustManualHttpsRuntime(ssh, requestArtifact, { ...input, acceptRootRisk: true });
+    // Every script — the port lookup is not one — carries it.
+    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["port-probe", false], ["storage", true], ["install", true]]);
+    // And it is the one literal it must be, on each script's own request: `=1`, not merely set.
+    const acknowledged = h.commands.filter(command => command.includes("anywhere-device-"));
+    expect(acknowledged).toHaveLength(2);
+    for (const command of acknowledged) expect(command).toContain('"ANYWHERE_ACCEPT_ROOT_RISK=1" /bin/sh -c');
+    // Without the acknowledgement nothing carries it: the variable is never set on the product's own.
+    h.seen.length = 0; h.commands.length = 0;
+    await installRustManualHttpsRuntime(ssh, requestArtifact, input);
+    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["port-probe", false], ["storage", false], ["install", false]]);
+    for (const command of h.commands) expect(command).not.toContain("ANYWHERE_ACCEPT_ROOT_RISK");
     ssh.destroy();
   }, 30_000);
 
-  it("manual-stop is silent: no Proof is required and none is looked for", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await h.answer(0, "");
-    await expect(stopRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 }))
-      .resolves.toBeUndefined();
-    expect((await h.readSeen())?.argv).toEqual(["manual-stop"]);
-    await h.answer(0, proofFor());
-    await expect(stopRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 }))
+  it("a start sends `start`, then confirms the Runtime from here before returning its identity", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine({}, live.leafSha256) });
+    h.answer("start", { exit: 0, stdout: startedLine({}, live.leafSha256) });
+    const proof = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.caPem });
+    // Contract §3: no `kind`, no `requestId`, no `requestFingerprint` — the evidence is the Runtime's own answer.
+    expect(proof).toEqual({ leafSha256: live.leafSha256, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION });
+    for (const gone of ["kind", "requestId", "requestFingerprint", "contractDigest"]) expect(Object.hasOwn(proof, gone)).toBe(false);
+    // The leaf's end is read first — that is where a renewal would be decided — and this leaf needs none, so
+    // the start is sent exactly as before and nothing else is.
+    expect(h.seen.map(call => call.script)).toEqual(["status", "start"]);
+    expect(JSON.parse(h.seen[1]!.stdin)).toEqual({ ...management, port: live.port });
+    // The status read names the installation the same way, digests and nothing else.
+    expect(JSON.parse(h.seen[0]!.stdin)).toEqual({ ...management, port: live.port });
+    // Only the digests go to the host; the token is the product's to present over HTTPS, never to send over SSH.
+    for (const call of h.seen) expect(call.stdin).not.toContain(token);
+    for (const command of h.commands) expect(command).not.toContain(tokenSha256);
+    ssh.destroy();
+  }, 30_000);
+
+  it("stop is silent: no proof is required and none is looked for", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("stop", { exit: 0, stdout: "" });
+    await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, target)).resolves.toBeUndefined();
+    expect(h.seen.map(call => call.script)).toEqual(["stop"]);
+    // A stop that talks has not said the one thing a stop must: that it stopped.
+    h.answer("stop", { exit: 0, stdout: startedLine() });
+    await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, target))
       .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_STOP_FAILED" });
     ssh.destroy();
   }, 30_000);
 
-  it("a symlinked or un-normalized root is walked to the physical directory before the CLI is given it", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const real = path.join(h.home, "real-data");
-    await mkdir(real, { mode: 0o700 });
-    await symlink(real, path.join(h.home, "alias"));
-    const physical = await realpath(real);
-    await h.answer(0, receiptFor(physical));
-    // The user's spelling goes through an alias and carries `..`; the CLI and the receipt both get the physical path.
-    const installed = await installRustManualHttpsRuntime(ssh, h.artifact,
-      { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/alias/../alias", token });
-    expect((await h.readSeen())?.env.ANYWHERE_DEVICE_DATA_ROOT).toBe(physical);
-    expect(installed.root).toBe(physical);
+  it("uninstall sends `uninstall` and reports what it removed, with no systemd facts", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("uninstall", { exit: 0, stdout: "packages=3 private=1\n" });
+    const outcome = await uninstallRustManualHttpsRuntime(ssh, requestArtifact, target);
+    // Contract §4: packages and the private directory, and nothing about a service or a unit.
+    expect(outcome).toEqual({ packages: 3, privateDirectory: true });
+    expect(h.seen.map(call => call.script)).toEqual(["uninstall"]);
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    expect(h.seen[0]!.args).toEqual([b64(root), requestArtifact.digest, requestArtifact.deviceSha256]);
+    expect(JSON.parse(h.seen[0]!.stdin)).toEqual(management);
+    // `packages=<n> private=<0|1>` is read as it stands: a private directory that was not there is not one removed.
+    h.answer("uninstall", { exit: 0, stdout: "packages=0 private=0\n" });
+    expect(await uninstallRustManualHttpsRuntime(ssh, requestArtifact, target)).toEqual({ packages: 0, privateDirectory: false });
+    // A line that is not that shape is not a report of what was removed.
+    h.answer("uninstall", { exit: 0, stdout: "unit=1\npkg=1\nprivate=1\n" });
+    await expect(uninstallRustManualHttpsRuntime(ssh, requestArtifact, target))
+      .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_UNINSTALL_FAILED" });
     ssh.destroy();
   }, 30_000);
 });
 
-describe.skipIf(needsPosix)("the receipt and the Proof are the product's to verify", () => {
-  /** One install against a fresh host whose Device answers `receipt` (or `receipt(physicalRoot)`); how the product took it. */
-  async function installAnswered(receipt: string | ((physical: string) => string), input: Record<string, unknown> = {}) {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const physical = await h.dataRoot;
-    await h.answer(0, typeof receipt === "function" ? receipt(physical) : receipt);
-    const result = installRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token, ...input } as never);
-    const outcome = await result.then(() => "resolved", (error: { code?: string }) => error.code);
+describe("the receipt and the answers are the product's to verify, never to trust", () => {
+  /** One install against a fresh host whose `install` script answers `receipt` (or `receipt(verifiedRoot)`). */
+  async function installAnswered(receipt: string | ((verified: string) => string), extra: Record<string, unknown> = {}) {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("storage", { exit: 0, stdout: root + "\n" });
+    h.answer("install", { exit: 0, stdout: typeof receipt === "function" ? receipt(root) : receipt });
+    const outcome = await installRustManualHttpsRuntime(ssh, requestArtifact, { ...input, ...extra } as never)
+      .then(() => "resolved", (error: { code?: string }) => error.code);
     ssh.destroy();
     return outcome;
   }
@@ -369,300 +431,830 @@ describe.skipIf(needsPosix)("the receipt and the Proof are the product's to veri
     expect(await installAnswered(receiptFor("~/.anywhere-code"))).toBe("SSH_DEVICE_INSTALL_CONFLICT");
     expect(await installAnswered(receiptFor("/elsewhere"))).toBe("SSH_DEVICE_INSTALL_CONFLICT");
     // The directory the user named, spelled the way the HOST verified it, is accepted.
-    expect(await installAnswered((physical) => receiptFor(physical))).toBe("resolved");
+    expect(await installAnswered(receiptFor(root))).toBe("resolved");
     // Another directory on the same account is still a conflict.
-    expect(await installAnswered((physical) => receiptFor(path.join(physical, "..", "other")))).toBe("SSH_DEVICE_INSTALL_CONFLICT");
+    expect(await installAnswered(receiptFor(path.join(root, "..", "other")))).toBe("SSH_DEVICE_INSTALL_CONFLICT");
   }, 60_000);
 
   it("refuses a receipt that is not exactly the four public facts with autostart false — including one carrying a token", async () => {
-    const sample = await (await host()).dataRoot;
     const bad: string[] = [
-      receiptFor(sample, { token: "dc1_" + "z".repeat(43) }), receiptFor(sample, { autostart: true }), receiptFor(sample, { deviceId: "other" }),
-      receiptFor("/relative", {}), JSON.stringify({ ...JSON.parse(receiptFor(sample)), autostart: undefined }) + "\n",
-      JSON.stringify([JSON.parse(receiptFor(sample))]) + "\n", "", "not json\n",
-      JSON.stringify({ deviceId: "fixture.1", root: sample, autostart: false }) + "\n",
-      JSON.stringify({ deviceId: "fixture.1", root: sample, caPem: "not a pem", autostart: false }) + "\n",
+      receiptFor(root, { token: "dc1_" + "z".repeat(43) }), receiptFor(root, { autostart: true }), receiptFor(root, { deviceId: "other" }),
+      receiptFor("/relative", {}), JSON.stringify({ ...JSON.parse(receiptFor(root)), autostart: undefined }) + "\n",
+      JSON.stringify([JSON.parse(receiptFor(root))]) + "\n", "", "not json\n",
+      JSON.stringify({ deviceId: "fixture.1", root, autostart: false }) + "\n",
+      JSON.stringify({ deviceId: "fixture.1", root, caPem: "not a pem", autostart: false }) + "\n",
     ];
     for (const receipt of bad) expect(await installAnswered(receipt), receipt).toBe("SSH_DEVICE_INSTALL_CONFLICT");
   }, 90_000);
 
-  async function refusedStart(stdout: string) {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await h.answer(0, stdout);
-    const outcome = await startRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 })
+  /** A `storage` answer that is not one usable physical path is not a root to install under. */
+  it("refuses a verified root that is not a canonical absolute path", async () => {
+    for (const storage of ["", "/home/fixture/../etc\n", "/home/fixture/\n", "//home/fixture\n", "relative\n", "/a\n/b\n", "/home/fixture\0\n"]) {
+      const h = await scriptHost("pw");
+      const ssh = await connect(h, "pw");
+      h.answer("storage", { exit: 0, stdout: storage });
+      h.answer("install", { exit: 0, stdout: receiptFor(root) });
+      const outcome = await installRustManualHttpsRuntime(ssh, requestArtifact, input).then(() => "resolved", (error: { code?: string }) => error.code);
+      expect(outcome, JSON.stringify(storage)).toBe("SSH_DEVICE_INSTALL_CONFLICT");
+      // The install is never begun on a root the host could not vouch for.
+      expect(h.seen.map(call => call.script)).toEqual(["port-probe", "storage"]);
+      ssh.destroy();
+    }
+  }, 60_000);
+
+  /** A start whose script answers `stdout`, which is not a report of a listener the product can act on. */
+  async function refusedStartReport(stdout: string) {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine() });
+    h.answer("start", { exit: 0, stdout });
+    h.answer("stop", { exit: 0, stdout: "" });
+    const outcome = await startRustManualHttpsRuntime(ssh, requestArtifact, target, { token, caPem: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" })
       .then(() => "resolved", (error: { code?: string; status?: number; retryable?: boolean }) => error.code);
     ssh.destroy();
-    return outcome;
+    return { outcome, scripts: h.seen.map(call => call.script) };
   }
 
-  it("refuses a Proof for another device, another contract, a non-run kind, a malformed digest, an extra key or a camelCase key", async () => {
-    for (const patch of [{ device_id: "other" }, { contract_digest: "0".repeat(64) }, { kind: "http" }, { leaf_sha256: "D".repeat(64) },
-      { runtime_instance_id: "" }, { request_fingerprint: "has space" }, { extra: 1 }, { leafSha256: "d".repeat(64) }, { request_id: 7 }]) {
-      expect(await refusedStart(proofFor(patch)), JSON.stringify(patch)).toBe("SSH_DEVICE_RUNTIME_START_UNCONFIRMED");
+  it("refuses a start report that does not name a listener: a malformed leaf, no pid, a non-numeric field, an extra key", async () => {
+    for (const patch of [{ leafSha256: "D".repeat(64) }, { leafSha256: "d".repeat(63) }, { extra: 1 }, { pid: 0 },
+      { pid: "2935194" }, { startTime: "52937842" }, { exe: "relative/path" }, { alreadyRunning: true }, { started: "yes" }]) {
+      const { outcome, scripts } = await refusedStartReport(startedLine(patch));
+      expect(outcome, JSON.stringify(patch)).toBe("SSH_DEVICE_RUNTIME_START_UNCONFIRMED");
+      // The host said the listener is up but the product cannot read which one. Rather than leave an
+      // unconfirmed listener running, it asks the host to stop — safe, because `stop` checks the process's
+      // identity itself and refuses what it cannot vouch for.
+      expect(scripts, JSON.stringify(patch)).toEqual(["status", "start", "stop"]);
     }
     for (const stdout of ["", "not json\n", "[1]\n", "null\n"]) {
-      expect(await refusedStart(stdout), stdout).toBe("SSH_DEVICE_RUNTIME_START_UNCONFIRMED");
+      const { outcome, scripts } = await refusedStartReport(stdout);
+      expect(outcome, stdout).toBe("SSH_DEVICE_RUNTIME_START_UNCONFIRMED");
+      expect(scripts, stdout).toEqual(["status", "start", "stop"]);
     }
-    expect(await refusedStart(proofFor())).toBe("resolved");
-    // One JSON object with or without its trailing newline is the same proof.
-    expect(await refusedStart(proofFor().trimEnd())).toBe("resolved");
   }, 90_000);
 });
 
 describe("the product refuses before the request, or maps the host's own refusal, without inventing a fallback", () => {
-  const input = { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token };
-
   it("a Client that did not complete the pinned password handshake is refused with HOST_TRUST_REQUIRED and no exec", async () => {
-    const server = await sshServer(undefined, "pw");
+    const h = await scriptHost("pw");
     // A wrong pin: the host key does not match, so connectSsh refuses and never returns a Client.
-    await expect(connect(server, "pw", "SHA256:" + Buffer.alloc(32, 1).toString("base64"))).rejects.toMatchObject({ code: "SSH_DEVICE_HOST_KEY_MISMATCH" });
+    await expect(connectSsh({ ...h.config, host_key_fingerprint: "SHA256:" + Buffer.alloc(32, 1).toString("base64") }, "pw", new AbortController().signal))
+      .rejects.toMatchObject({ code: "SSH_DEVICE_HOST_KEY_MISMATCH" });
     // A wrong password: no Client either.
-    await expect(connect(server, "wrong")).rejects.toMatchObject({ code: "SSH_DEVICE_AUTH_REQUIRED" });
-    expect(server.commands).toHaveLength(0);
+    await expect(connect(h, "wrong")).rejects.toMatchObject({ code: "SSH_DEVICE_AUTH_REQUIRED" });
+    expect(h.commands).toHaveLength(0);
     // A plain ssh2 Client that completed the handshake on its own is NOT pinned by the product's rule.
     const stranger = new Client();
     await new Promise<void>((resolve, reject) => {
       stranger.once("ready", resolve).once("error", reject).once("close", () => reject(new Error("closed")));
-      stranger.connect({ ...server.config, hostVerifier: () => true, password: "pw", username: "fixture", readyTimeout: 10_000 } as never);
+      stranger.connect({ ...h.config, hostVerifier: () => true, password: "pw", username: "fixture", readyTimeout: 10_000 } as never);
     });
     for (const call of [() => installRustManualHttpsRuntime(stranger, requestArtifact, input),
-      () => startRustManualHttpsRuntime(stranger, requestArtifact, { deviceId: "fixture.1", root: "/r", endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 }),
-      () => stopRustManualHttpsRuntime(stranger, requestArtifact, { deviceId: "fixture.1", root: "/r", endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 })]) {
+      () => startRustManualHttpsRuntime(stranger, requestArtifact, target, { token, caPem: "" }),
+      () => stopRustManualHttpsRuntime(stranger, requestArtifact, target),
+      () => uninstallRustManualHttpsRuntime(stranger, requestArtifact, target),
+      () => upgradeRustManualHttpsRuntime(stranger, requestArtifact, target, previousArtifact, { token, caPem: "" })]) {
       await expect(call()).rejects.toMatchObject({ code: "SSH_DEVICE_HOST_TRUST_REQUIRED", status: 403 });
     }
-    expect(server.commands).toHaveLength(0);
+    expect(h.commands).toHaveLength(0);
     stranger.destroy();
   }, 30_000);
 
   it("a malformed input is refused before the request", async () => {
-    const server = await sshServer(undefined, "pw");
-    const ssh = await connect(server, "pw");
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
     for (const patch of [{ token: "" }, { token: "nope" }, { token: "dc1_" + "a".repeat(42) }, { token: token + "\n" }, { deviceId: "bad id" },
       { port: 0 }, { port: 70000 }, { port: 8443.5 }, { endpointHost: "bad host" }, { root: "relative" }, { root: "~/../escape" }]) {
       await expect(installRustManualHttpsRuntime(ssh, requestArtifact, { ...input, ...patch } as never), JSON.stringify(patch))
         .rejects.toMatchObject({ code: "INVALID_ARGUMENT", status: 400 });
     }
-    const target = { deviceId: "fixture.1", root: "/r", endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
     for (const patch of [{ caSha256: caSha256.toUpperCase() }, { caSha256: "c".repeat(63) }, { tokenSha256: "z".repeat(64) }, { root: "~/x" },
-      { root: "/a/../b" }, { root: "/r\\" }, { deviceId: "" }, { endpointHost: "bad host" }, { port: 0 }]) {
+      { root: "/a/../b" }, { root: "/r\\" }, { deviceId: "" }, { endpointHost: "bad host" }, { port: 0 }, { root: root + "/" }, { root: "//" + root.slice(1) }]) {
       await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, { ...target, ...patch } as never), JSON.stringify(patch))
         .rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-      await expect(startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, ...patch } as never), JSON.stringify(patch))
+      await expect(startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, ...patch } as never, { token, caPem: "" }), JSON.stringify(patch))
         .rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     }
-    expect(server.commands).toHaveLength(0);
+    // A confirmation without the credential is refused by name, not downgraded to an anonymous look.
+    for (const credential of [undefined, { token: "", caPem: "x" }, { token: "nope", caPem: "x" }, { token, caPem: "" }]) {
+      await expect(startRustManualHttpsRuntime(ssh, requestArtifact, target, credential as never), JSON.stringify(credential))
+        .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+      await expect(upgradeRustManualHttpsRuntime(ssh, requestArtifact, target, previousArtifact, credential as never), JSON.stringify(credential))
+        .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED" });
+    }
+    expect(h.commands).toHaveLength(0);
     ssh.destroy();
   }, 30_000);
 
-  it.skipIf(needsPosix)("maps the CLI's exit statuses to the product's vocabulary", async () => {
-    const cases = [[2, "INVALID_ARGUMENT", 400], [41, "SSH_DEVICE_NOT_INSTALLED", 409], [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [47, "SSH_DEVICE_RUNTIME_PORT_IN_USE", 409],
-      [61, "SSH_DEVICE_RUNTIME_UPGRADE_TARGET_MISMATCH", 409], [62, "SSH_DEVICE_RUNTIME_UPGRADE_TOKEN_MISMATCH", 409],
-      [59, "SSH_DEVICE_RUNTIME_UPGRADE_CONTRACT_MISMATCH", 409],
-      [60, "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", 409],
-      [53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [68, "SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE", 422], [65, "SSH_DEVICE_RUNTIME_STORAGE_UNSAFE", 422],
-      [52, "SSH_DEVICE_INSTALL_PATH_UNSAFE", 422], [7, "SSH_DEVICE_INSTALL_FAILED", 502]] as const;
-    for (const [status, code, http] of cases) {
-      const h = await host({ exit: status, stdout: "" });
-      const server = await sshServer(h, "pw");
-      const ssh = await connect(server, "pw");
-      await expect(installRustManualHttpsRuntime(ssh, h.artifact, input), String(status)).rejects.toMatchObject({ code, status: http });
-      ssh.destroy();
-    }
-    // 60 is the Runtime that did not prove its identity: a start is UNCONFIRMED, never a retryable failure.
-    for (const [status, code] of [[7, "SSH_DEVICE_RUNTIME_START_FAILED"], [7, "SSH_DEVICE_RUNTIME_STOP_FAILED"], [41, "SSH_DEVICE_NOT_INSTALLED"],
-      [60, "SSH_DEVICE_RUNTIME_START_UNCONFIRMED"], [62, "SSH_DEVICE_RUNTIME_UPGRADE_TOKEN_MISMATCH"]] as const) {
-      const h = await host({ exit: status, stdout: "" });
-      const server = await sshServer(h, "pw");
-      const ssh = await connect(server, "pw");
-      const root = await h.dataRoot;
-      const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-      const action = code === "SSH_DEVICE_RUNTIME_STOP_FAILED" ? "stop" : "start";
-      const call = action === "start" ? startRustManualHttpsRuntime(ssh, h.artifact, target) : stopRustManualHttpsRuntime(ssh, h.artifact, target);
-      await expect(call, `${action} ${status}`).rejects.toMatchObject({ code });
+  it("maps the scripts' exit statuses to the product's vocabulary", async () => {
+    // One table for the setup every script shares, since the scripts share one vocabulary of exit codes.
+    const cases = [[2, "INVALID_ARGUMENT", 400], [41, "SSH_DEVICE_NOT_INSTALLED", 409], [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422],
+      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [47, "SSH_DEVICE_RUNTIME_PORT_IN_USE", 409], [48, "SSH_DEVICE_INSTALL_IN_PROGRESS", 409, true],
+      [50, "SSH_DEVICE_RUNTIME_EXISTING_UNVERIFIED", 409], [52, "SSH_DEVICE_INSTALL_PATH_UNSAFE", 422], [53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409],
+      [58, "SSH_DEVICE_RUST_ARTIFACT_UNAVAILABLE", 409], [61, "SSH_DEVICE_RUNTIME_UPGRADE_TARGET_MISMATCH", 409],
+      [62, "SSH_DEVICE_RUNTIME_UPGRADE_TOKEN_MISMATCH", 409], [65, "SSH_DEVICE_RUNTIME_STORAGE_UNSAFE", 422],
+      [68, "SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE", 422], [69, "SSH_DEVICE_ACCOUNT_ROOT", 422], [7, "SSH_DEVICE_INSTALL_FAILED", 502, true]] as const;
+    for (const [status, expected, http, retryable] of cases) {
+      const h = await scriptHost("pw");
+      const ssh = await connect(h, "pw");
+      h.answer("storage", { exit: status, stdout: "", stderr: "anywhere-device: refused\n" });
+      const error = await installRustManualHttpsRuntime(ssh, requestArtifact, input).then(() => undefined, (reason: unknown) => reason);
+      expect(error, String(status)).toMatchObject({ code: expected, status: http, ...(retryable ? { retryable } : {}) });
       ssh.destroy();
     }
   }, 90_000);
 
-  it.skipIf(needsPosix)("a connection that drops while the request is running: the start is UNCONFIRMED (409, not retryable); the stop and install are failed", async () => {
+  it("a refusal carries what the remote said, so the cause can be shown", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("stop", { exit: 48, stdout: "", stderr: "anywhere-device: lock\n" });
+    await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, target)).rejects.toMatchObject({
+      code: "SSH_DEVICE_INSTALL_IN_PROGRESS", detail: "anywhere-device: lock",
+    });
+    ssh.destroy();
+  }, 30_000);
+
+  it("a connection that drops while the script is running: start is UNCONFIRMED (409, not retryable); stop and install are failed", async () => {
     for (const [action, code, status, retryable] of [["start", "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", 409, false],
       ["stop", "SSH_DEVICE_RUNTIME_STOP_FAILED", 502, true], ["install", "SSH_DEVICE_INSTALL_FAILED", 502, true]] as const) {
-      const h = await host({ exit: 0, stdout: action === "install" ? receiptFor("never read") : action === "start" ? proofFor() : "" });
-      const server = await sshServer(h, "pw");
-      const ssh = await connect(server, "pw");
-      const root = await h.dataRoot;
-      const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-      const call = action === "start" ? startRustManualHttpsRuntime(ssh, h.artifact, target)
-        : action === "stop" ? stopRustManualHttpsRuntime(ssh, h.artifact, target) : installRustManualHttpsRuntime(ssh, h.artifact, input);
-      // The exec is running and the script has started answering; the transport dies before any exit status.
-      server.dropOnFirstOutput();
+      const h = await scriptHost("pw");
+      const ssh = await connect(h, "pw");
+      // The script has started answering; the transport dies before any exit status. A start reads the
+      // leaf's end first; that read answers, so it is the start's own script whose connection dies here.
+      h.answer("status", { exit: 0, stdout: statusLine() });
+      h.answer("start", { exit: 0, stdout: startedLine(), drop: true });
+      h.answer("stop", { exit: 0, stdout: "", drop: true });
+      h.answer("storage", { exit: 0, stdout: root + "\n", drop: true });
+      // A credential the product accepts, so that the start gets as far as sending its script: what is
+      // under test is the connection dying, not an input being refused.
+      const call = action === "start" ? startRustManualHttpsRuntime(ssh, requestArtifact, target, { token, caPem: anyCa })
+        : action === "stop" ? stopRustManualHttpsRuntime(ssh, requestArtifact, target) : installRustManualHttpsRuntime(ssh, requestArtifact, input);
       const error = await call.then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
-      expect(error?.code, action).toBe(code);
-      if (action === "start") expect(error).toMatchObject({ status, retryable });
-      // The request did reach the host and the script got as far as answering: whether the CLI had
-      // started by then is exactly what the product cannot know, which is why this is UNCONFIRMED.
-      // An install first asks about the port, so it is one command longer than start and stop.
-      expect(server.commands, action).toHaveLength(action === "install" ? 2 : 1);
-      // The port probe answers first on an install, so the Runtime's own reply is the last one.
-      expect(server.outputs.at(-1)?.text, action).toContain(root);
+      expect(error, action).toMatchObject({ code, status, retryable });
+      // The request did reach the host, and its script began to answer; whether the script finished is
+      // exactly what the product cannot know. An install first asks about the port, which is not dropped.
+      expect(h.seen.map(call => call.script), action)
+        .toEqual(action === "install" ? ["port-probe", "storage"] : action === "start" ? ["status", "start"] : [action]);
     }
   }, 60_000);
 
-  it("a connection that is already gone when the request is made never reaches the host: REMOTE_EXEC_FAILED, nothing ran", async () => {
-    const server = await sshServer(undefined, "pw");
-    const ssh = await connect(server, "pw");
-    server.drop();
+  it("a connection that is already gone when the request is made never reaches the host: HOST_TRUST_REQUIRED, nothing ran", async () => {
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    for (const socket of (h as unknown as { sockets: Set<Connection> }).sockets ?? []) socket.end();
+    ssh.destroy();
     await new Promise<void>((resolve) => ssh.once("close", resolve));
     await expect(installRustManualHttpsRuntime(ssh, requestArtifact, input)).rejects.toMatchObject({ code: "SSH_DEVICE_HOST_TRUST_REQUIRED" });
-    expect(server.commands).toHaveLength(0);
+    expect(h.commands).toHaveLength(0);
   }, 30_000);
 });
 
-describe.skipIf(needsPosix)("the shell refuses what the CLI must never be asked to run with", () => {
-  async function shellRefused(prepare: (h: Host) => Promise<void>, input: Record<string, unknown> = {}) {
-    const h = await host({ exit: 0, stdout: receiptFor("never read") });
-    await prepare(h);
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const outcome = await installRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token, ...input })
-      .then(() => "resolved", (error: { code?: string; status?: number }) => error.code);
-    ssh.destroy();
-    return { outcome, ran: Boolean(await h.readSeen()) };
+describe("a check the scripts now own is reported by the script's own refusal: never retried, repaired or substituted", () => {
+  /**
+   * WHAT THESE WERE. The product used to run a shell prelude before every management request, and five
+   * cases here proved what that prelude refused: a tampered executable (53), a marker with the wrong
+   * bytes (53), a missing package (53), a reserved data root (65), and a HOME that is not the passwd
+   * home (68).
+   *
+   * WHERE THAT WORK WENT. Into the scripts, whole (design B.1, B.2, B.4): the account, tool and root
+   * checks, the data-root walk and the package check are theirs now, written once instead of re-sent
+   * before each command. Whether a script refuses those five things is the script suite's to prove.
+   *
+   * WHAT IS STILL THE PRODUCT'S, AND PROVED HERE. That when a script refuses for one of those reasons the
+   * product says so in its own vocabulary, sends nothing further, and does not try to fix the host — the
+   * behaviour the old cases were really protecting.
+   */
+  const refusals: Array<[string, "install" | "stop" | "storage", string, number, string, number]> = [
+    ["a tampered executable or a marker with the wrong bytes", "install", "install", 53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409],
+    ["a missing package", "stop", "stop", 53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409],
+    ["a reserved data root (the account's own package store)", "install", "storage", 65, "SSH_DEVICE_RUNTIME_STORAGE_UNSAFE", 422],
+    ["a root whose HOME is not the passwd home", "install", "storage", 68, "SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE", 422],
+  ];
+
+  for (const [what, operation, script, exit, expected, http] of refusals) {
+    it(`${what}: ${exit} from ${script}, in the product's own words`, async () => {
+      const h = await scriptHost("pw");
+      const ssh = await connect(h, "pw");
+      // Every script the operation may reach answers as if the host were fine: only the refusal under test
+      // stands in the way.
+      h.answer("storage", { exit: 0, stdout: root + "\n" });
+      h.answer("install", { exit: 0, stdout: receiptFor(root) });
+      h.answer("stop", { exit: 0, stdout: "" });
+      h.answer(script, { exit, stdout: "", stderr: "anywhere-device: refused\n" });
+      const error = await (operation === "install" ? installRustManualHttpsRuntime(ssh, requestArtifact, input)
+        : stopRustManualHttpsRuntime(ssh, requestArtifact, target)).then(() => undefined, (reason: unknown) => reason);
+      expect(error).toMatchObject({ code: expected, status: http, retryable: false });
+      // The refusing script was sent exactly once, and nothing was sent after it.
+      expect(h.seen.filter(call => call.script === script)).toHaveLength(1);
+      expect(h.seen.at(-1)!.script).toBe(script);
+      ssh.destroy();
+    }, 30_000);
   }
-
-  it("a tampered executable in the package: 53 from the shell, the CLI never runs", async () => {
-    const { outcome, ran } = await shellRefused(async (h) => {
-      await writeFile(path.join(h.pkg, "bin", "anywhere-device"), (await readFile(path.join(h.pkg, "bin", "anywhere-device"))) + "#tampered\n");
-    });
-    expect(outcome).toBe("SSH_DEVICE_RUST_ARTIFACT_REJECTED");
-    expect(ran).toBe(false);
-  }, 30_000);
-
-  it("a marker with the right size and mode but the wrong bytes: 53, the CLI never runs", async () => {
-    const { outcome, ran } = await shellRefused(async (h) => { await writeFile(path.join(h.pkg, ".anywhere-artifact-sha256"), "f".repeat(64) + "\n"); });
-    expect(outcome).toBe("SSH_DEVICE_RUST_ARTIFACT_REJECTED");
-    expect(ran).toBe(false);
-  }, 30_000);
-
-  it("a missing package: 53, and nothing is downloaded, repaired or substituted", async () => {
-    const { outcome, ran } = await shellRefused(async (h) => { await rm(h.pkg, { recursive: true, force: true }); });
-    expect(outcome).toBe("SSH_DEVICE_RUST_ARTIFACT_REJECTED");
-    expect(ran).toBe(false);
-  }, 30_000);
-
-  it("a reserved data root (the account's own package store): 65 from the storage walk", async () => {
-    const { outcome, ran } = await shellRefused(async () => undefined, { root: "~/.local/share/anywhere-device-runtime" });
-    expect(outcome).toBe("SSH_DEVICE_RUNTIME_STORAGE_UNSAFE");
-    expect(ran).toBe(false);
-  }, 30_000);
-
-  it("a root whose HOME is not the passwd home: 68 from the prerequisites", async () => {
-    const { outcome, ran } = await shellRefused(async (h) => {
-      await writeFile(path.join(h.tools, "getent"), `#!/bin/sh\nprintf 'fixture:x:${process.getuid()}:${process.getuid()}:/nonexistent:/bin/sh\\n'\n`);
-    });
-    expect(outcome).toBe("SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE");
-    expect(ran).toBe(false);
-  }, 30_000);
 });
 
-describe.skipIf(needsPosix)("the CA fingerprint the product hands the CLI is the certificate's own", () => {
+describe("the CA fingerprint the product hands the scripts is the certificate's own", () => {
   it("is X509Certificate.fingerprint256 with every colon removed, lower-cased; the colon form is refused", async () => {
     const directory = await realpath(await mkdtemp(path.join(tmpdir(), "ssh-rust-manual-ca-")));
     scratches.add(directory);
     await run("/usr/bin/openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", path.join(directory, "k.pem"),
-      "-subj", "/CN=fixture", "-days", "1", "-out", path.join(directory, "c.pem")]);
-    const ca = new X509Certificate(await readFile(path.join(directory, "c.pem")));
+      "-subj", "/CN=fixture", "-days", "1", "-sha256", "-out", path.join(directory, "c.pem")]);
+    const ca = new X509Certificate(fs.readFileSync(path.join(directory, "c.pem")));
     const hex = ca.fingerprint256.replaceAll(":", "").toLowerCase();
     expect(hex).toMatch(/^[a-f0-9]{64}$/);
     expect(hex).not.toBe(ca.fingerprint256);
-    const h = await host({ exit: 0, stdout: "" });
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await expect(stopRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443,
-      caSha256: ca.fingerprint256, tokenSha256 })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-    expect(server.commands).toHaveLength(0);
-    await expect(stopRustManualHttpsRuntime(ssh, h.artifact, { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256: hex, tokenSha256 }))
-      .resolves.toBeUndefined();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("stop", { exit: 0, stdout: "" });
+    await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, { ...target, caSha256: ca.fingerprint256 }))
+      .rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(h.commands).toHaveLength(0);
+    await expect(stopRustManualHttpsRuntime(ssh, requestArtifact, { ...target, caSha256: hex })).resolves.toBeUndefined();
+    // The fingerprint crosses to the host as it is, inside the stdin JSON.
+    expect(JSON.parse(h.seen[0]!.stdin).caSha256).toBe(hex);
     ssh.destroy();
   }, 30_000);
-  it("a Runtime that fails to start says so, and is not reported as a credential problem", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-    const previous = { artifactDigest: "a".repeat(64), deviceSha256: "b".repeat(64), contractDigest: "c".repeat(64) };
-    // 44 is the manager refusing to stop, reload or start, or the new service never coming up. It is the
-    // commonest failure and it has nothing to do with the device credential.
-    await h.answer(44, "", "systemd: the unit failed to start: address already in use");
-    await expect(upgradeRustManualHttpsRuntime(ssh, h.artifact, target, previous))
-      .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_SERVICE_FAILED", status: 502, retryable: true });
+});
+
+describe("the start is only a success once the product has confirmed the Runtime from here", () => {
+  /**
+   * One start against a Runtime behaving as told. The script reports the leaf that Runtime really
+   * presents unless `reportedLeaf` says otherwise, so a confirmation meant to fail fails for the reason
+   * under test and not because the fixture disagreed with itself.
+   */
+  async function started(behaviour: RuntimeBehaviour = {}, options: { reportedLeaf?: string; report?: Record<string, unknown> } = {}) {
+    const live = await liveRuntime(behaviour);
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine({}, options.reportedLeaf ?? live.leafSha256) });
+    h.answer("start", { exit: 0, stdout: startedLine(options.report ?? {}, options.reportedLeaf ?? live.leafSha256) });
+    h.answer("stop", { exit: 0, stdout: "" });
+    const outcome = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
+      .then((proof) => ({ proof }), (error: { code?: string; status?: number; retryable?: boolean }) => ({ error }));
+    ssh.destroy();
+    return { outcome, scripts: h.seen.map(call => call.script), live };
+  }
+
+  it("confirms a Runtime that is the one installed: identity, token and leaf all agree", async () => {
+    const { outcome, scripts, live } = await started();
+    expect(outcome.proof).toEqual({ leafSha256: live.leafSha256, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION });
+    // Nothing had to be undone, so nothing was stopped.
+    expect(scripts).toEqual(["status", "start"]);
+  }, 30_000);
+
+  it("a Runtime naming another Device is not a start: it is stopped, and the start is UNCONFIRMED", async () => {
+    const { outcome, scripts } = await started({ deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "start", "stop"]);
+  }, 30_000);
+
+  it("a Runtime that refuses the saved token is not a start: it is stopped, and the start is UNCONFIRMED", async () => {
+    const { outcome, scripts } = await started({ acceptToken: "dc1_" + "x".repeat(43) });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED" });
+    expect(scripts).toEqual(["status", "start", "stop"]);
+  }, 30_000);
+
+  it("a Runtime presenting a leaf other than the one the script read off the disk is not a start", async () => {
+    // The disk says one certificate; the peer shows another. The token never leaves for that peer.
+    const { outcome, scripts } = await started({}, { reportedLeaf: "0".repeat(64) });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "start", "stop"]);
+  }, 30_000);
+
+  it("a listener that was already running is confirmed and left alone, whether or not it confirms", async () => {
+    const already = { started: false, alreadyRunning: true };
+    // Not this request's listener: it is neither restarted nor stopped on this request's behalf.
+    const confirmed = await started({}, { report: already });
+    expect(confirmed.outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
+    expect(confirmed.scripts).toEqual(["status", "start"]);
+    const refused = await started({ acceptToken: "dc1_" + "x".repeat(43) }, { report: already });
+    expect(refused.outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED" });
+    expect(refused.scripts).toEqual(["status", "start"]);
+  }, 60_000);
+
+  it("when the Runtime cannot be stopped after failing to confirm, the start is still UNCONFIRMED and the diagnosis says so", async () => {
+    const live = await liveRuntime({ deviceId: "other.device" });
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine({}, live.leafSha256) });
+    h.answer("start", { exit: 0, stdout: startedLine({}, live.leafSha256) });
+    h.answer("stop", { exit: 44, stdout: "", stderr: "anywhere-device: would not stop\n" });
+    const error = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
+      .then(() => undefined, (reason: { code?: string; status?: number; detail?: string }) => reason);
+    // The refusal is the same by contract; that a listener was left running is said, not dropped.
+    expect(error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
+    expect(error?.detail).toContain("could not be stopped");
+    ssh.destroy();
+  }, 30_000);
+});
+
+describe("an upgrade is switch, confirm, then commit or roll back", () => {
+  const next = { ...requestArtifact, digest: "9".repeat(64), deviceSha256: "8".repeat(64) };
+  const switchedLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ artifactDigest: next.digest, running: true,
+    started: { started: true, alreadyRunning: false, pid: 4242, exe: "/home/fixture/.local/share/anywhere-device-runtime/" + next.digest + "/bin/anywhere-device",
+      startTime: 77, leafSha256: leaf }, ...patch }) + "\n";
+  const previous = previousArtifact;
+
+  /** An upgrade against a Runtime behaving as told; what the product sent, in order. */
+  async function upgradeRun(step: { script: string; answers: Array<[number, string]> }, behaviour: RuntimeBehaviour = {}, leaf?: string) {
+    const live = await liveRuntime(behaviour);
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    // No leftover unless a case says otherwise.
+    h.answer("status", { exit: 41, stdout: "" });
+    // Every step answers well unless it is the one under test.
+    h.answer("upgrade", { exit: 0, stdout: switchedLine(leaf ?? live.leafSha256) });
+    h.answer("upgrade-commit", { exit: 0, stdout: "" });
+    // The rollback answers with the installation back on the previous package, and nothing running: the
+    // switch stopped the old Runtime and, having failed to confirm the new one, started neither again.
+    h.answer("upgrade-rollback", { exit: 0, stdout: JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" });
+    h.answer(step.script, ...step.answers.map(([exit, stdout]) => ({ exit, stdout })));
+    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem })
+      .then((receipt) => ({ receipt }), (error: { code?: string; status?: number }) => ({ error }));
+    ssh.destroy();
+    return { outcome, scripts: h.seen.map(call => call.script) };
+  }
+  /** A step answered as it is when all goes well, so that a case may name only the step it is about. */
+  const well = (script: string): { script: string; answers: Array<[number, string]> } => ({ script, answers: [[0, script === "upgrade-rollback"
+    ? JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" : ""]] });
+  const proof = (leaf: string) => ({ running: true, proof: { leafSha256: leaf, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION } });
+
+  it("switches, confirms the new Runtime from here, and commits — the proof is the confirmed new instance", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 41, stdout: "" });
+    h.answer("upgrade", { exit: 0, stdout: switchedLine(live.leafSha256) });
+    h.answer("upgrade-commit", { exit: 0, stdout: "" });
+    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem });
+    // The proof carries the leaf the new Runtime actually presented, and the instance it answered with.
+    expect(receipt).toEqual(proof(live.leafSha256));
+    // The upgrade's own arguments name both packages: the one being left and the one being taken up.
+    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    // Every upgrade script names both packages, the one being left and the one being taken up, and the
+    // same input: each insists on the host that the residue it finishes belongs to exactly those.
+    const packages = [previous.artifactDigest, previous.deviceSha256, next.digest, next.deviceSha256];
+    for (const index of [1, 2]) {
+      expect(h.seen[index]!.args).toEqual([b64(root), ...packages]);
+      expect(JSON.parse(h.seen[index]!.stdin)).toEqual({ ...management, port: live.port });
+    }
     ssh.destroy();
   }, 30_000);
 
-  it("a refusal carries what the remote said, so the cause can be shown", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-    const previous = { artifactDigest: "a".repeat(64), deviceSha256: "b".repeat(64), contractDigest: "c".repeat(64) };
-    await h.answer(44, "", "unit anywhere-device.service failed\nlisten EADDRINUSE 0.0.0.0:8443");
-    // The reason the remote gave survives to the error, collapsed onto one line: an exit status names the
-    // rule, only the remote knows which input broke it.
-    await expect(upgradeRustManualHttpsRuntime(ssh, h.artifact, target, previous)).rejects.toMatchObject({
-      detail: "unit anywhere-device.service failed listen EADDRINUSE 0.0.0.0:8443",
-    });
+  it("a Runtime that was stopped stays stopped: the switch is committed without confirming anything", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 41, stdout: "" });
+    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
+    h.answer("upgrade-commit", { exit: 0, stdout: "" });
+    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem });
+    expect(receipt).toEqual({ running: false });
+    // Nothing is running, so no confirmation is attempted: no second connection, no token presented.
+    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
     ssh.destroy();
   }, 30_000);
 
-  it("an unproven Runtime is the credential failure, and only that", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    const target = { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 };
-    const previous = { artifactDigest: "a".repeat(64), deviceSha256: "b".repeat(64), contractDigest: "c".repeat(64) };
-    await h.answer(60, "", "the Runtime did not answer the proof challenge");
-    await expect(upgradeRustManualHttpsRuntime(ssh, h.artifact, target, previous))
-      .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
+  it("a new Runtime that does not confirm is rolled back, and the upgrade is reported as the credential failure it is", async () => {
+    const { outcome, scripts } = await upgradeRun(well("upgrade-rollback"), { deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
+    // The switch was undone: the previous package is back, and the backup is consumed by the rollback.
+    expect(scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+  }, 30_000);
+
+  it("a rollback that puts a running previous Runtime back confirms that Runtime again before the failure is reported", async () => {
+    // The switch reports a new Runtime whose leaf is not the one the peer presents, so the new version
+    // does not confirm — as a new package that came up wrong would not.
+    // The rollback restarted the previous package. The upgrade never changed the certificate, so the
+    // previous Runtime presents the same leaf the installation always had.
+    const restarted = (leaf: string) => JSON.stringify({ artifactDigest: previous.artifactDigest, running: true,
+      started: { pid: 7, startTime: 8, uid: 1000, exe: "/x/bin/anywhere-device", leafSha256: leaf } }) + "\n";
+    const run = async (behaviour: RuntimeBehaviour) => {
+      const live = await liveRuntime(behaviour);
+      const h = await scriptHost("pw");
+      const ssh = await connect(h, "pw");
+      h.answer("status", { exit: 41, stdout: "" });
+      h.answer("upgrade", { exit: 0, stdout: switchedLine("0".repeat(64)) });
+      h.answer("upgrade-rollback", { exit: 0, stdout: restarted(live.leafSha256) });
+      const error = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
+        .then(() => undefined, (reason: { code?: string }) => reason);
+      const scripts = h.seen.map(call => call.script);
+      ssh.destroy();
+      return { error, scripts };
+    };
+    // The previous Runtime confirmed, so the original refusal is what is reported — never a success.
+    const settled = await run({});
+    expect(settled.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
+    expect(settled.scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+    // When that previous Runtime does not confirm either, the state is not settled: recovery is required,
+    // and no success is claimed on either version's behalf.
+    const unsettled = await run({ deviceId: "someone.else" });
+    expect(unsettled.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED" });
+    expect(unsettled.scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+  }, 60_000);
+
+  it("a rollback that cannot finish is recovery required: only then is the user asked to do anything", async () => {
+    const { outcome, scripts } = await upgradeRun({ script: "upgrade-rollback", answers: [[54, ""]] }, { deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+  }, 30_000);
+
+  it("a switch the host refuses is passed on by its own code, and nothing else is sent", async () => {
+    for (const [exit, code, status] of [[53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [54, "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", 409],
+      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [47, "SSH_DEVICE_RUNTIME_PORT_IN_USE", 409], [41, "SSH_DEVICE_NOT_INSTALLED", 409]] as const) {
+      const { outcome, scripts } = await upgradeRun({ script: "upgrade", answers: [[exit, ""]] });
+      expect(outcome.error, String(exit)).toMatchObject({ code, status });
+      expect(scripts, String(exit)).toEqual(["status", "upgrade"]);
+    }
+  }, 60_000);
+
+  it("a switch whose answer is not the new package's own is refused, never committed", async () => {
+    const live = await liveRuntime();
+    const bad = [switchedLine(live.leafSha256, { artifactDigest: previous.artifactDigest }),
+      JSON.stringify({ artifactDigest: next.digest, running: "yes" }) + "\n", JSON.stringify({ artifactDigest: next.digest, running: true }) + "\n", "", "not json\n"];
+    for (const stdout of bad) {
+      const { outcome, scripts } = await upgradeRun({ script: "upgrade", answers: [[0, stdout]] });
+      expect(outcome.error, JSON.stringify(stdout)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED" });
+      expect(scripts, JSON.stringify(stdout)).not.toContain("upgrade-commit");
+    }
+  }, 60_000);
+
+  it("a commit the host does not confirm is not a success: the backup is still there and it is said", async () => {
+    const { outcome, scripts } = await upgradeRun({ script: "upgrade-commit", answers: [[54, ""]] });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED" });
+    expect(scripts).toEqual(["status", "upgrade", "upgrade-commit"]);
+  }, 30_000);
+
+  it("a switch the switch script never reports: the session ended, and the outcome is unknown rather than failed", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 41, stdout: "" });
+    h.answer("upgrade", { exit: 0, stdout: switchedLine(live.leafSha256), drop: true });
+    const error = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem })
+      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
+    expect(error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED", status: 502, retryable: true });
+    ssh.destroy();
+  }, 30_000);
+});
+
+describe("an upgrade interrupted earlier is settled by the next operation, without the user", () => {
+  const next = { ...requestArtifact, digest: "9".repeat(64), deviceSha256: "8".repeat(64) };
+  const previous = previousArtifact;
+  /** `status`'s answer when an upgrade was interrupted after its switch: a backup is still on the disk. */
+  const statusLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ installed: true, artifactDigest: next.digest,
+    running: true, process: { pid: 4242, exe: "/x/bin/anywhere-device", startTime: 77 }, residue: true, residueStage: "switched", leafSha256: leaf,
+    ...patch }) + "\n";
+
+  /**
+   * An upgrade whose status lookup reports `leftover`. Every step the settling may take answers well, so
+   * that which step it took is the whole finding.
+   */
+  async function settled(leftover: (leaf: string) => { exit: number; stdout: string }, behaviour: RuntimeBehaviour = {}) {
+    const live = await liveRuntime(behaviour);
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", leftover(live.leafSha256));
+    h.answer("upgrade-commit", { exit: 0, stdout: "" });
+    h.answer("upgrade-rollback", { exit: 0, stdout: JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" });
+    // Whatever the fresh upgrade itself does is not what these cases are about.
+    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
+    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
+      .then((receipt) => ({ receipt }), (error: { code?: string }) => ({ error }));
+    ssh.destroy();
+    return { outcome, scripts: h.seen.map(call => call.script) };
+  }
+  const leftover = (patch: Record<string, unknown> = {}) => (leaf: string): { exit: number; stdout: string } => ({ exit: 0, stdout: statusLine(leaf, patch) });
+
+  it("a leftover whose new Runtime confirms is committed, and the request goes on to its own upgrade", async () => {
+    const { outcome, scripts } = await settled(leftover());
+    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-commit"]);
+    expect(outcome.receipt).toBeDefined();
+    expect(scripts.slice(2)).toEqual(["upgrade", "upgrade-commit"]);
+  }, 30_000);
+
+  it("a leftover whose new Runtime does not confirm is rolled back, and the request goes on", async () => {
+    const { outcome, scripts } = await settled(leftover(), { deviceId: "other.device" });
+    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-rollback"]);
+    expect(outcome.receipt).toBeDefined();
+    expect(scripts.slice(2)).toEqual(["upgrade", "upgrade-commit"]);
+  }, 30_000);
+
+  it("a leftover stopped before its record changed has nothing to confirm: it is rolled back", async () => {
+    const { outcome, scripts } = await settled(leftover({ residueStage: "stopped", running: false }));
+    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-rollback"]);
+    expect(outcome.receipt).toBeDefined();
+  }, 30_000);
+
+  it("a leftover that cannot be rolled back is recovery required, and the fresh upgrade is never begun", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine(live.leafSha256, { residueStage: "stopped", running: false }) });
+    h.answer("upgrade-rollback", { exit: 54, stdout: "" });
+    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
+      .then(() => "resolved", (error: { code?: string }) => error.code);
+    expect(outcome).toBe("SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED");
+    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade-rollback"]);
     ssh.destroy();
   }, 30_000);
 
+  it("no leftover: the status lookup is read and the upgrade begins at once", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: JSON.stringify({ installed: true, artifactDigest: previous.artifactDigest, running: false, residue: false }) + "\n" });
+    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
+    h.answer("upgrade-commit", { exit: 0, stdout: "" });
+    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem });
+    expect(receipt).toEqual({ running: false });
+    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
+    ssh.destroy();
+  }, 30_000);
+});
 
-  it("uninstall stops the service first, through the same manual-stop the product always uses", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    await h.answer(0, "");
-    const outcome = await uninstallRustManualHttpsRuntime(ssh, h.artifact,
-      { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 });
-    // The stop ran, and the removal script ran after it.
-    const seen = await h.readSeen();
-    expect(seen?.argv[0]).toBe("manual-stop");
-    expect(server.commands.length).toBeGreaterThan(1);
-    expect(outcome.service).toBe(true);
-    expect(typeof outcome.unit).toBe("boolean");
-    expect(typeof outcome.packages).toBe("number");
-    expect(typeof outcome.privateDirectory).toBe("boolean");
+describe("a start renews a leaf that is near its end, and only then", () => {
+  /** The `renew` script's answer while the listener is running, in the shape `renew.sh.ts` writes it. */
+  const renewedLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ renewed: true, running: true,
+    started: { pid: 5150, startTime: 9100, uid: 1000, exe: "/home/fixture/.local/share/anywhere-device-runtime/" + requestArtifact.digest + "/bin/anywhere-device",
+      listenAddress: "0.0.0.0", runtimeInstanceId: "inst-1" }, leafSha256: leaf, notAfter: opensslNotAfter(90), ...patch }) + "\n";
+  /**
+   * The `renew-rollback` script's answer: the previous leaf back, nothing running. What that leaf is worth is
+   * the case's to say — a restoration after a failed renewal puts back a leaf near its end, a leftover rolled
+   * back may put back one with most of its life left — so it is never assumed here.
+   */
+  const rolledBackLine = (daysLeft: number, leaf: string = leafSha256) =>
+    JSON.stringify({ renewed: false, running: false, leafSha256: leaf, notAfter: opensslNotAfter(daysLeft) }) + "\n";
+  const scriptsOf = (h: Host) => h.seen.map(call => call.script);
+
+  /** A start whose status answers `status`; every step a renewal may take answers well unless a case says otherwise. */
+  async function startRun(status: string | ((leaf: string) => string), answers: Record<string, Answer> = {}, behaviour: RuntimeBehaviour = {},
+    restoredDaysLeft = 20) {
+    const live = await liveRuntime(behaviour);
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: typeof status === "function" ? status(live.leafSha256) : status });
+    h.answer("start", { exit: 0, stdout: startedLine({}, live.leafSha256) });
+    h.answer("stop", { exit: 0, stdout: "" });
+    h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
+    h.answer("renew-commit", { exit: 0, stdout: "" });
+    h.answer("renew-rollback", { exit: 0, stdout: rolledBackLine(restoredDaysLeft) });
+    for (const [script, answer] of Object.entries(answers)) h.answer(script, answer);
+    const outcome = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
+      .then((proof) => ({ proof }), (error: { code?: string; status?: number; retryable?: boolean; detail?: string }) => ({ error }));
+    ssh.destroy();
+    return { outcome, scripts: scriptsOf(h), seen: h.seen, live };
+  }
+  const nearItsEnd = opensslNotAfter(20);
+
+  it("a leaf with 80 of its 90 days left is not renewed: the start is sent at once", async () => {
+    const { outcome, scripts } = await startRun(statusLine());
+    expect(outcome.proof).toMatchObject({ deviceId: "fixture.1", runtimeInstanceId: "inst-1" });
+    expect(scripts).toEqual(["status", "start"]);
+  }, 30_000);
+
+  it("exactly the boundary is left alone, and one second past it is renewed: 30 days, a third of a leaf's life", async () => {
+    const atBoundary = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    // openssl prints whole seconds, so "exactly 30 days" is rounded up to the next second: still not less.
+    atBoundary.setUTCSeconds(atBoundary.getUTCSeconds() + 1);
+    const text = (d: Date) => `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} `
+      + `${String(d.getUTCDate()).padStart(2, " ")} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")} ${d.getUTCFullYear()} GMT`;
+    const justOutside = await startRun(statusLine({ leafNotAfter: text(atBoundary) }));
+    expect(justOutside.scripts).toEqual(["status", "start"]);
+    const justInside = new Date(atBoundary.getTime() - 2_000);
+    const renewed = await startRun(statusLine({ leafNotAfter: text(justInside) }), {}, { deviceId: "other.device" });
+    // The renewal was begun (the leaf is inside the window) and its Runtime did not confirm, so it was put back.
+    expect(renewed.scripts.slice(0, 3)).toEqual(["status", "renew", "renew-rollback"]);
+  }, 60_000);
+
+  it("a leaf with 20 days left is renewed, the new leaf is confirmed from here, and no start follows it", async () => {
+    const { outcome, scripts, seen, live } = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
+    // The proof is the renewed Runtime's own: the leaf the handshake saw is the one `renew` reported.
+    expect(outcome.proof).toEqual({ leafSha256: live.leafSha256, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION });
+    expect(scripts).toEqual(["status", "renew", "renew-commit"]);
+    // The renewal's scripts name the installation as every script does: the digests, and never the token.
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    for (const call of seen.slice(1)) {
+      expect(call.args).toEqual([b64(root), requestArtifact.digest, requestArtifact.deviceSha256]);
+      expect(JSON.parse(call.stdin)).toEqual({ ...management, port: live.port });
+      expect(call.stdin).not.toContain(token);
+    }
+  }, 30_000);
+
+  it("a renewal while nothing is running has nothing to confirm: it is committed, and the start goes ahead", async () => {
+    const stopped = JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(90) }) + "\n";
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: stopped } });
+    expect(scripts).toEqual(["status", "renew", "renew-commit", "start"]);
+    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
+  }, 30_000);
+
+  it("a renewed leaf the product does not see in its handshake is put back, and the start is reported as failed", async () => {
+    // `renew` reports a leaf the peer does not present, so the confirmation fails for the reason under test.
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: renewedLine("0".repeat(64)) } });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    // Rolled back, never committed, and no start was sent on a leaf that is still near its end.
+    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+  }, 30_000);
+
+  it("a renewal whose Runtime will not confirm is put back, and the start is reported as failed", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), {}, { deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
+    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+  }, 30_000);
+
+  it("a rollback that cannot finish is recovery required: the start is never sent into the middle", async () => {
+    const bad = [{ exit: 54, stdout: "" }, { exit: 0, stdout: "not json\n" }, { exit: 0, stdout: "" },
+      { exit: 0, stdout: JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(20) }) + "\n" }];
+    for (const answer of bad) {
+      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { "renew-rollback": answer }, { deviceId: "other.device" });
+      // 54 is the host's own word for it; a report that is not a restoration's says the same thing: the
+      // product cannot vouch that the previous leaf is back, so the backup is named and nothing else is risked.
+      expect(outcome.error, JSON.stringify(answer)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
+      expect(scripts, JSON.stringify(answer)).toEqual(["status", "renew", "renew-rollback"]);
+    }
+  }, 90_000);
+
+  it("a commit the host does not confirm is not a success: the backup is still there and it is said", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { "renew-commit": { exit: 54, stdout: "" } });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "renew", "renew-commit"]);
+  }, 30_000);
+
+  it("a renewal the host refuses is passed on by its own code, and nothing else is sent", async () => {
+    for (const [exit, code, http] of [[53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [54, "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", 409],
+      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [41, "SSH_DEVICE_NOT_INSTALLED", 409], [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422]] as const) {
+      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit, stdout: "", stderr: "anywhere-device: refused\n" } });
+      expect(outcome.error, String(exit)).toMatchObject({ code, status: http });
+      expect(scripts, String(exit)).toEqual(["status", "renew"]);
+    }
+  }, 90_000);
+
+  it("a renewal the session drops is UNCONFIRMED (409, not retryable), never a retryable failure", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: renewedLine(leafSha256), drop: true } });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "renew"]);
+  }, 30_000);
+
+  it("a renewed Runtime that fails to confirm is put back by the restoration, never left on the new leaf", async () => {
+    // Confirmed: nothing is undone after a successful renewal, and `stop` is not this request's to send.
+    const fine = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
+    expect(fine.scripts).toEqual(["status", "renew", "renew-commit"]);
+    for (const call of fine.seen) expect(call.script).not.toBe("stop");
+    // The renewed leaf is the one the handshake sees, but the Runtime is another Device. It is this request's
+    // listener, on a leaf this request put there: the restoration is what undoes that, and it is sent. The
+    // start is then refused as one that did not hold — it is not a success on the previous leaf either.
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), {}, { deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+  }, 60_000);
+
+  it("a renewal that put its listener on a leaf the host then cannot restore is recovery required, and the diagnosis is kept", async () => {
+    // The restoration is refused by the host: the new leaf is still in place and the backup is still there.
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }),
+      { "renew-rollback": { exit: 44, stdout: "", stderr: "anywhere-device: residue\n" } }, { deviceId: "other.device" });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
+    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+  }, 30_000);
+
+  it("a leaf whose end cannot be read is not renewed, by decision: the start goes ahead as it is", async () => {
+    // Not openssl's shape, not a date, a day the month does not have, an hour past 23 — and the field absent
+    // altogether or not a string. None is a guess the product will make.
+    for (const leafNotAfter of ["notAfter=Mar 26 17:20:08 2027 GMT", "2027-03-26T17:20:08.000Z", "Mar 26 17:20 2027 GMT", "Feb 29 12:00:00 2027 GMT",
+      "Mar 26 25:20:08 2027 GMT", "", "tomorrow", 20270326, null, undefined]) {
+      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter, leafSha256: "0".repeat(64) }));
+      // Still a start, still confirmed as any start is: the leaf the script reports is the one that must be seen.
+      expect(outcome.proof, JSON.stringify(leafNotAfter) + " -> " + String(leafNotAfter)).toMatchObject({ runtimeInstanceId: "inst-1" });
+      expect(scripts, String(leafNotAfter)).toEqual(["status", "start"]);
+    }
+    // A status whose line is not JSON at all is no evidence of a leaf either: the start is sent.
+    for (const stdout of ["", "not json\n", "null\n", "[1]\n", JSON.stringify({ installed: true }) + "\n"]) {
+      const { outcome, scripts } = await startRun(stdout);
+      expect(outcome.proof, stdout).toMatchObject({ runtimeInstanceId: "inst-1" });
+      expect(scripts, stdout).toEqual(["status", "start"]);
+    }
+  }, 120_000);
+
+  it("a status the host refuses or cannot answer is no evidence of anything: the start is sent and answers for itself", async () => {
+    // 70 is the transport's own "the outcome is unknown", which every script here may answer with.
+    for (const answer of [{ exit: 41, stdout: "" }, { exit: 53, stdout: "" }, { exit: 70, stdout: "" }]) {
+      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { status: answer });
+      // The status said nothing about the leaf, so nothing was renewed; the start went ahead and confirmed.
+      expect(outcome.proof, JSON.stringify(answer)).toMatchObject({ runtimeInstanceId: "inst-1" });
+      expect(scripts, JSON.stringify(answer)).toEqual(["status", "start"]);
+    }
+  }, 60_000);
+
+  it("the leaf's end is read on the host's clock and the start is sent within the same session: one session, every script", async () => {
+    const { seen } = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
+    // Every script the start sent went under the fixed environment with its own name as `$0`.
+    for (const call of seen.slice(0, 3)) {
+      expect(call.text).toBe(placeholder(call.script));
+      expect(call.rootRisk).toBe(false);
+    }
+  }, 30_000);
+
+  it("the root-risk acknowledgement travels on a renewal as on every script", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine({ leafNotAfter: nearItsEnd }, live.leafSha256) });
+    h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
+    h.answer("renew-commit", { exit: 0, stdout: "" });
+    await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port, acceptRootRisk: true }, { token, caPem: live.ca.caPem });
+    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["status", true], ["renew", true], ["renew-commit", true]]);
     ssh.destroy();
   }, 30_000);
 
-  it("a Runtime that refuses to stop stops the uninstall: nothing is deleted under a live service", async () => {
-    const h = await host();
-    const server = await sshServer(h, "pw");
-    const ssh = await connect(server, "pw");
-    const root = await h.dataRoot;
-    // manual-stop answers with unexpected output: the product treats that as an unconfirmed stop.
-    await h.answer(0, proofFor());
-    await expect(uninstallRustManualHttpsRuntime(ssh, h.artifact,
-      { deviceId: "fixture.1", root, endpointHost: "127.0.0.1", port: 8443, caSha256, tokenSha256 }))
-      .rejects.toMatchObject({ code: "SSH_DEVICE_RUNTIME_STOP_FAILED" });
+  /** `status`'s answer when a renewal was interrupted after its switch: the new leaf is on the disk, its backup beside it. */
+  const leftoverLine = (patch: Record<string, unknown> = {}, leaf?: string) => (presented: string): string =>
+    statusLine({ leafNotAfter: opensslNotAfter(90), residue: true, residueStage: "renewed", running: true, ...patch }, leaf ?? presented);
+
+  it("a leftover renewal whose new leaf confirms is committed, and the request goes on to its own start", async () => {
+    const { outcome, scripts, seen } = await startRun(leftoverLine());
+    expect(scripts.slice(0, 2)).toEqual(["status", "renew-commit"]);
+    // The leaf that was kept is the new one, with its 90 days: nothing further is renewed, and the start goes on.
+    expect(scripts).toEqual(["status", "renew-commit", "start"]);
+    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
+    // Nothing was rolled back and no new leaf was minted: the interrupted one was good, and it was simply kept.
+    expect(seen.some(call => call.script === "renew" || call.script === "renew-rollback")).toBe(false);
+  }, 30_000);
+
+  it("a leftover renewal whose new leaf does not confirm is rolled back, and the request goes on", async () => {
+    // The new leaf on the disk is not the one the Runtime presents, so it does not confirm and is put back.
+    // The restoration reports the previous leaf back, with 80 of its days left: nothing further is renewed,
+    // and the start that follows confirms as any start does.
+    const { outcome, scripts } = await startRun(leftoverLine({}, "0".repeat(64)), {}, {}, 80);
+    expect(scripts).toEqual(["status", "renew-rollback", "start"]);
+    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
+  }, 30_000);
+
+  it("a leftover rolled back to a leaf that is still near its end is renewed again before the start", async () => {
+    // Nothing was running when the interrupted renewal left its backup, so there was no new leaf to confirm:
+    // it is put back, and the leaf put back is near its end. With nothing running, the renewal that follows
+    // starts no listener either, so there is nothing for it to confirm: it is committed, and the start follows.
+    const notRunning = JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(90) }) + "\n";
+    const { outcome, scripts } = await startRun(leftoverLine({ running: false }), { renew: { exit: 0, stdout: notRunning } }, {}, 20);
+    expect(scripts).toEqual(["status", "renew-rollback", "renew", "renew-commit", "start"]);
+    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
+  }, 30_000);
+
+  it("a leftover rolled back to a leaf near its end while the listener was running: it is renewed, and the renewed listener is the start's", async () => {
+    // The restoration restarts the listener on the previous leaf, which is near its end, so the renewal that
+    // follows restarts it once more on a new one — and a renewal that restarted the listener IS the start: no
+    // start is sent after it.
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: leftoverLine({}, "0".repeat(64))(live.leafSha256) });
+    h.answer("renew-rollback", { exit: 0, stdout: JSON.stringify({ renewed: false, running: true, leafSha256: leafSha256, notAfter: opensslNotAfter(20),
+      started: { pid: 7, startTime: 8, uid: 1000, exe: "/x/bin/anywhere-device" } }) + "\n" });
+    h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
+    h.answer("renew-commit", { exit: 0, stdout: "" });
+    const proof = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem });
+    expect(proof).toMatchObject({ runtimeInstanceId: "inst-1", leafSha256: live.leafSha256 });
+    expect(scriptsOf(h)).toEqual(["status", "renew-rollback", "renew", "renew-commit"]);
     ssh.destroy();
   }, 30_000);
 
+  it("a leftover renewal that cannot be finished is recovery required, and the start is never sent", async () => {
+    for (const script of ["renew-commit", "renew-rollback"]) {
+      const { outcome, scripts } = await startRun(leftoverLine({}, script === "renew-commit" ? undefined : "0".repeat(64)), { [script]: { exit: 54, stdout: "" } });
+      expect(outcome.error, script).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
+      expect(scripts, script).toEqual(["status", script]);
+    }
+  }, 60_000);
+
+  it("a leftover whose restoration is not answered is UNCONFIRMED, and the start is never sent into it", async () => {
+    const live = await liveRuntime();
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: leftoverLine({}, "0".repeat(64))(live.leafSha256) });
+    // The restoration's session ends without a status: whether the previous leaf is back is unknown.
+    h.answer("renew-rollback", { exit: 0, stdout: rolledBackLine(20, live.leafSha256), drop: true });
+    const error = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
+      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
+    expect(error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
+    expect(scriptsOf(h)).toEqual(["status", "renew-rollback"]);
+    ssh.destroy();
+  }, 30_000);
+
+  it("a status read whose session ends is UNCONFIRMED rather than a failed start: nothing after it can be known", async () => {
+    // The status read opens the start, and its connection is the session's: when it goes, so does everything
+    // the start would have sent. No start was made, so nothing is reported as one that failed and can be retried.
+    const h = await scriptHost("pw");
+    const ssh = await connect(h, "pw");
+    h.answer("status", { exit: 0, stdout: statusLine(), drop: true });
+    const error = await startRustManualHttpsRuntime(ssh, requestArtifact, target, { token, caPem: anyCa })
+      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
+    expect(error).toMatchObject({ code: "SSH_DEVICE_REMOTE_EXEC_FAILED", status: 502, retryable: true });
+    expect(h.seen.map(call => call.script)).toEqual(["status"]);
+    ssh.destroy();
+  }, 30_000);
+
+  it("a leftover an upgrade left is not a start's to settle: the start is sent and the host's refusal is passed on", async () => {
+    for (const residueStage of ["switched", "stopped"]) {
+      const { outcome, scripts } = await startRun(statusLine({ residue: true, residueStage, running: true }), { start: { exit: 54, stdout: "", stderr: "anywhere-device: residue\n" } });
+      expect(outcome.error, residueStage).toMatchObject({ code: "SSH_DEVICE_INSTALL_FAILED", status: 502, detail: "anywhere-device: residue" });
+      expect(scripts, residueStage).toEqual(["status", "start"]);
+    }
+  }, 60_000);
 });

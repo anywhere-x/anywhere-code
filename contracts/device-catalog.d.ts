@@ -69,9 +69,10 @@ export interface HttpsDeviceInstallResult {
 }
 
 /**
- * Remove the installed Runtime from the device: the service, its unit, the package this product carried and
- * the private directory under the data root. The user's own files in the data root are never touched, and the
- * catalogue entry is the caller's own to delete once the Runtime is gone.
+ * Remove the installed Runtime from the device: every package this product carried and the private
+ * directory under the data root. The Runtime is manually managed, so there is no service and no service
+ * unit to remove. The user's own files in the data root are never touched, and the catalogue entry is the
+ * caller's own to delete once the Runtime is gone.
  *
  * The request and confirmation are the start route's own shapes with `action: "uninstall"`; only the reply is
  * named here.
@@ -80,8 +81,8 @@ export interface HttpsRuntimeUninstallResult {
   id: string;
   device_id: string;
   uninstalled: true;
-  /** How much was removed: the service and unit always, the package and private directory when they were there. */
-  removed: { service: boolean; unit: boolean; packages: number; privateDirectory: boolean };
+  /** How much was removed: how many package directories, and whether the private directory was there. */
+  removed: { packages: number; privateDirectory: boolean };
 }
 
 /** Stop supplying a remembered password before it expires. */
@@ -155,7 +156,7 @@ export type HttpsDeviceStartResult = { id: string; device_id: string } & (
   | { started: true }
   | { stopped: true }
   | { updated: true; running: boolean }
-  | { uninstalled: true; removed: { service: boolean; unit: boolean; packages: number; privateDirectory: boolean } }
+  | { uninstalled: true; removed: { packages: number; privateDirectory: boolean } }
 );
 
 /**

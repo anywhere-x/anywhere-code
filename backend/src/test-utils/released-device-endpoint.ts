@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const deviceProtocolFixtureUrl = pathToFileURL(require.resolve("@anywhere-x/device-protocol/v11")).href;
+export const deviceProtocolFixtureUrl = pathToFileURL(require.resolve("@anywhere-x/device-protocol")).href;
 
 /** Source written into synthetic published archives. Only the management tests' loopback v11 calls are served. */
 export function releasedDeviceEndpointSource(scratch: string, liveDigest?: string): string {

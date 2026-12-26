@@ -6,7 +6,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { get as httpsGet } from "node:https";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { AnywhereClient, registerProduct } from "@anywhere-x/engine-sdk";
 import type { HttpsDeviceRuntimeAction } from "../../../contracts/device-catalog";
 import Database from "better-sqlite3";
@@ -120,7 +120,7 @@ beforeAll(async () => {
   fs.mkdirSync(rustDirectory);
   fs.writeFileSync(path.join(rustDirectory, archiveName), rustPayload);
   fs.writeFileSync(path.join(rustDirectory, manifestName), JSON.stringify({ schemaVersion: 1, profile: "rust-device",
-    target: "linux-x64-glibc", platform: "linux", arch: "x64", archive: archiveName, protocolVersion: 11, contractDigest: DEVICE_CONTRACT_DIGEST,
+    target: "linux-x64-glibc", platform: "linux", arch: "x64", archive: archiveName, protocolVersion: DEVICE_PROTOCOL_VERSION,
     sha256: rustDigest, minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceVersion: "0.1.0-fixture", deviceSha256: rustDeviceSha256 }));
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "pkcs1", format: "pem" } });
   const parsed = utils.parseKey(privateKey);
@@ -202,11 +202,11 @@ const installationRoot = "/home/fixture/.anywhere";
 const manual = (autostart = false) => ({ ...systemd(), https_runtime_mode: "manual", https_install_root: installationRoot, https_autostart: autostart });
 const rust = (autostart = false) => ({ ...manual(autostart), https_runtime_implementation: "rust", https_runtime_artifact_digest: rustDigest });
 const bundled = () => ({ https_runtime_artifact_digest: rustDigest, https_runtime_device_sha256: rustDeviceSha256,
-  https_runtime_contract_digest: DEVICE_CONTRACT_DIGEST });
-const olderIdentity = { artifactDigest: sha256("earlier Rust package"), deviceSha256: sha256("earlier executor"), contractDigest: sha256("earlier contract") };
-const rustWithIdentity = (autostart = false, identity = { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256, contractDigest: DEVICE_CONTRACT_DIGEST }) => ({
+  https_runtime_protocol_version: DEVICE_PROTOCOL_VERSION });
+const olderIdentity = { artifactDigest: sha256("earlier Rust package"), deviceSha256: sha256("earlier executor"), protocolVersion: DEVICE_PROTOCOL_VERSION };
+const rustWithIdentity = (autostart = false, identity = { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256, protocolVersion: DEVICE_PROTOCOL_VERSION }) => ({
   ...rust(autostart), https_runtime_artifact_digest: identity.artifactDigest,
-  https_runtime_device_sha256: identity.deviceSha256, https_runtime_contract_digest: identity.contractDigest,
+  https_runtime_device_sha256: identity.deviceSha256, https_runtime_protocol_version: identity.protocolVersion,
 });
 
 function seed({ deviceId = randomBytes(9).toString("base64url"), port = 8443, ca = caPem, config = rust(),
@@ -253,8 +253,11 @@ async function stoppedRuntime(deviceId = randomBytes(9).toString("base64url")) {
 }
 const rustCaSha256 = () => new X509Certificate(caPem).fingerprint256.replaceAll(":", "").toLowerCase();
 const tokenSha256 = () => sha256(runtimeToken);
+/** What the transport returns for a confirmed start or upgrade: the Runtime's own public facts (contract §3). */
 const rustProof = (deviceId: string, runtimeInstanceId: string) => ({ leafSha256: "a".repeat(64), deviceId, runtimeInstanceId,
-  contractDigest: DEVICE_CONTRACT_DIGEST, kind: "run", requestId: randomUUID(), requestFingerprint: "b".repeat(64) });
+  protocolVersion: DEVICE_PROTOCOL_VERSION });
+/** The credential the route hands the transport for that confirmation: the saved token, the saved CA. */
+const credential = () => ({ token: runtimeToken, caPem });
 async function runtimeInstanceId(port: number): Promise<string> {
   const body = await new Promise<unknown>((resolve, reject) => {
     const req = httpsGet(`https://127.0.0.1:${port}/v1/device/identity`, { ca: caPem, agent: false, signal: AbortSignal.timeout(5_000) }, res => {
@@ -565,7 +568,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({
         digest: rustDigest, deviceSha256: rustDeviceSha256, minimumGlibc: "2.28" }), {
         deviceId, root: installationRoot, endpointHost: "127.0.0.1", port, caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
-      });
+      }, credential());
       expect(startedInstance).toEqual(expect.any(String));
       expect(probe).toHaveBeenCalled();
       expect((await status()).body.devices).toContainEqual(expect.objectContaining({ device_id: deviceId, online: true }));
@@ -639,13 +642,16 @@ describe("Rust HTTPS management through the Rust CLI", () => {
 
   it("uninstalls through the device's own binary and strips the installation facts, keeping the SSH address", async () => {
     const device = seed({ config: rust(true) });
-    state.rustUninstall.mockResolvedValue({ service: true, unit: true, packages: 1, privateDirectory: true });
+    state.rustUninstall.mockResolvedValue({ packages: 1, privateDirectory: true });
     const probe = vi.spyOn(AnywhereClient.prototype, "probeDevice");
     try {
       const checked = await check(device.id, { action: "uninstall" }).expect(200);
+      // The whole reply is matched for equality, which is what shows that `removed` names a package count
+      // and the private directory and nothing else: no service and no unit (contract §4), because the
+      // Runtime is manually managed and never had either.
       await start(device.id, checked.body.confirmation_id, connectionId, aliceToken, password, "uninstall")
         .expect(200).expect({ ...device, uninstalled: true,
-          removed: { service: true, unit: true, packages: 1, privateDirectory: true } });
+          removed: { packages: 1, privateDirectory: true } });
       // The device's own binary did the work, addressed by the same verified target a stop would use.
       expect(state.rustUninstall).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), {
         deviceId: device.device_id, root: installationRoot, endpointHost: "127.0.0.1", port: 8443,
@@ -681,13 +687,14 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       return rustProof(deviceId, await runtimeInstanceId(port));
     });
     await start(id, (await check(id).expect(200)).body.confirmation_id).expect(200);
-    expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), target);
+    expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), target,
+      credential());
     await stopRuntime();
     state.rustUpgrade.mockResolvedValue({ running: false });
     const confirmed = await check(id, { action: "upgrade" }).expect(200);
     await start(id, confirmed.body.confirmation_id, connectionId, aliceToken, password, "upgrade").expect(200);
     expect(state.rustUpgrade).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), target,
-      { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256, contractDigest: DEVICE_CONTRACT_DIGEST });
+      { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256, protocolVersion: DEVICE_PROTOCOL_VERSION }, credential());
     expect(read(id)).toEqual({ ...before, updated_at: expect.any(String) });
   });
 
@@ -710,7 +717,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     await start(id, (await check(id).expect(200)).body.confirmation_id).expect(502);
     expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.any(Object), expect.objectContaining({
       deviceId: device_id, caSha256: rustCaSha256(), endpointHost: "127.0.0.1", port: 443,
-    }));
+    }), credential());
   });
 
   it("distinguishes an SSH connection failure from HTTPS TLS and device identity failures", async () => {
@@ -853,6 +860,101 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     expect(read(device.id)).toEqual(original);
   });
 
+  describe("the route hands the transport the credential it must confirm with, and reports a start it could not confirm", () => {
+    it("gives the start the saved token and the saved CA, in memory, and leaves neither in the reply or the log", async () => {
+      const device = seed();
+      const original = read(device.id);
+      // A start the transport does not confirm: the route's own handling of that is covered below. What is
+      // under test here is only what the route handed over, so the reply needs no live Runtime behind it.
+      state.rustStart.mockRejectedValueOnce(Object.assign(new Error(`fixture: not confirmed ${runtimeToken}`), {
+        code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED" }));
+      const logged: string[] = [];
+      const warning = vi.spyOn(console, "warn").mockImplementation((...parts: unknown[]) => { logged.push(parts.map(String).join(" ")); });
+      try {
+        const reply = await start(device.id, (await check(device.id).expect(200)).body.confirmation_id).expect(409);
+        // The confirmation is made with exactly what this product saved: the token it issued at install,
+        // opened from the sealed store for this call, and the CA it recorded.
+        expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.any(Object), expect.any(Object),
+          { token: runtimeToken, caPem });
+        // The credential is the product's to use, not to publish: not in the reply, not in the log — even
+        // when the transport's own error text happens to carry it.
+        expect(reply.text).not.toContain(runtimeToken);
+        expect(reply.text).not.toContain("BEGIN CERTIFICATE");
+        expect(logged.length).toBeGreaterThan(0);
+        for (const line of logged) { expect(line).not.toContain(runtimeToken); expect(line).not.toContain("BEGIN CERTIFICATE"); }
+        expect(read(device.id)).toEqual(original);
+      } finally { warning.mockRestore(); }
+    }, 30_000);
+
+    it("gives an upgrade the same credential, and keeps the saved identity when the confirmation does not hold", async () => {
+      const device = seed({ config: rustWithIdentity(false, olderIdentity) });
+      const original = read(device.id);
+      state.rustUpgrade.mockRejectedValueOnce(Object.assign(new Error("fixture: the upgraded Runtime did not confirm"), {
+        code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED" }));
+      const reply = await start(device.id, (await check(device.id, { action: "upgrade" }).expect(200)).body.confirmation_id,
+        connectionId, aliceToken, password, "upgrade").expect(409);
+      expect(reply.body).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", retryable: false });
+      const [client, artifact, target, previous, secret] = state.rustUpgrade.mock.calls[0]!;
+      expect(state.rustUpload.mock.calls[0]![0]).toBe(client);
+      expect(artifact).toMatchObject({ digest: rustDigest, deviceSha256: rustDeviceSha256 });
+      expect(previous).toEqual(olderIdentity);
+      expect(secret).toEqual({ token: runtimeToken, caPem });
+      expect(JSON.stringify(secret)).not.toContain(password);
+      // The record still names the old package: nothing was saved for an upgrade that did not confirm.
+      expect(read(device.id)).toEqual(original);
+      expect(reply.text).not.toContain(runtimeToken);
+      expect(reply.text).not.toContain("BEGIN CERTIFICATE");
+    }, 30_000);
+
+    /*
+     * The three ways a confirmation does not hold — the Runtime names another Device, refuses the saved
+     * token, or presents another certificate — are each proved for real, against the product's own probe,
+     * in `remote-runtime-probe.test.ts` and `ssh-device-transport.rust-manual.test.ts`. What is the route's
+     * to prove is what becomes of them: every one reaches the caller as the same refusal, a start nobody
+     * confirmed, and the route neither tries again nor saves anything.
+     */
+    it.each([
+      ["the Runtime names another Device", "SSH_DEVICE_RUNTIME_START_UNCONFIRMED"],
+      ["the Runtime refuses the saved token", "SSH_DEVICE_RUNTIME_START_UNCONFIRMED"],
+      ["the Runtime presents another certificate than the one installed", "SSH_DEVICE_RUNTIME_START_UNCONFIRMED"],
+    ])("reports a start %s as UNCONFIRMED, once, and saves nothing", async (_what, code) => {
+      const device = seed();
+      const original = read(device.id);
+      state.rustStart.mockRejectedValueOnce(Object.assign(new Error("fixture: not confirmed"), { code }));
+      const confirmed = (await check(device.id).expect(200)).body.confirmation_id;
+      const reply = await start(device.id, confirmed).expect(409);
+      expect(reply.body).toMatchObject({ code, retryable: false });
+      expect(reply.text).not.toContain(runtimeToken);
+      expect(reply.text).not.toContain("BEGIN CERTIFICATE");
+      // The confirmation was consumed: a retry with it is expired, and no second start is dispatched.
+      await start(device.id, confirmed).expect(409).expect(({ body }) => expect(body.code).toBe("HTTPS_START_CONFIRMATION_EXPIRED"));
+      expect(state.rustStart).toHaveBeenCalledOnce();
+      expect(read(device.id)).toEqual(original);
+    }, 30_000);
+
+    it("a token that cannot be opened is refused by name, and no start is ever asked to confirm without one", async () => {
+      // The route opens the token when it addresses the target, which is after it has logged in: the saved
+      // digests it sends the host are of no use for the confirmation itself. A token that cannot be opened
+      // therefore ends the request there — before any script is sent, so there is no credential-less start
+      // to confirm or misreport — and the session is released.
+      const device = seed();
+      const original = read(device.id);
+      const http = await import("../services/http-device-config");
+      const unopened = vi.spyOn(http, "httpCredentialForDevice").mockReturnValue(null);
+      try {
+        const confirmed = await check(device.id).expect(200);
+        const reply = await start(device.id, confirmed.body.confirmation_id).expect(503);
+        expect(reply.body.code).toBe("DEVICE_TOKEN_UNAVAILABLE");
+        expect(state.rustStart).not.toHaveBeenCalled();
+        expect(state.rustStop).not.toHaveBeenCalled();
+        expect(state.rustUpgrade).not.toHaveBeenCalled();
+        expect(authentications).toEqual(["password"]);
+        await vi.waitFor(() => expect(sshSockets.size).toBe(0));
+        expect(read(device.id)).toEqual(original);
+      } finally { unopened.mockRestore(); }
+    }, 30_000);
+  });
+
   describe("Rust HTTPS upgrade preserves the old identity until the outcome is verified", () => {
     const checkUpgrade = (id: string) => check(id, { action: "upgrade" }).expect(200);
     const upgrade = (id: string, confirmation: string) => start(id, confirmation, connectionId, aliceToken, password, "upgrade");
@@ -863,7 +965,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       const original = read(device.id);
       const originalConfig = savedConfig(device.id);
       expect(originalConfig).toMatchObject({ https_runtime_artifact_digest: olderIdentity.artifactDigest,
-        https_runtime_device_sha256: olderIdentity.deviceSha256, https_runtime_contract_digest: olderIdentity.contractDigest });
+        https_runtime_device_sha256: olderIdentity.deviceSha256, https_runtime_protocol_version: olderIdentity.protocolVersion });
       state.db.exec("CREATE TRIGGER preserve_headers BEFORE UPDATE OF headers ON devices BEGIN SELECT RAISE(ABORT, 'headers are read-only'); END");
       state.rustUpgrade.mockResolvedValue({ running: false });
       const probe = vi.spyOn(AnywhereClient.prototype, "probeDevice");
@@ -888,7 +990,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         expect(state.rustStart).not.toHaveBeenCalled();
         expect(state.rustStop).not.toHaveBeenCalled();
         expect(probe).not.toHaveBeenCalled();
-        for (const secret of [runtimeToken, rustDigest, rustDeviceSha256, DEVICE_CONTRACT_DIGEST]) expect(reply.text).not.toContain(secret);
+        for (const secret of [runtimeToken, rustDigest, rustDeviceSha256]) expect(reply.text).not.toContain(secret);
       } finally { probe.mockRestore(); }
     });
 
@@ -917,7 +1019,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         expect(authentications).toEqual(["password"]);
         expect(state.rustStart).not.toHaveBeenCalled();
         expect(state.rustStop).not.toHaveBeenCalled();
-        for (const secret of [runtimeToken, rustDigest, rustDeviceSha256, DEVICE_CONTRACT_DIGEST]) expect(reply.text).not.toContain(secret);
+        for (const secret of [runtimeToken, rustDigest, rustDeviceSha256]) expect(reply.text).not.toContain(secret);
       } finally { probe.mockRestore(); }
     });
 

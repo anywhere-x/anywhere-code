@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { Router, type Request, type Response } from "express";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import type { HttpsDeviceRuntimeAction, HttpsDeviceStartHostCheckResult, HttpsDeviceStartResult } from "../../../contracts/device-catalog";
 import { getDb } from "../db";
 import { requireDeviceDataRoot } from "../services/device-data-root";
@@ -18,7 +18,8 @@ import type { SshDeviceAddress } from "../services/ssh-device-config";
 import { assertSshDeviceHost } from "../services/ssh-device-host";
 import { forgetSshPassword, hasSshPassword, recalledSshPassword, rememberSshPassword, sshPasswordRememberable } from "../services/ssh-password-memory";
 import { connectSsh, readRustDeviceArtifact, startRustManualHttpsRuntime, stopRustManualHttpsRuntime,
-  uninstallRustManualHttpsRuntime, upgradeRustManualHttpsRuntime, uploadRustRuntime, type RustDeviceArtifact } from "../services/ssh-device-transport";
+  uninstallRustManualHttpsRuntime, upgradeRustManualHttpsRuntime, uploadRustRuntime, type RustDeviceArtifact,
+  type RustManualRuntimeCredential } from "../services/ssh-device-transport";
 import { isHttpsRuntimeReserved, reserveHttpsRuntime } from "./https-device-install";
 
 const confirmationTtl = 120_000;
@@ -172,10 +173,14 @@ function assertOperationSupported(target: Target, operation: Operation): asserts
   }
 }
 
-function caFingerprint(target: Target): string {
+function savedCa(target: Target): { fingerprint: string; pem: string } {
   // Manual SSH management verifies the saved CA's identity even when its HTTPS validity period has ended.
-  try { return installedHttpsCa(target.config.tls_ca_pem, target.endpoint, !target.manual).fingerprint; }
-  catch { throw new StartError("DEVICE_TLS_CA_INVALID", 409, "The installed HTTPS Runtime's saved CA is invalid or expired"); }
+  // The same validated certificate is what the start and upgrade probes trust, so the fingerprint the
+  // host is checked against and the root the Runtime is checked against cannot be two different CAs.
+  try {
+    const { fingerprint, pem } = installedHttpsCa(target.config.tls_ca_pem, target.endpoint, !target.manual);
+    return { fingerprint, pem };
+  } catch { throw new StartError("DEVICE_TLS_CA_INVALID", 409, "The installed HTTPS Runtime's saved CA is invalid or expired"); }
 }
 
 async function dialHostFor(address: SshDeviceAddress): Promise<string> {
@@ -263,7 +268,7 @@ async function assertTargetCurrent(captured: Capture, target: Target): Promise<v
 function saveUpgrade(captured: Capture, target: Target, artifact: RustDeviceArtifact): void {
   const { row } = target;
   const config = { ...target.config, https_runtime_artifact_digest: artifact.digest,
-    https_runtime_device_sha256: artifact.deviceSha256, https_runtime_contract_digest: DEVICE_CONTRACT_DIGEST };
+    https_runtime_device_sha256: artifact.deviceSha256, https_runtime_protocol_version: DEVICE_PROTOCOL_VERSION };
   const result = getDb().prepare(`UPDATE devices SET config=?, updated_at=? WHERE id=? AND owner_user_id=? AND device_id=?
     AND type='http' AND enabled=1 AND base_url=? AND headers=? AND config=? AND created_at=? AND updated_at=?`)
     .run(JSON.stringify(config), new Date().toISOString(), row.id, captured.owner, row.device_id, target.endpoint,
@@ -273,7 +278,7 @@ function saveUpgrade(captured: Capture, target: Target, artifact: RustDeviceArti
 
 /** Facts the Rust installer owns. Uninstall removes exactly these, leaving the SSH address for a reinstall. */
 const uninstallStrips = ["https_installed", "https_runtime_mode", "https_runtime_implementation",
-  "https_runtime_artifact_digest", "https_runtime_device_sha256", "https_runtime_contract_digest",
+  "https_runtime_artifact_digest", "https_runtime_device_sha256", "https_runtime_protocol_version",
   "https_autostart", "https_install_root", "tls_ca_pem"] as const;
 
 /**
@@ -308,6 +313,24 @@ function runtimeCredentialDigest(detail: DeviceDetail): string {
   } catch {
     throw new StartError("DEVICE_TOKEN_UNAVAILABLE", 503, "The saved HTTPS Device Runtime token could not be verified");
   }
+}
+
+/**
+ * The credential a start or an upgrade confirms a Runtime with: the saved token, opened from the sealed
+ * store for this one call, and the validated CA the probe trusts.
+ *
+ * It is required, not optional. The confirmation asks the Runtime whether it honours the saved token, and
+ * a start that skipped that question would be a start nobody confirmed. So a token that cannot be
+ * opened is reported here as unavailable rather than gone without.
+ *
+ * The token exists in memory for the length of that one call and is dropped afterwards. It is never
+ * written down: not to a log, not to an error, not to the catalogue, and not to the host, which is
+ * handed only its SHA-256.
+ */
+function runtimeCredential(detail: DeviceDetail, ca: { pem: string }): RustManualRuntimeCredential {
+  const token = httpCredentialForDevice(detail);
+  if (!token) throw new StartError("DEVICE_TOKEN_UNAVAILABLE", 503, "The saved HTTPS Device Runtime token could not be verified");
+  return { token, caPem: ca.pem };
 }
 
 function availableRuntimeOrigin(target: Target): string {
@@ -388,7 +411,7 @@ export function createHttpsDeviceStartRouter(): Router {
     }
     const target = readTarget(captured, expectedUpdatedAt);
     assertOperationSupported(target, operation);
-    caFingerprint(target);
+    savedCa(target);
     prune();
     busy(key, checks.size, maxChecks);
     availableRuntimeOrigin(target);
@@ -443,7 +466,8 @@ export function createHttpsDeviceStartRouter(): Router {
     const confirmation = confirmations.get(key);
     if (!confirmation || confirmation.id !== confirmationId.toLowerCase() || confirmation.engine !== captured.engine
         || confirmation.snapshot !== target.snapshot || confirmation.operation !== operation) throw expired();
-    const ca = caFingerprint(target);
+    const ca = savedCa(target);
+    const caSha256 = ca.fingerprint.replaceAll(":", "").toLowerCase();
     const detail = currentDetail(captured, target);
     const release = reserveHttpsRuntime([row.device_id], availableRuntimeOrigin(target));
     // Consume the confirmation before SSH login, binding the authorized action to one attempt.
@@ -486,14 +510,14 @@ export function createHttpsDeviceStartRouter(): Router {
         const { endpointHost, endpointPort } = target;
         const fallback = managementFailureCode[operation];
         const config = { deviceId: row.device_id, root: manual.root, endpointHost, port: endpointPort,
-          caSha256: ca.replaceAll(":", "").toLowerCase(), tokenSha256: runtimeCredentialDigest(detail),
+          caSha256, tokenSha256: runtimeCredentialDigest(detail),
           // A root Runtime exists only because the user accepted the risk at install time; its management
           // operations inherit that acceptance, or every later start/stop/upgrade would be refused again.
           ...(target.management.username === "root" ? { acceptRootRisk: true } : {}) };
         if (operation === "start") {
-          const proof = await sshOperation(() => startRustManualHttpsRuntime(ssh, rustTarget, config), fallback);
+          const proof = await sshOperation(() => startRustManualHttpsRuntime(ssh, rustTarget, config, runtimeCredential(detail, ca)), fallback);
           if (proof?.deviceId !== row.device_id || typeof proof.runtimeInstanceId !== "string" || !proof.runtimeInstanceId
-              || proof.kind !== "run" || proof.contractDigest !== DEVICE_CONTRACT_DIGEST) {
+              || proof.protocolVersion !== DEVICE_PROTOCOL_VERSION) {
             throw new StartError("SSH_DEVICE_RUNTIME_START_UNCONFIRMED", ...sshErrors.SSH_DEVICE_RUNTIME_START_UNCONFIRMED);
           }
           rustInstance = proof.runtimeInstanceId;
@@ -506,7 +530,7 @@ export function createHttpsDeviceStartRouter(): Router {
           await fence();
           const result = await sshOperation(() => upgradeRustManualHttpsRuntime(ssh, rustTarget, config, {
             artifactDigest: target.rust.artifactDigest, ...previous,
-          }), fallback);
+          }, runtimeCredential(detail, ca)), fallback);
           upgrade = { artifact: rustTarget, running: result.running };
           if (result.running) rustInstance = result.proof.runtimeInstanceId;
         } else if (operation === "uninstall") {
@@ -522,7 +546,7 @@ export function createHttpsDeviceStartRouter(): Router {
       }
       if (operation === "stop") return { ...receipt, stopped: true };
       if (operation === "uninstall") {
-        const removed = uninstall ?? { service: false, unit: false, packages: 0, privateDirectory: false };
+        const removed = uninstall ?? { packages: 0, privateDirectory: false };
         saveUninstall(captured, target);
         return { id: row.id, device_id: row.device_id, uninstalled: true as const, removed };
       }
