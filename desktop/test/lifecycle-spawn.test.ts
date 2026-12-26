@@ -43,17 +43,20 @@ function interceptSpawn() {
 test("backend uses source output, Electron Node ABI and loopback without inventing product config", () => {
   delete process.env.ANYWHERE_PRODUCT_CONFIG;
   const { calls } = interceptSpawn();
-  spawnBackend(1234, 5678);
+  spawnBackend(5678);
   const call = calls[0]!;
   assert.equal(call.command, process.execPath);
   assert.deepEqual(call.args, [backendEntry()]);
   assert.equal(call.options.cwd, path.join(repoRoot(), "backend", "dist"));
   assert.equal(call.options.env!.ELECTRON_RUN_AS_NODE, "1");
-  assert.equal(call.options.env!.ANYWHERE_ENGINE_URL, "http://127.0.0.1:1234");
   assert.equal(call.options.env!.PORT, "5678");
   assert.equal(call.options.env!.HOST, "127.0.0.1");
-  assert.equal(call.options.env!.ANYWHERE_ENGINE_RUNTIME, "0");
   assert.equal(call.options.env!.ANYWHERE_PRODUCT_CONFIG, undefined);
+  // The shell starts no engine and hands the backend none: no address, no program and no launch mode.
+  // The backend starts this machine's engine itself.
+  for (const retired of ["ANYWHERE_ENGINE_URL", "ANYWHERE_ENGINE_BIN", "ANYWHERE_DEVICE_BIN", "ANYWHERE_ENGINE_RUNTIME", "ANYWHERE_HOST_ENGINE"]) {
+    assert.equal(Object.hasOwn(call.options.env!, retired), false, retired);
+  }
   if (process.platform === "darwin") assert.ok(call.options.env!.PATH!.split(path.delimiter).includes("/shell/bin"));
 });
 
@@ -63,7 +66,7 @@ test("backend preserves current product config and host extras while filtering r
   process.env.ANYWHERE_ALLOW_PRIVATE_HTTP_HOSTS = "1";
   process.env.SECRET_TOKEN = "must-not-leak";
   const { calls } = interceptSpawn();
-  spawnBackend(1234, 5678, {
+  spawnBackend(5678, {
     ANYWHERE_BOOTSTRAP_TOKEN: "bootstrap",
     ANYWHERE_DESKTOP_BROWSER_BRIDGE: "http://127.0.0.1:3456",
     ANYWHERE_DESKTOP_BROWSER_TOKEN: "bridge-token",
@@ -76,9 +79,14 @@ test("backend preserves current product config and host extras while filtering r
   assert.equal(env.ANYWHERE_BOOTSTRAP_TOKEN, "bootstrap");
   assert.equal(env.ANYWHERE_DESKTOP_BROWSER_BRIDGE, "http://127.0.0.1:3456");
   assert.equal(env.ANYWHERE_DESKTOP_BROWSER_TOKEN, "bridge-token");
-  spawnBackend(1234, 5678, { ANYWHERE_PRODUCT_CONFIG: "/host/product.yaml", ANYWHERE_ENGINE_RUNTIME: "1" });
+  // A leftover of a retired setting in the shell's own environment is not passed on either: only the
+  // settings the backend still reads are selected from it.
+  process.env.ANYWHERE_ENGINE_BIN = "leftover/engine";
+  process.env.ANYWHERE_ENGINE_RUNTIME = "1";
+  spawnBackend(5678, { ANYWHERE_PRODUCT_CONFIG: "/host/product.yaml" });
   assert.equal(calls[1]!.options.env!.ANYWHERE_PRODUCT_CONFIG, "/host/product.yaml");
-  assert.equal(calls[1]!.options.env!.ANYWHERE_ENGINE_RUNTIME, "0");
+  assert.equal(Object.hasOwn(calls[1]!.options.env!, "ANYWHERE_ENGINE_BIN"), false);
+  assert.equal(Object.hasOwn(calls[1]!.options.env!, "ANYWHERE_ENGINE_RUNTIME"), false);
 });
 
 const config = path.resolve(os.tmpdir(), "fixture profile", "engine", "engine-config.json");
@@ -200,7 +208,7 @@ test("an actual failed spawn reports ENOENT and leaves no process to terminate",
 
 test("managed services do not allocate Windows consoles and keep POSIX process groups", () => {
   const { calls } = interceptSpawn();
-  spawnBackend(1234, 5678);
+  spawnBackend(5678);
   assert.equal(calls[0]!.options.windowsHide, true);
   assert.deepEqual(calls[0]!.options.stdio, ["ignore", "pipe", "pipe", "ipc"]);
   assert.equal(calls[0]!.options.detached, process.platform !== "win32");
@@ -341,7 +349,7 @@ test('Windows managed backend requests private IPC drain before any forced tree 
     Object.assign(proc, {exitCode:null,signalCode:null,connected:true,send:(message:unknown,done:(error:Error|null)=>void)=>{
       messages.push(message);done(null);queueMicrotask(()=>{Object.assign(proc,{exitCode:0});proc.emit('exit',0,null);});return true;
     }});
-    spawnBackend(1234,5678);
+    spawnBackend(5678);
     await terminate(managed,{sleep:()=>new Promise<void>(()=>{})});
     assert.deepEqual(messages,[{type:'anywhere:shutdown'}]);
     assert.equal(calls.length,1,'a confirmed graceful exit must not spawn taskkill');

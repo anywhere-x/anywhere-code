@@ -7,6 +7,8 @@ import { IDENTITY_FILE } from '@anywhere-code/local-engine-identity';
 const state = vi.hoisted(() => ({ root: '', upgrade: vi.fn(), start: vi.fn(), stop: vi.fn(), setUrl: vi.fn() }));
 // Only engine execution and operation catalogues are replaced; both real product consumers use the real shared owner.
 vi.mock('@anywhere-x/engine-runtime', () => ({ upgradeEngineDatabase: state.upgrade, startEngine: state.start, stopEngine: state.stop }));
+// Which executable is started is resolved elsewhere; here only the identity it is started with matters.
+vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }));
 vi.mock('@anywhere-x/device-protocol/v11', () => ({ DEVICE_OPERATION_GRANTS: ['mcp.open', 'terminal.resize'] }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: state.setUrl }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
@@ -16,6 +18,7 @@ import { writeEngineConfig } from '../../../../desktop/src/desktop-config';
 beforeEach(() => {
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'anywhere-launch-order-'));
   state.start.mockReset().mockResolvedValue({ baseUrl: 'http://127.0.0.1:19123', pid: 123 });
+  state.upgrade.mockReset().mockResolvedValue(undefined);
   state.stop.mockReset(); state.setUrl.mockReset();
 });
 afterEach(async () => {
@@ -32,6 +35,10 @@ for (const order of [['backend', 'desktop'], ['desktop', 'backend']] as const) {
       if (launcher === 'backend') {
         await startEmbeddedEngine({ initializeNewProfile: !baseline, hasHistoricalData: Boolean(baseline) });
         const server = state.start.mock.lastCall![0].config.server;
+        // The product names the executable explicitly for both the offline upgrade and the start,
+        // and never leaves the choice to an environment setting of the SDK.
+        expect(state.upgrade.mock.lastCall![0]).toMatchObject({ executablePath: '/fixture/anywhere-engine' });
+        expect(state.start.mock.lastCall![0]).toMatchObject({ executablePath: '/fixture/anywhere-engine' });
         material = { transport: server.transport_key, key: server.master_keys.keys[0].key, kid: server.master_keys.keys[0].kid };
         expect(server.master_keys.active).toBe('product');
         expect(server.allow_archive_delete).toBe(true);
@@ -40,7 +47,6 @@ for (const order of [['backend', 'desktop'], ['desktop', 'backend']] as const) {
       } else {
         const config = writeEngineConfig(state.root, 19234);
         expect(config.configPath).toBe(path.join(state.root, 'engine', 'engine-config.json'));
-        expect(config.env).toEqual({ ANYWHERE_HOST_ENGINE: '1' });
         if (process.platform !== 'win32') expect(fs.statSync(config.configPath).mode & 0o777).toBe(0o600);
         const doc = JSON.parse(fs.readFileSync(config.configPath, 'utf8')) as {
           server: {

@@ -12,10 +12,10 @@ import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
 import { createHostedDevice, deviceConnectUrl, startDevice } from "@anywhere-x/device";
 import { registerProduct, signProductJwt, type ReverseDeviceBridge } from "@anywhere-x/engine-sdk";
 import { startRustFixtureEngine } from "../../test-fixtures/rust-backend";
+import { rustExecutables } from "../../test-fixtures/rust-executables";
 import { productConfig } from "../config";
 import { SCHEMA_SQL } from "../db/schema";
 import { engineBackendServices } from "../services/engine/backend-context";
-import { localExecutablePath } from "../services/local-device-runtime";
 import { prepareWsDeviceHeaders } from "../services/ws-device-config";
 import { createEngineSessionContextMiddleware } from "./engine-session-context";
 import devicesRouter from "./devices";
@@ -46,10 +46,13 @@ let downloadsFixture: string;
 let deviceConfig: { root_path: string; ws: { engine_url: string; product_id: string; endpoint: string } };
 let connection: Awaited<ReturnType<ReturnType<typeof engineBackendServices>["directory"]["create"]>>;
 let verifiedInput: Parameters<ReturnType<typeof engineBackendServices>["store"]["create"]>[0];
+// The real Device of the pair the fixture Engine comes from, resolved once for the whole file.
+let deviceExecutable: string;
 
 beforeAll(async () => {
   fixture.db = new Database(":memory:");
   fixture.db.exec(SCHEMA_SQL);
+  deviceExecutable = (await rustExecutables()).device;
   fs.mkdirSync(productConfig.dataRoot, { recursive: true });
   deviceRoot = fs.realpathSync(fs.mkdtempSync(path.join(productConfig.dataRoot, "ws-runtime-")));
   runtimeHome = fs.realpathSync(fs.mkdtempSync(path.join(productConfig.dataRoot, "ws-user-")));
@@ -77,7 +80,7 @@ beforeAll(async () => {
   async function saveRuntime(ref: string, row: string, token: string, allowUnsandboxed: boolean) {
     // All hosts use the same operations. Only the explicit sandbox requirement differs.
     const runtime = createHostedDevice({ deviceId: `physical-${ref}`, credential: token, enablePty: false,
-      executablePath: localExecutablePath(),
+      executablePath: deviceExecutable,
       connectUrl: deviceConnectUrl(engineUrl), onEndpoint() {},
       getProductToken: () => signProductJwt({ privateKeyPem: registered.private_key_pem, productId: product_id,
         productAuthVersion: product_auth_version, productKeyVersion: product_key_version }),
@@ -166,7 +169,7 @@ describe("imported WS device operations through the verified Engine and real Run
   it("reads through the original product record after an independent WS Device restarts", async () => {
     let row: string | undefined;
     const options = { type: "ws" as const, engineUrl, identityDir: path.join(engineRoot!, "independent"),
-      executablePath: localExecutablePath() };
+      executablePath: deviceExecutable };
     const file = path.join(deviceRoot, "independent.txt");
     let host = await startDevice(options);
     try {

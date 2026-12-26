@@ -33,12 +33,34 @@ const prompt = "Hello from the P0 next-generation smoke.";
 const answer = "Hello, how can I help you?";
 const sha256File = async (path) => createHash("sha256").update(await readFile(path)).digest("hex");
 
+/**
+ * The engine and device this smoke run exercises.
+ *
+ * This script exists to run the product against one frozen build, so the run names that pair itself
+ * through the test-only `ANYWHERE_TEST_ENGINE_BIN` and `ANYWHERE_TEST_DEVICE_BIN`. They belong to the
+ * same family the harness's tests read and are read here and nowhere else: the product never sees
+ * them, and it names no program through its environment. They are a pair or neither, because an
+ * engine beside a device from another build proves nothing about either. With neither set, the run
+ * exercises the pair the checkout installed, through `@anywhere-x/engine`.
+ */
+async function smokePair() {
+  const engine = process.env.ANYWHERE_TEST_ENGINE_BIN?.trim(), device = process.env.ANYWHERE_TEST_DEVICE_BIN?.trim();
+  if (!engine && !device) {
+    const { engineExecutable, deviceExecutable } = await import("@anywhere-x/engine");
+    return { engine: await engineExecutable(), device: await deviceExecutable() };
+  }
+  assert.ok(engine && device, "ANYWHERE_TEST_ENGINE_BIN and ANYWHERE_TEST_DEVICE_BIN name a pair: set both or neither");
+  const pair = { engine: resolve(engine), device: resolve(device) };
+  await access(pair.engine, constants.X_OK);
+  await access(pair.device, constants.X_OK);
+  return pair;
+}
+
 /** The exact bytes this run consumes: engine/device binaries and the installed SDK dist tree. */
 async function artifactIdentity() {
-  const engineBin = process.env.ANYWHERE_ENGINE_BIN, deviceBin = process.env.ANYWHERE_DEVICE_BIN;
-  assert.ok(engineBin, "Set ANYWHERE_ENGINE_BIN to the frozen anywhere-engine executable");
-  await access(resolve(engineBin), constants.X_OK);
-  if (deviceBin) await access(resolve(deviceBin), constants.X_OK);
+  const { engine: engineBin, device: deviceBin } = await smokePair();
+  await access(engineBin, constants.X_OK);
+  await access(deviceBin, constants.X_OK);
   // Under tsx `import.meta.resolve("@anywhere-x/engine-sdk")` lands on dist/index.js (the package exports), so the parent
   // directory is the frozen dist tree the product imports; the tree digest pins exactly those bytes.
   const sdkDist = realpathSync(join(fileURLToPath(import.meta.resolve("@anywhere-x/engine-sdk")), ".."));
@@ -57,8 +79,8 @@ async function artifactIdentity() {
   }
   await walk(sdkDist);
   return {
-    engine: await sha256File(resolve(engineBin)),
-    device: deviceBin ? await sha256File(resolve(deviceBin)) : null,
+    engine: await sha256File(engineBin),
+    device: await sha256File(deviceBin),
     sdkDistTree: createHash("sha256").update(tree.join("\n")).digest("hex"), sdkFiles: tree.length,
   };
 }
@@ -89,18 +111,17 @@ async function beforeDeadline(work, ms, describe) {
 }
 
 /** Same launch contract as rust-engine-smoke.mjs: isolated profile/home, loopback port, IPC shutdown. */
-async function startBackend(sandbox, executablePath) {
+async function startBackend(sandbox) {
   const port = await availablePort();
   const launchId = randomUUID();
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT)$/i.test(key)));
   Object.assign(env, {
     HOME: sandbox.home, USERPROFILE: sandbox.home, APPDATA: sandbox.home, LOCALAPPDATA: sandbox.home, XDG_CONFIG_HOME: sandbox.home,
     TMPDIR: sandbox.root, TMP: sandbox.root, TEMP: sandbox.root,
-    HOST: host, PORT: String(port), NODE_ENV: "test", ANYWHERE_ENGINE_BIN: executablePath,
-    ...(process.env.ANYWHERE_DEVICE_BIN ? { ANYWHERE_DEVICE_BIN: resolve(process.env.ANYWHERE_DEVICE_BIN) } : {}),
+    HOST: host, PORT: String(port), NODE_ENV: "test",
     ANYWHERE_DEFAULT_USER_ID: owner, ANYWHERE_GLOBAL_HOME: sandbox.home,
     ANYWHERE_PRODUCT_DATA_ROOT: sandbox.profile, ANYWHERE_PRODUCT_CONFIG: sandbox.config,
-    ANYWHERE_ENGINE_RUNTIME: "1", ANYWHERE_DEV_LAUNCH_ID: launchId,
+    ANYWHERE_DEV_LAUNCH_ID: launchId,
   });
   const child = spawn(process.execPath, ["--import", "tsx", join(backendDir, "src/index.ts")], {
     cwd: backendDir, env, detached: process.platform !== "win32", windowsHide: true,
@@ -195,7 +216,11 @@ async function waitForEngine(baseUrl, signal) {
 /* ---------- A leg: product HTTP routes on the frozen engine ---------- */
 
 async function builtin(baseUrl) {
-  assert.deepEqual(await request(baseUrl, "/api/health"), { ok: true });
+  // The backend started its own engine and reports it: up, and not in need of a replacement.
+  const backend = await request(baseUrl, "/api/health");
+  assert.equal(backend.ok, true);
+  assert.equal(backend.engine.state, "healthy");
+  assert.equal(typeof backend.engine.pid, "number");
   const me = await request(baseUrl, "/api/auth/me");
   assert.equal(me.authEnabled, false);
   assert.equal(me.user.userId, owner);
@@ -293,7 +318,7 @@ test("A-leg · product routes on the frozen engine through the product-managed c
   const observed = watchMock(modelKey);
   let backend, stream;
   try {
-    backend = await startBackend(sandbox, resolve(process.env.ANYWHERE_ENGINE_BIN));
+    backend = await startBackend(sandbox);
     const { connection } = await builtin(backend.baseUrl);
     await waitForEngine(connection.endpoint, t.signal);
     const modelId = await installModel(backend.baseUrl, mock.baseUrl, modelKey);
@@ -377,8 +402,7 @@ test("A-leg · product routes on the frozen engine through the product-managed c
 /* ---------- B leg: SDK same-generation entries against the frozen engine (fixture identity) ---------- */
 
 test("B-leg · SDK same-generation entries (create → timeline/read → updates/subscribe → inputs/submit → status/read)", { timeout: 120_000 }, async t => {
-  const executablePath = resolve(process.env.ANYWHERE_ENGINE_BIN);
-  assert.ok(executablePath, "Set ANYWHERE_ENGINE_BIN");
+  const executablePath = (await smokePair()).engine;
   const sandbox = await newSandbox(t);
   const engine = await startEngine({
     executablePath, dataDir: join(sandbox.root, "engine"), host, port: 0,

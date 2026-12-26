@@ -62,7 +62,9 @@ function watchLaunch(child) {
     }
     facts.tail.push(line.slice(-1024));
     if (facts.tail.length > 12) facts.tail.shift();
-    const listener = /^(?:\[engine\] Engine started: |\[desktop\] 浏览器桥: |\[desktop\] 窗口已加载 )http:\/\/127\.0\.0\.1:(\d+)/.exec(line);
+    // The shell logs its own two loopback services only. The engine is the backend's child: its address
+    // is read from the product, not from this log.
+    const listener = /^(?:\[desktop\] 浏览器桥: |\[desktop\] 窗口已加载 )http:\/\/127\.0\.0\.1:(\d+)/.exec(line);
     if (listener) facts.ports.add(Number(listener[1]));
     if (listener && line.startsWith('[desktop] 窗口已加载 ')) facts.windowOrigin = `http://127.0.0.1:${listener[1]}`;
     const startup = /^(?:\[backend\] )?\[startup\] (.+)$/.exec(line);
@@ -86,18 +88,30 @@ function watchLaunch(child) {
 
 function forceOwnAppTree(child, executable, resourceApp, profile) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
-  // Rust engine and backend each own a detached group. Restrict recovery to direct
-  // children of this launch whose commands point at its temporary app or profile.
+  // The backend owns a detached group and is a direct child of this launch. The engine is no longer a
+  // child of the shell: the backend starts it, in the backend's own group. Recovery therefore matches
+  // each by what it runs, and only within this launch's temporary app, so an engine of another
+  // installation on the same machine is never touched.
   const rows = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,command='], { encoding: 'utf8' });
+  const backendCommand = `${executable} ${path.join(resourceApp, 'backend/dist/index.js')}`;
+  const engineCommand = path.join(resourceApp, 'engine/bin/anywhere-engine');
   for (const row of rows.split('\n')) {
     const parsed = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(row);
-    if (!parsed || Number(parsed[2]) !== child.pid || parsed[1] !== parsed[3]) continue;
+    if (!parsed) continue;
     const command = parsed[4];
-    const engine = command.startsWith(`${path.join(resourceApp, 'engine/bin/anywhere-engine')} --config ${path.join(profile, 'engine')}${path.sep}`);
-    const backend = command === `${executable} ${path.join(resourceApp, 'backend/dist/index.js')}`;
-    if (engine || backend) killGroup(Number(parsed[1]));
+    const backend = command === backendCommand;
+    const engine = command.startsWith(engineCommand) && command.includes(profile);
+    if (!backend && !engine) continue;
+    if (backend && Number(parsed[2]) !== child.pid) continue;
+    // A process group leader is signalled as a group; a follower, as the one process it is.
+    if (parsed[1] === parsed[3]) killGroup(Number(parsed[1])); else killProcess(Number(parsed[1]));
   }
   killGroup(child.pid);
+}
+
+function killProcess(pid) {
+  try { process.kill(pid, 'SIGKILL'); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
 }
 
 function killGroup(pid) {
@@ -201,6 +215,11 @@ async function checkMacLaunch(appPath, electronVersion) {
     inspector.close();
     inspector = undefined;
     assert.deepEqual(await waitForClose(12_000), { code: 0, signal: null });
+    // The shell knows its backend and browser bridge; the engine is the backend's own, read from the product.
+    const connections = (await (await fetch(`${origin}/api/engine-connections`, { redirect: 'error', signal: AbortSignal.timeout(5000) })).json()).connections;
+    const engineAddress = new URL(connections[0].endpoint);
+    assert.ok(engineAddress.hostname === '127.0.0.1' && Number(engineAddress.port) > 0, `built-in connection must name a loopback engine: ${engineAddress}`);
+    launch.facts.ports.add(Number(engineAddress.port));
     assert.equal(launch.facts.ports.size, 3, 'Expected separate backend, engine and browser bridge ports');
     for (const port of launch.facts.ports) await requireReleased(port);
     console.log('PASS: 临时安装的真实 Electron 窗口、预加载桥、产品后端和正常退出。');

@@ -91,16 +91,18 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
   const native = await readNativeEngineArtifacts(path.join(root, 'engine', nativeEngineManifestName), {
     platform: 'win32', arch: 'x64', requireLocalPairing: true,
   });
-  const { resolveEngineExecutable } = require(path.join(root, 'desktop/dist/paths.js'));
-  assert.equal(resolveEngineExecutable(true), native.files.engine);
+  // The shell starts no engine and resolves none: the backend starts the engine under engine/bin itself.
+  // What the shell still names is the Device for its Windows sandbox commands, from that same directory.
+  assert.equal(native.files.engine, path.join(root, 'engine/bin/anywhere-engine.exe'));
   assert.equal(native.files.device, path.join(root, 'engine/bin/anywhere-device.exe'));
-  const { spawnEngine, spawnBackend, waitEngine, waitBackend, rejectOnEarlyExit, terminate } = require(path.join(root, 'desktop/dist/lifecycle.js'));
-  const { writeEngineConfig } = require(path.join(root, 'desktop/dist/desktop-config.js'));
+  const { resolveDeviceExecutable } = require(path.join(root, 'desktop/dist/paths.js'));
+  assert.equal(await resolveDeviceExecutable(true), native.files.device);
+  const { spawnBackend, waitBackend, rejectOnEarlyExit, terminate } = require(path.join(root, 'desktop/dist/lifecycle.js'));
   const { randomFreePort } = require(path.join(root, 'desktop/dist/ports.js'));
   const { configureDesktopProfile } = require(path.join(root, 'desktop/dist/profile.js'));
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-check-'));
   const profileParent = path.join(data, 'profile-parent');
-  let engine, backend;
+  let backend;
   try {
     await fs.mkdir(profileParent);
     const icacls = path.join(process.env.SystemRoot, 'System32/icacls.exe');
@@ -178,35 +180,11 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
         assert.match(Buffer.concat(chunks).toString('utf8'), /ANYWHERE_PTY_OK/);
       } finally { await device.terminalClose(id); }
     } finally { await device.close(); }
-    const enginePort = await randomFreePort();
-    let backendPort;
-    do { backendPort = await randomFreePort(); } while (backendPort === enginePort);
-    const config = writeEngineConfig(profile, enginePort);
-    const { ensureLocalEngineIdentity } = packagedRequire('@anywhere-code/local-engine-identity');
-    const identity = ensureLocalEngineIdentity(profile, { initializeNewProfile: false, hasHistoricalData: true });
-    const deployment = JSON.parse(await fs.readFile(config.configPath, 'utf8'));
-    assert.ok(deployment.server.transport_key === identity.transport_private_key_pem, 'transport identity mismatch');
-    assert.ok(deployment.server.master_keys.keys[0].key === identity.master_key.key, 'master identity mismatch');
-    assert.equal(identity.master_key.kid, 'product');
-    engine = spawnEngine(native.files.engine, config.configPath, enginePort);
-    await waitEngine(engine, enginePort);
-    let readiness;
-    const readyDeadline = Date.now() + 30000;
-    do {
-      const response = await fetch('http://127.0.0.1:' + enginePort + '/readyz', { signal: AbortSignal.timeout(5000) });
-      assert.ok(response.status === 200 || response.status === 503);
-      readiness = await response.json();
-      if (readiness.ok) break;
-      await delay(50);
-    } while (Date.now() < readyDeadline);
-    assert.equal(readiness.ok, true, 'Packaged Engine must be operational, not merely listening');
-    assert.deepEqual(readiness.diagnostics.missing, []);
-    assert.equal(readiness.checks.recovery, true);
-    assert.equal(readiness.checks.patrol, true);
+    const backendPort = await randomFreePort();
     const productConfig = path.join(profile, 'product.yaml');
-    await fs.writeFile(productConfig, 'engine:\n  runtime: true\n');
-    backend = spawnBackend(enginePort, backendPort, {
-      ...config.env,
+    // Nothing to configure: the product always starts its own engine.
+    await fs.writeFile(productConfig, '{}\n');
+    backend = spawnBackend(backendPort, {
       ANYWHERE_PRODUCT_CONFIG: productConfig,
       ANYWHERE_PRODUCT_DATA_ROOT: profile,
       ANYWHERE_LOCAL_DATA_ROOT: path.join(profile, 'devices/local'),
@@ -224,6 +202,33 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
       return response;
     };
     assert.match(await (await get('/')).text(), /<html/);
+    // The engine is the one the backend started from this package, on the identity the profile owns.
+    const health = await (await get('/api/health')).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.engine.state, 'healthy');
+    assert.equal(health.engine.restarts, 0);
+    assert.ok(Number.isInteger(health.engine.pid) && health.engine.pid > 0, 'the backend must report the engine it started');
+    const [connection] = (await (await get('/api/engine-connections')).json()).connections;
+    assert.equal(connection.kind, 'builtin_local');
+    assert.equal(connection.state, 'active');
+    const engineAddress = new URL(connection.endpoint);
+    assert.ok(engineAddress.protocol === 'http:' && engineAddress.hostname === '127.0.0.1' && Number(engineAddress.port) > 0,
+      `built-in connection must name a loopback engine: ${connection.endpoint}`);
+    const { ensureLocalEngineIdentity } = packagedRequire('@anywhere-code/local-engine-identity');
+    assert.equal(ensureLocalEngineIdentity(profile, { initializeNewProfile: false, hasHistoricalData: true }).master_key.kid, 'product');
+    let readiness;
+    const readyDeadline = Date.now() + 30000;
+    do {
+      const response = await fetch(connection.endpoint + '/readyz', { signal: AbortSignal.timeout(5000) });
+      assert.ok(response.status === 200 || response.status === 503);
+      readiness = await response.json();
+      if (readiness.ok) break;
+      await delay(50);
+    } while (Date.now() < readyDeadline);
+    assert.equal(readiness.ok, true, 'Packaged Engine must be operational, not merely listening');
+    assert.deepEqual(readiness.diagnostics.missing, []);
+    assert.equal(readiness.checks.recovery, true);
+    assert.equal(readiness.checks.patrol, true);
     assert.deepEqual((await (await get('/api/models')).json()).items, []);
     assert.deepEqual((await (await get('/api/providers')).json()).items, []);
     const connections = (await (await get('/api/engine-connections')).json()).connections;
@@ -301,8 +306,8 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
     await assert.rejects(fs.access(path.join(profile, 'product')), 'product data uses the canonical profile root');
     console.log('PASS: 随包 Rust Device 的本机文件与 PTY、Rust Engine、Electron SQLite、产品注册、首轮对话和内置资源。');
   } finally {
+    // Stopping the backend stops the engine it started; the script owns no engine of its own.
     await terminate(backend?.proc);
-    await terminate(engine?.proc);
     await fs.rm(data, { recursive: true, force: true });
   }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

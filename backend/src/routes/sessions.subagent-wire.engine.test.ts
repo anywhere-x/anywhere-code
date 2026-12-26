@@ -4,8 +4,11 @@
  * `catalogue_dispatch_sends_the_selected_model_and_thinking_level` (engine-server/tests/dispatch_subagent.rs).
  *
  * An inline child model is rejected at the SDK boundary. A catalogue selection preserves the child's
- * model and selected `reasoning.effort` through its terminal state. The engine binary is a parameter:
- *   ANYWHERE_ENGINE_BIN=<engine> ANYWHERE_DEVICE_BIN=<device> npx vitest run --config <frozen>/vitest.frozen.mts <this>
+ * model and selected `reasoning.effort` through its terminal state. The engine and device are the installed
+ *   pair, resolved through @anywhere-x/engine as the product does. To probe a frozen build instead, name its
+ *   pair for the test run only (the product never reads these):
+ *     ANYWHERE_TEST_ENGINE_BIN=<frozen>/anywhere-engine ANYWHERE_TEST_DEVICE_BIN=<frozen>/anywhere-device \
+ *       npx vitest run src/routes/sessions.subagent-wire.engine.test.ts
  */
 import { afterAll, expect, it, vi } from "vitest";
 import { AnywhereClient, RequestConfigValidationError, deviceFileUri, registerProduct, sealValue } from "@anywhere-x/engine-sdk";

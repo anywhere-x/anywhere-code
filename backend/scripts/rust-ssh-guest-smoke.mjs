@@ -1,3 +1,15 @@
+/*
+ * SSH guest acceptance: the product deploys its Rust Device runtime to an isolated Linux guest over SSH
+ * and drives it from this machine.
+ *
+ * The product backend is the only process this script starts. It starts this machine's engine itself and
+ * resolves it from the installed packages; no engine is started here and no environment variable names a
+ * program. What the host supplies is the guest: an SSH forward, an HTTPS forward, a dedicated account and
+ * the Linux archive to install. Those are external to this repository (see the usage below).
+ *
+ * The guest deployment path was not run against a real guest after the backend took over starting the
+ * engine; only its local contract is exercised by rust-ssh-guest-smoke.test.mjs.
+ */
 /* global AbortController, AbortSignal */
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
@@ -25,8 +37,7 @@ const requireFixture = createRequire(import.meta.url);
 const responseLimit = 2 * 1024 * 1024;
 const usage = `Usage: node --import tsx scripts/rust-ssh-guest-smoke.mjs [--check-inputs]
 
-Required environment:
-  ANYWHERE_ENGINE_BIN       Absolute path of the matching local Rust Engine
+Required environment (the engine and device need none: the backend resolves the installed pair itself):
   AW_GUEST_RUST_ARTIFACTS    Absolute directory containing the Linux x64 archive and manifest
   AW_GUEST_SSH_PORT          Fixed 127.0.0.1 port forwarding to the isolated guest sshd
   AW_GUEST_HTTPS_PORT        Fixed 127.0.0.1 TCP passthrough to the same guest HTTPS port
@@ -62,12 +73,10 @@ function portInput(name) {
 }
 
 async function inputs() {
-  const engine = process.env.ANYWHERE_ENGINE_BIN;
   const directory = process.env.AW_GUEST_RUST_ARTIFACTS;
   const username = process.env.AW_GUEST_SSH_USER;
   const pin = process.env.AW_GUEST_SSH_PIN;
   const root = process.env.AW_GUEST_ROOT;
-  requireFact(engine && isAbsolute(engine), "ANYWHERE_ENGINE_BIN must be an absolute executable path");
   requireFact(directory && isAbsolute(directory), "AW_GUEST_RUST_ARTIFACTS must be an absolute directory");
   requireFact(username && username !== "root" && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(username), "AW_GUEST_SSH_USER must name a dedicated non-root account");
   requireFact(typeof pin === "string" && /^SHA256:[A-Za-z0-9+/]{43}$/.test(pin), "AW_GUEST_SSH_PIN must be a pre-verified SSH fingerprint");
@@ -76,8 +85,6 @@ async function inputs() {
   const sshPort = portInput("AW_GUEST_SSH_PORT");
   const httpsPort = portInput("AW_GUEST_HTTPS_PORT");
   requireFact(sshPort !== httpsPort, "The SSH and HTTPS forwards must use distinct ports");
-  try { await access(engine, constants.X_OK); }
-  catch { throw new SmokeError("The Rust Engine executable is unavailable"); }
   const { readRustDeviceArtifact } = requireFixture("../src/services/ssh-device-transport.ts");
   try { await readRustDeviceArtifact(directory, true); }
   catch (error) {
@@ -86,7 +93,7 @@ async function inputs() {
     }
     throw new SmokeError("The paired Rust archive and manifest did not pass verification");
   }
-  return { engine, directory: await realpath(directory), root, pin, httpsPort, ssh: { host, port: sshPort, username } };
+  return { directory: await realpath(directory), root, pin, httpsPort, ssh: { host, port: sshPort, username } };
 }
 
 async function readPassword(signal) {
@@ -162,16 +169,20 @@ function containsCredential(data, password) {
   return false;
 }
 
-async function startBackend({ scratch, env, engineUrl, archiveDirectory, freeFixturePort, stopNodeBackend }) {
-  loopbackPort(engineUrl);
+/**
+ * Launch the real product backend in an isolated profile. It starts this machine's engine itself and
+ * resolves it from the installed packages; the launch hands it no engine address, no program path and
+ * no launch mode. What the host does name is where the Rust archive for the guest was unpacked.
+ */
+async function startBackend({ scratch, env, archiveDirectory, freeFixturePort, stopNodeBackend }) {
   const port = await freeFixturePort();
   const launchId = randomUUID();
   const config = join(scratch, "product.yaml");
   await writeFile(config, "{}\n", { mode: 0o600 });
   const child = spawn(process.execPath, ["--import", pathToFileURL(requireFixture.resolve("tsx")).href, join(backendDir, "src/index.ts")], {
     cwd: backendDir, detached: process.platform !== "win32", windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"],
-    env: { ...env, HOST: host, PORT: String(port), NODE_ENV: "test", ANYWHERE_HOST_ENGINE: "1", ANYWHERE_ENGINE_RUNTIME: "0",
-      ANYWHERE_ENGINE_URL: engineUrl, ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME: archiveDirectory,
+    env: { ...env, HOST: host, PORT: String(port), NODE_ENV: "test",
+      ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME: archiveDirectory,
       ANYWHERE_PRODUCT_CONFIG: config, ANYWHERE_PRODUCT_DATA_ROOT: join(scratch, "profile"), ANYWHERE_GLOBAL_HOME: env.HOME,
       ANYWHERE_DEFAULT_USER_ID: owner, ANYWHERE_DEV_LAUNCH_ID: launchId },
   });
@@ -229,7 +240,7 @@ async function awaitOffline(httpsPort, ca, signal) {
   }
 }
 
-export async function exercise({ port, fixture, password, signal, engineUrl,
+export async function exercise({ port, fixture, password, signal,
   startTimeout = 145_000, cleanupTimeout = 240_000, cleanupRetryDelay = 500 }) {
   const { ssh, httpsPort, root, pin } = fixture;
   const endpoint = new URL(`https://${host}:${httpsPort}`).origin;
@@ -343,8 +354,13 @@ export async function exercise({ port, fixture, password, signal, engineUrl,
     const { connections } = await api("/api/engine-connections");
     requireFact(connections?.length === 1, "Expected a single isolated built-in Engine");
     [connection] = connections;
-    requireFact(connection.kind === "builtin_local" && connection.state === "active" && connection.endpoint === engineUrl,
-      "The product is not connected to the isolated Rust Engine");
+    // The backend started this engine itself: the connection must name the loopback it reports, not an
+    // address this script chose, and the backend must report the engine as running, not awaiting a replacement.
+    requireFact(health.engine?.state === "healthy" && typeof health.engine.pid === "number",
+      "The product does not report a running engine of its own");
+    requireFact(connection.kind === "builtin_local" && connection.state === "active",
+      "The product is not connected to its built-in Rust Engine");
+    loopbackPort(connection.endpoint);
     requireFact(!(await catalogue()).some(row => row.base_url === endpoint), "The guest HTTPS endpoint already exists in the product catalogue");
     await awaitOffline(httpsPort, undefined, signal);
     const installTarget = { connection_id: connection.connection_id, request_id: randomUUID() };
@@ -448,7 +464,7 @@ export async function runInCoordinator(args) {
 }
 
 async function run(fixture, signal) {
-  let scratch, engine, backend, password;
+  let scratch, backend, password;
   try {
     password = await readPassword(signal);
     scratch = await realpath(await mkdtemp(join(tmpdir(), "anywhere-rust-ssh-guest-")));
@@ -456,44 +472,21 @@ async function run(fixture, signal) {
     await mkdir(home, { mode: 0o700 });
     const osEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT)$/i.test(key)));
     const env = { ...osEnv, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home,
-      TMPDIR: scratch, TMP: scratch, TEMP: scratch, NO_PROXY: host, no_proxy: host, ANYWHERE_ENGINE_BIN: fixture.engine };
-    // startEngine merges its caller's environment into the child. Isolate that caller here, in the standalone runner.
-    for (const name of Object.keys(process.env)) delete process.env[name];
-    Object.assign(process.env, env);
+      TMPDIR: scratch, TMP: scratch, TEMP: scratch, NO_PROXY: host, no_proxy: host };
+    // The backend is the only process this script starts. It starts the engine itself, which inherits this
+    // isolated environment from it, so the engine needs no engine of this script's own to belong to.
     const { freeFixturePort } = requireFixture("../src/test-utils/free-fixture-port.ts");
     const { stopNodeBackend } = requireFixture("../test-fixtures/process-control.ts");
-    const { startEngine } = await import("@anywhere-x/engine-runtime");
-    const { generateKeyPair } = await import("@anywhere-x/engine-sdk");
-    engine = await startEngine({ executablePath: fixture.engine, dataDir: join(scratch, "engine"), host, port: 0,
-      config: { server: { deployment_mode: "single", local_devices: "deny", transport_key: generateKeyPair().privatePem,
-        // The Engine opens projected Device credentials and seals them under this run's temporary keyring.
-        master_keys: { active: "fixture", keys: [{ kid: "fixture", key: randomBytes(32).toString("base64") }] } },
-        auth: { allow_product_registration: true },
-        components: { store: { type: "sqlite" }, message_bus: { type: "in_process" } } } });
-    const enginePort = loopbackPort(engine.baseUrl);
-    const readyDeadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-    for (;;) {
-      const ready = await readJson({ port: enginePort, path: "/readyz", signal: readyDeadline });
-      if (ready.status === 200 && ready.data.ok === true) break;
-      requireFact(ready.status === 503 && ready.data.ok === false, "Unexpected real Rust Engine readiness response");
-      await delay(100, undefined, { signal: readyDeadline });
-    }
     signal.throwIfAborted();
-    backend = await startBackend({ scratch, env, engineUrl: engine.baseUrl, archiveDirectory: fixture.directory, freeFixturePort, stopNodeBackend });
+    backend = await startBackend({ scratch, env, archiveDirectory: fixture.directory, freeFixturePort, stopNodeBackend });
     signal.throwIfAborted();
-    await exercise({ port: backend.port, fixture, password, signal, engineUrl: engine.baseUrl });
+    await exercise({ port: backend.port, fixture, password, signal });
   } finally {
     password = undefined;
     try { await backend?.stop(); }
     finally {
-      try {
-        if (engine) {
-          const result = await engine.stop();
-          requireFact(result.how === "terminated" && result.code === 0, "Rust Engine did not exit cleanly");
-        }
-      } finally {
-        if (scratch) await rm(scratch, { recursive: true, force: true });
-      }
+      // The backend stopped the engine it started on its way out.
+      if (scratch) await rm(scratch, { recursive: true, force: true });
     }
   }
 }

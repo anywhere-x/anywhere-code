@@ -21,27 +21,24 @@ async function flushUntil(predicate: () => boolean, description: string): Promis
   assert.ok(predicate(), `Microtasks did not reach: ${description}`);
 }
 
-function mainFixture(options: { upgradeError?: Error; loadingError?: Error; bridgePending?: boolean; diagnosticPending?: boolean; storageError?: Error; trayError?: Error; secondaryInstance?: boolean; working?: number | null; confirm?: () => Promise<{ response: number }>; platform?: "darwin" | "win32" } = {}) {
+function mainFixture(options: { deviceError?: Error; loadingError?: Error; bridgePending?: boolean; diagnosticPending?: boolean; storageError?: Error; trayError?: Error; secondaryInstance?: boolean; working?: number | null; confirm?: () => Promise<{ response: number }>; platform?: "darwin" | "win32" } = {}) {
   const calls: string[] = [];
   const windows: Array<{ options: any; window: FixtureWindow }> = [];
   const errors: unknown[][] = [];
   const dialogs: Array<{ title: string; message: string }> = [];
   const confirmations: Electron.MessageBoxOptions[] = [];
+  // The backend's readiness is the one service start the shell waits for: it is what stands in for a
+  // pending step whenever a case needs one.
   const shellReady = deferred<void>();
   const loadingReady = deferred<void>();
-  const engineHealth = deferred<void>();
+  const backendHealth = deferred<void>();
   const diagnosticReady = deferred<string>();
   if (!options.diagnosticPending) diagnosticReady.resolve("object");
   const bridgeClosed = deferred<void>();
-  const ports = [39101, 39101, 39102]; // An engine candidate collides with the reserved backend port.
-  const engineExecutable = path.join("/fixture", "build output", "anywhere-engine");
-  const engineConfigPath = path.join("/fixture", "userData", "engine", "engine-config.json");
-  const sqlitePath = path.join(path.dirname(engineConfigPath), "engine.db");
-  const engine = new EventEmitter();
-  const replacement = new EventEmitter();
-  const replacementHealth = deferred<void>();
+  const ports = [39101];
+  // Named for the host the fixture pretends to be, not the machine the test runs on.
+  const deviceExecutable = path.join("/fixture", "engine", "bin", (options.platform ?? "darwin") === "win32" ? "anywhere-device.exe" : "anywhere-device");
   const backend = new EventEmitter();
-  let respawnEngine: (() => EventEmitter) | undefined;
   const terminated: unknown[] = [];
   let shellSignal: AbortSignal | undefined;
   let healthSignal: AbortSignal | undefined;
@@ -90,6 +87,7 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     reply: (result: { requestHeaders: RequestHeaders }) => void) => void;
   let headerInterceptor: HeaderInterceptor | undefined;
   let backendLoopbackToken: string | undefined;
+  let sandboxAccountArgs: unknown[] | undefined;
   class FixtureWindow extends EventEmitter {
     closed = false;
     webContents = Object.assign(new EventEmitter(), {
@@ -122,8 +120,9 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     async destroyAll() { calls.push("guests.destroyAll"); }
   }
   class Supervisor {
-    constructor(options: { label: string; respawn: () => EventEmitter }) {
-      if (options.label === "engine") respawnEngine = options.respawn;
+    constructor(options: { label: string }) {
+      // The backend is the one service left to supervise: the shell starts no engine of its own.
+      assert.equal(options.label, "backend");
       calls.push("supervisor.create");
     }
     watch(_proc: unknown) { calls.push("supervisor.watch"); }
@@ -146,27 +145,10 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     "node:crypto": require("node:crypto"),
     "node:fs": { statSync: () => ({ isDirectory: () => true }) },
     "node:path": { ...path },
-    "node:module": { createRequire: (entry: string) => (name: string) => {
-      assert.equal(entry, "/fixture/backend/dist/index.js");
-      assert.equal(name, "@anywhere-x/engine-runtime");
-      return { upgradeEngineDatabase: async (args: Record<string, string>) => {
-        assert.deepEqual({ ...args }, { executablePath: engineExecutable, dataDir: path.dirname(engineConfigPath), sqlitePath });
-        calls.push("engine.upgrade");
-        if (options.upgradeError) throw options.upgradeError;
-      } };
-    } },
     "./ports": { randomFreePort: async () => {
       calls.push("port");
       return ports.shift()!;
     } },
-    "./desktop-config": {
-      writeEngineConfig: async (profile: string, port: number) => {
-        assert.equal(profile, path.join("/fixture", "userData"));
-        assert.equal(port, 39102);
-        calls.push("config.write");
-        return { configPath: engineConfigPath, sqlitePath, env: { ANYWHERE_HOST_ENGINE: "1" } };
-      },
-    },
     "./web-storage": {
       createWebStorage: () => storage,
       initializeWebStorage: () => {
@@ -177,11 +159,17 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     },
     "./draft-media": { createDraftMedia: () => ({}), setupDraftMediaIpc: noop },
     "./profile": { configureDesktopProfile: noop, PRODUCT_NAME: "Anywhere" },
-    "./windows-sandbox-account": { setupWindowsSandboxAccountIpc() {} },
+    "./windows-sandbox-account": { setupWindowsSandboxAccountIpc: (...args: unknown[]) => { sandboxAccountArgs = args; calls.push("sandbox-account.setup"); } },
     "./paths": {
       backendEntry: () => "/fixture/backend/dist/index.js",
       appIcon: () => "/fixture/app-icon.png",
-      resolveEngineExecutable: async (isPackaged: boolean) => { assert.equal(isPackaged, false); return engineExecutable; },
+      // The one executable the shell still names: the Device its Windows sandbox account commands run.
+      resolveDeviceExecutable: async (isPackaged: boolean) => {
+        assert.equal(isPackaged, false);
+        calls.push("device.resolve");
+        if (options.deviceError) throw options.deviceError;
+        return deviceExecutable;
+      },
     },
     "./lifecycle": {
       prepareChildEnvironment(signal: AbortSignal) {
@@ -189,36 +177,27 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
         // Deliberately ignore abort: StartupGate.wait must cancel independently.
         return shellReady.promise;
       },
-      spawnEngine(...args: unknown[]) {
-        assert.equal(calls.filter(call => call === "engine.upgrade").length, 1);
-        assert.deepEqual(args, [engineExecutable, engineConfigPath, 39102]);
-        const proc = calls.includes("engine.spawn") ? replacement : engine;
-        calls.push("engine.spawn");
-        return { proc };
-      },
-      spawnBackend(enginePort: number, backendPort: number, env: Record<string, string>) {
-        assert.equal(enginePort, 39102);
+      spawnBackend(backendPort: number, env: Record<string, string>) {
         assert.equal(backendPort, 39101);
         assert.equal(env.ANYWHERE_PRODUCT_DATA_ROOT, path.join("/fixture", "userData"));
         assert.equal(env.ANYWHERE_LOCAL_DATA_ROOT, path.join("/fixture", "userData", "devices", "local"));
-        assert.equal(env.ANYWHERE_HOST_ENGINE, "1");
-        assert.equal(env.ANYWHERE_ENGINE_BIN, engineExecutable);
+        // The shell hands the backend no engine: no address, no program, no launch mode.
+        for (const retired of ["ANYWHERE_ENGINE_URL", "ANYWHERE_ENGINE_BIN", "ANYWHERE_DEVICE_BIN", "ANYWHERE_ENGINE_RUNTIME", "ANYWHERE_HOST_ENGINE"]) {
+          assert.equal(Object.hasOwn(env, retired), false, retired);
+        }
         assert.equal(env.ANYWHERE_TRANSPORT_KEY, undefined);
         assert.equal(env.ANYWHERE_MASTER_KEY, undefined);
         backendLoopbackToken = env.ANYWHERE_DESKTOP_LOOPBACK_TOKEN;
         calls.push("backend.spawn"); return { proc: backend };
       },
-      waitEngine({ proc }: { proc: EventEmitter }, port: number, signal: AbortSignal) {
-        assert.equal(port, 39102);
-        calls.push("engine.health"); healthSignal = signal;
-        if (proc === engine) return engineHealth.promise;
-        assert.equal(proc, replacement);
-        return replacementHealth.promise;
-      },
       DESKTOP_LOOPBACK_HEADER: "x-anywhere-desktop-loopback",
-      waitBackend: async (_port: number, _signal: AbortSignal, token?: string) => {
+      // The one service start the shell waits for. Cases leave it pending to hold startup at that step.
+      waitBackend: async (port: number, signal: AbortSignal, token?: string) => {
+        assert.equal(port, 39101);
         assert.equal(token, backendLoopbackToken);
         calls.push("backend.health");
+        healthSignal = signal;
+        return backendHealth.promise;
       },
       rejectOnEarlyExit: () => new Promise<never>(() => {}),
       async terminate(proc: unknown) { terminated.push(proc); calls.push("terminate"); },
@@ -289,7 +268,6 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
     return pending;
   }
   function assertNoServices() {
-    assert.ok(!calls.includes("engine.spawn"));
     assert.ok(!calls.includes("backend.spawn"));
     assert.ok(!calls.includes("window.loadURL"));
   }
@@ -302,9 +280,9 @@ function mainFixture(options: { upgradeError?: Error; loadingError?: Error; brid
   return {
     get headerInterceptor() { return headerInterceptor; },
     get backendLoopbackToken() { return backendLoopbackToken; },
-    calls, windows, errors, dialogs, confirmations, shellReady, loadingReady, engineHealth, diagnosticReady, bridgeReady, bridgeClosed,
-    bridge, engine, backend, replacement, replacementHealth, terminated, startupTask, requestQuit, closeForQuit, emitQuitEvent, shutdownTask, finishShutdown, assertNoServices,
-    restartEngine() { assert.ok(respawnEngine); return respawnEngine(); },
+    calls, windows, errors, dialogs, confirmations, shellReady, loadingReady, backendHealth, diagnosticReady, bridgeReady, bridgeClosed,
+    bridge, backend, terminated, startupTask, requestQuit, closeForQuit, emitQuitEvent, shutdownTask, finishShutdown, assertNoServices,
+    get sandboxAccountArgs() { return sandboxAccountArgs; },
     activate() { app.emit("activate"); },
     openAnotherInstance() { app.emit("second-instance"); },
     get shellSignal() { return shellSignal; },
@@ -319,7 +297,6 @@ test("Windows secondary launch exits before starting its own runtime", async () 
   const f = mainFixture({ platform: "win32", secondaryInstance: true });
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  f.engineHealth.resolve();
   await f.startupTask;
   assert.equal(f.calls.filter(call => call === "app.exit:0").length, 1);
   f.assertNoServices();
@@ -327,12 +304,13 @@ test("Windows secondary launch exits before starting its own runtime", async () 
   assert.equal(f.dialogs.length, 0);
 });
 
-test("真实 main：内嵌库升级失败不启动引擎或后端", async () => {
-  const error = new Error("fixture offline upgrade failed");
-  const f = mainFixture({ upgradeError: error });
+test("真实 main：Windows 设备可执行文件解析失败不启动后端", async () => {
+  const error = new Error("fixture device could not be resolved");
+  const f = mainFixture({ platform: "win32", deviceError: error });
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  await flushUntil(() => f.dialogs.length === 1, "upgrade failure dialog");
+  await flushUntil(() => f.dialogs.length === 1, "device resolution failure dialog");
+  assert.ok(f.calls.includes("device.resolve"));
   assert.equal(f.dialogs[0].message, error.message);
   await f.startupTask;
   f.assertNoServices();
@@ -352,7 +330,7 @@ test("真实 main：存储初始化失败进入统一错误处理且不启动服
 
 test("真实 main：退出取消未返回的 shell，迟到完成后不启动服务或导航", async () => {
   const f = mainFixture();
-  await flushUntil(() => f.calls.includes("config.write"), "engine config acquired with shell still pending");
+  await flushUntil(() => f.calls.includes("bridge.start"), "startup reached the shell wait");
   assert.equal(await f.requestQuit(), 1);
   assert.equal(f.shellSignal?.aborted, true);
   // The shell stub ignores abort. Waiting for the shell must still cancel before it resolves.
@@ -379,7 +357,7 @@ test("真实 main：loadFile 立即失败保留原始错误，不等待永不完
   assert.ok(f.errors.some((args) => args.includes(original.message)));
   assert.ok(!f.calls.includes("backend.spawn"));
   assert.ok(!f.calls.includes("window.loadURL"));
-  // Neither engineHealth nor any timeout is released by this test.
+  // Neither backendHealth nor any timeout is released by this test.
   await flushUntil(() => f.bridgeCloses === 1, "immediate failure cleanup");
   await f.startupTask;
   await f.finishShutdown();
@@ -387,18 +365,19 @@ test("真实 main：loadFile 立即失败保留原始错误，不等待永不完
   assert.equal(f.calls.filter((call) => call === "guests.stopIdleSweep").length, 1);
 });
 
-test("真实 main：引擎 health pending 时 loadFile 失败会终止引擎，首因不被取消覆盖", async () => {
+test("真实 main：后端 health pending 时 loadFile 失败会终止后端，首因不被取消覆盖", async () => {
   const f = mainFixture();
   f.shellReady.resolve();
-  await flushUntil(() => f.calls.includes("engine.health"), "engine acquired and health pending");
+  await flushUntil(() => f.calls.includes("backend.health"), "backend acquired and health pending");
   const original = new Error("fixture delayed loading page failure");
   f.loadingReady.reject(original);
-  await flushUntil(() => f.dialogs.length === 1 && f.terminated.includes(f.engine), "loading failure terminates engine");
+  await flushUntil(() => f.dialogs.length === 1 && f.terminated.includes(f.backend), "loading failure terminates backend");
   assert.equal(f.dialogs[0].message, original.message);
   assert.equal(f.healthSignal?.aborted, true);
   assert.equal(f.healthSignal?.reason, original);
-  assert.equal(f.terminated.filter((proc) => proc === f.engine).length, 1);
-  assert.ok(!f.calls.includes("backend.spawn"));
+  assert.equal(f.terminated.filter((proc) => proc === f.backend).length, 1);
+  // The backend was started and is what is being waited for; the failure stops startup going further.
+  assert.equal(f.calls.filter((call) => call === "backend.spawn").length, 1);
   assert.ok(!f.calls.includes("window.loadURL"));
   assert.ok(!f.calls.includes("supervisor.create"));
   await f.startupTask;
@@ -439,17 +418,16 @@ test("真实 main：产品页已加载但 preload 诊断 pending 时退出，无
   const f = mainFixture({ diagnosticPending: true });
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  f.engineHealth.resolve();
+  f.backendHealth.resolve();
   await flushUntil(() => f.calls.includes("preload.diagnostic"), "product loaded and preload diagnostic pending");
   assert.equal(f.calls.filter((call) => call === "window.loadURL").length, 1);
-  assert.equal(f.calls.filter((call) => call === "supervisor.watch").length, 2);
+  assert.equal(f.calls.filter((call) => call === "supervisor.watch").length, 1);
   assert.equal(await f.requestQuit(), 1);
   // executeJavaScript deliberately ignores abort and remains pending throughout shutdown.
   await flushUntil(() => f.bridgeCloses === 1, "cleanup without diagnostic completion");
   await f.startupTask;
-  assert.equal(f.terminated.filter((proc) => proc === f.engine).length, 1);
   assert.equal(f.terminated.filter((proc) => proc === f.backend).length, 1);
-  assert.equal(f.calls.filter((call) => call === "supervisor.stop").length, 2);
+  assert.equal(f.calls.filter((call) => call === "supervisor.stop").length, 1);
   assert.equal(f.quits, 1);
   await f.finishShutdown();
   assert.equal(f.quits, 2);
@@ -458,25 +436,27 @@ test("真实 main：产品页已加载但 preload 诊断 pending 时退出，无
   assert.equal(f.bridgeCloses, 1);
 });
 
-test("真实 main：引擎重启沿用启动端口，退出回收当前子进程", async () => {
+test("真实 main：壳只为后端选一个端口，不启动也不重启引擎", async () => {
   const f = mainFixture();
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  f.engineHealth.resolve();
+  f.backendHealth.resolve();
   await f.startupTask;
   f.openAnotherInstance();
   assert.equal(f.calls.filter(call => call === "window.focus").length, 1);
-  assert.equal(f.calls.filter(call => call === "engine.spawn").length, 1);
-  assert.equal(f.calls.filter(call => call === "port").length, 3);
-  assert.equal(f.restartEngine(), f.replacement);
-  assert.equal(f.calls.filter(call => call === "engine.health").length, 2);
-  assert.equal(f.calls.filter(call => call === "port").length, 3, "restart must not select a new port");
+  // One port, for the backend. The engine is the backend's own child and picks its own; the shell
+  // never resolves, starts, waits for or supervises one.
+  assert.equal(f.calls.filter(call => call === "port").length, 1);
+  assert.equal(f.calls.filter(call => call === "backend.spawn").length, 1);
+  assert.equal(f.calls.filter(call => call === "backend.health").length, 1);
+  assert.equal(f.calls.filter(call => call === "supervisor.create").length, 1);
+  assert.equal(f.calls.some(call => call.startsWith("engine.")), false);
+  // This fixture's host is not Windows, so the shell names no Device at all: nothing asks it for a program.
+  assert.equal(f.calls.includes("device.resolve"), false);
   assert.equal(await f.requestQuit(), 1);
   assert.ok(f.healthSignal?.aborted);
-  f.replacementHealth.reject(f.healthSignal.reason);
   await f.finishShutdown();
-  assert.equal(f.terminated.filter(proc => proc === f.replacement).length, 1);
-  assert.equal(f.terminated.filter(proc => proc === f.engine).length, 0);
+  assert.deepEqual(f.terminated, [f.backend]);
   assert.equal(f.dialogs.length, 0);
 });
 
@@ -526,11 +506,16 @@ test("Windows close hides without stopping the runtime; tray and relaunch restor
   const f = mainFixture({ platform: "win32" });
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  f.engineHealth.resolve();
+  f.backendHealth.resolve();
   await f.startupTask;
   const window = f.windows[0]!.window;
   const tray = f.tray!;
   assert.ok(tray);
+  // The one program the shell still names on Windows is the Device for the sandbox account commands.
+  // It is handed over as a path, and nothing about an engine is.
+  assert.equal(f.calls.filter(call => call === "device.resolve").length, 1);
+  assert.equal(f.sandboxAccountArgs?.[3], path.join("/fixture", "engine", "bin", "anywhere-device.exe"));
+  assert.equal(f.calls.some(call => call.startsWith("engine.")), false);
   let closePrevented = 0;
   const close = () => window.emit("close", { preventDefault() { closePrevented++; } });
   close();
@@ -543,7 +528,7 @@ test("Windows close hides without stopping the runtime; tray and relaunch restor
   f.openAnotherInstance();
   assert.equal(f.calls.filter(call => call === "window.focus").length, 3);
   assert.equal(f.calls.filter(call => call === "window.show").length, 3);
-  assert.equal(f.calls.filter(call => call === "engine.spawn").length, 1);
+  assert.equal(f.calls.filter(call => call === "backend.spawn").length, 1);
   const quit = tray.menu.find(item => item.label === "退出 Anywhere");
   assert.ok(quit?.click);
   quit.click();
@@ -551,7 +536,7 @@ test("Windows close hides without stopping the runtime; tray and relaunch restor
   // The fixture app doesn't emit Electron's lifecycle events on quit().
   assert.equal(await f.requestQuit(), 1);
   await f.finishShutdown();
-  assert.deepEqual(f.terminated, [f.backend, f.engine]);
+  assert.deepEqual(f.terminated, [f.backend]);
   assert.equal(f.calls.filter(call => call === "tray.destroy").length, 1);
 });
 
@@ -559,9 +544,8 @@ test("Windows desktop authenticates only its own product requests", async () => 
   const f = mainFixture({ platform: "win32" });
   f.shellReady.resolve();
   f.loadingReady.resolve();
-  await flushUntil(() => f.calls.includes("engine.health"), "engine startup");
-  f.engineHealth.resolve();
   await flushUntil(() => f.calls.includes("backend.health"), "backend startup");
+  f.backendHealth.resolve();
   const token = f.backendLoopbackToken;
   assert.match(token ?? "", /^[0-9a-f]{64}$/);
   const header = "x-anywhere-desktop-loopback";
@@ -573,6 +557,8 @@ test("Windows desktop authenticates only its own product requests", async () => 
   };
   assert.deepEqual(request("http://127.0.0.1:39101/api/health", 1), { [header]: token });
   assert.deepEqual(request("http://127.0.0.1:39101/api/health", 2), {});
+  // Another loopback port is another origin, whoever listens on it: the engine the backend starts,
+  // or anything else. The token is for the product origin alone.
   assert.deepEqual(request("http://127.0.0.1:39102/api/health", 1), {});
   assert.deepEqual(request("https://example.com/", 1), {});
   assert.equal(await f.requestQuit(), 1);
@@ -593,7 +579,7 @@ test("Windows does not hide the only window when the tray cannot be created", as
 
 test("真实 main：窗口可以因未保存内容阻止退出；成功关闭之后才停服务", async () => {
   const f = mainFixture();
-  f.shellReady.resolve(); f.loadingReady.resolve(); f.engineHealth.resolve();
+  f.shellReady.resolve(); f.loadingReady.resolve(); f.backendHealth.resolve();
   await f.startupTask;
   const { window } = f.windows[0]!;
   await f.closeForQuit(window);
@@ -611,7 +597,7 @@ test("真实 main：窗口可以因未保存内容阻止退出；成功关闭之
   f.activate(); f.openAnotherInstance();
   assert.equal(f.calls.length, eventsAfterClose, "cannot reopen a closed window during cleanup");
   await flushUntil(() => f.bridgeCloses === 1, "both services stopped; bridge close pending");
-  assert.deepEqual(f.terminated, [f.backend, f.engine]);
+  assert.deepEqual(f.terminated, [f.backend]);
   assert.equal(await f.requestQuit(), 1, "repeated quit cannot bypass cleanup");
   assert.equal(f.quits, 2);
   await f.finishShutdown();
@@ -622,7 +608,7 @@ for (const platform of ["darwin", "win32"] as const) {
   test(`${platform}: quit with active work asks once and cancelling keeps services running`, async () => {
     const decision = deferred<{ response: number }>();
     const f = mainFixture({ platform, working: 2, confirm: () => decision.promise });
-    f.shellReady.resolve(); f.loadingReady.resolve(); f.engineHealth.resolve(); await f.startupTask;
+    f.shellReady.resolve(); f.loadingReady.resolve(); f.backendHealth.resolve(); await f.startupTask;
     const win = f.windows[0]!.window;
     const close = () => {
       f.emitQuitEvent("before-quit");
@@ -647,10 +633,10 @@ for (const platform of ["darwin", "win32"] as const) {
 
 test("unknown status never passes as idle; explicit confirmation still takes the normal close path", async () => {
   const f = mainFixture({ working: null });
-  f.shellReady.resolve(); f.loadingReady.resolve(); f.engineHealth.resolve(); await f.startupTask;
+  f.shellReady.resolve(); f.loadingReady.resolve(); f.backendHealth.resolve(); await f.startupTask;
   assert.equal(await f.requestQuit(), 1);
   assert.equal(f.confirmations.length, 1);
   assert.match(f.confirmations[0].message, /无法确认/);
   await f.finishShutdown();
-  assert.deepEqual(f.terminated, [f.backend, f.engine]);
+  assert.deepEqual(f.terminated, [f.backend]);
 });

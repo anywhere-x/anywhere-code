@@ -15,7 +15,8 @@ if ($Help) {
 Usage: .\start.ps1 [-Data <path>] [-Help]
 Opens the built Anywhere desktop app. See the Windows startup guide in README.md for setup.
 Data defaults to ~/.anywhere-code-dev. -Data overrides ANYWHERE_PRODUCT_DATA_ROOT.
-Set ANYWHERE_ENGINE_BIN to the built anywhere-engine.exe. Relative paths resolve from the product repository root.
+The app's backend starts its own engine and device from the installed platform package
+@anywhere-x/engine-<os>-<cpu>; no environment variable names a program.
 '@
     Write-Output $nodeRequirement
     return
@@ -40,10 +41,6 @@ foreach ($artifact in $artifacts) {
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $artifact) -PathType Leaf)) {
         throw "Missing build output '$artifact'. Follow the Windows startup guide in README.md."
     }
-}
-
-if ([string]::IsNullOrWhiteSpace($env:ANYWHERE_ENGINE_BIN)) {
-    throw 'Set ANYWHERE_ENGINE_BIN to the built anywhere-engine.exe before starting Anywhere.'
 }
 
 $previousData = $env:ANYWHERE_PRODUCT_DATA_ROOT

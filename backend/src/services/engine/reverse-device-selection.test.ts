@@ -5,7 +5,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHostedDevice } from "@anywhere-x/device";
 import type { ReverseDeviceOptions } from "@anywhere-x/engine-sdk";
-import { configureProductLocalRuntimeScope, localExecutablePath, productLocalRuntimeScope } from "../local-device-runtime";
+import { configureProductLocalRuntimeScope, localDeviceExecutable, productLocalRuntimeScope } from "../local-device-runtime";
 import type { DeviceHostSelectionFrame } from "../../../../contracts/device-host-selection";
 import { SCHEMA_SQL } from "../../db/schema";
 import { EngineCredentialVault } from "./credential-vault";
@@ -54,12 +54,13 @@ const watch = (id: string, frames: DeviceHostSelectionFrame[]) => host.observe(p
 it("explicit HTTP opens the SDK's WS connector and needs a real protocol acknowledgement before ready", async () => {
  await host.close();
  const explicitHttp: EngineContext = { ...context(), connection: { ...context().connection, endpoint: "http://192.0.2.10:1234/fixture", endpoint_policy: "explicit_http" } };
+ const deviceExecutable = await localDeviceExecutable();
  host = new ReverseDeviceHost({
   vault: new EngineCredentialVault(db, root), getScope: productLocalRuntimeScope,
   resolveContext: () => explicitHttp, verifyTarget: async () => {}, assertContext: () => {}, resolveDevice: () => ({ ...detail, config: { root_path: root } }),
   signProductToken: () => "fixture-product-jwt",
   createDevice: options => createHostedDevice({ ...options, enablePty: false,
-   executablePath: localExecutablePath() }),
+   executablePath: deviceExecutable }),
  });
  await expect(open()).rejects.toMatchObject({ code: "ENGINE_DEVICE_HOST_SCOPE_REQUIRED" });
  expect(db.prepare("SELECT COUNT(*) AS count FROM engine_reverse_devices").get()).toEqual({ count: 0 });

@@ -23,6 +23,12 @@ export interface ReverseDeviceHostDependencies {
   assertContext(context: EngineContext): void;
   resolveDevice(deviceRef: string, owner: string): DeviceDetail;
   signProductToken(context: EngineContext): string;
+  /**
+   * Settle whatever the connector factory needs before it runs, such as naming the Device
+   * executable. Awaited once before the first connector of a channel is created; its refusal is
+   * the channel's own refusal to open. Absent when the factory needs nothing settled.
+   */
+  prepareDevice?(): Promise<void>;
   createDevice(options: ReverseDeviceOptions): ReverseRuntime;
 }
 /**
@@ -206,6 +212,9 @@ export class ReverseDeviceHost {
       }
       try {
         await drain;
+        // Every path that opens a channel passes here, so this is the one place the factory's
+        // prerequisite is awaited: a connector is never constructed before it has settled.
+        await this.dependencies.prepareDevice?.();
         const latest = current();
         const root = requireDeviceDataRoot(this.localDetail(principal.owner_user_id));
         const active = this.activateEntry(latest, root, key);

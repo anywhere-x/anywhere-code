@@ -11,12 +11,13 @@ import { installedEngineIdentitySDK } from "./sdk-identity-adapter";
 import { homedir } from "node:os";
 import { createHostedDevice } from "@anywhere-x/device";
 import { ReverseDeviceHost } from "./reverse-device-host";
-import { localExecutablePath, productLocalRuntimeScope } from "../local-device-runtime";
+import { preparedLocalDeviceExecutable, productLocalRuntimeScope, requirePreparedLocalDeviceExecutable } from "../local-device-runtime";
 import { requireDeviceForEngine } from "../device-resolver";
 import { defaultUserId } from "../default-user";
 
 let identitySDK: EngineIdentitySDK = installedEngineIdentitySDK();
 let services: ReturnType<typeof createServices> | undefined;
+
 function createServices() {
   const db = getDb();
   const vault = new EngineCredentialVault(db, productConfig.dataRoot);
@@ -30,9 +31,13 @@ function createServices() {
     verifyTarget: (principal, connection) => directory.verifyLocalDeviceTarget(principal, connection),
     assertContext: context => resolver.assertCurrent(context), resolveDevice: requireDeviceForEngine,
     signProductToken: context => identitySDK.signProductJwt({ privateKeyPem: vault.read(context.connection), productId: context.connection.product_id, productKeyVersion: context.connection.product_key_version, productAuthVersion: context.connection.product_auth_version }),
+    // The host awaits this before the factory below runs, on every path that opens a channel.
+    prepareDevice: async () => { await preparedLocalDeviceExecutable(); },
     createDevice: options => createHostedDevice({
       ...options,
-      executablePath: localExecutablePath(),
+      // The executable was settled by `prepareDevice`. A Device that is missing refuses here with
+      // its own reason; the product never starts another program in its place.
+      executablePath: requirePreparedLocalDeviceExecutable(),
       commandDirectory: homedir(),
       allowHttpMcp: true,
     }),

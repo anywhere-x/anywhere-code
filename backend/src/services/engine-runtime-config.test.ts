@@ -20,6 +20,8 @@ vi.mock('../config', () => ({
   },
   setRuntimeEngineUrl: state.url,
 }))
+// Which executable is started is resolved elsewhere; here it is a fixed path the assertions can name.
+vi.mock('./engine/executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }))
 import { startEmbeddedEngine as startWithProfile, stopEmbeddedEngine } from './engine/runtime'
 const startEmbeddedEngine = () => startWithProfile({ initializeNewProfile: true, hasHistoricalData: false })
 
@@ -91,5 +93,5 @@ it('passes configured components to the SDK and preserves the master key on rest
 it('upgrades the configured local store rather than the default path', async () => {
   state.components = { store: { type: 'sqlite', config: { path: 'custom.db' } } }
   await startEmbeddedEngine()
-  expect(state.upgrade).toHaveBeenCalledWith({ dataDir: path.join(state.root, 'engine'), sqlitePath: 'custom.db' })
+  expect(state.upgrade).toHaveBeenCalledWith({ executablePath: '/fixture/anywhere-engine', dataDir: path.join(state.root, 'engine'), sqlitePath: 'custom.db' })
 })

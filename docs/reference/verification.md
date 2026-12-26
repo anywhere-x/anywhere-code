@@ -60,7 +60,7 @@ npm --prefix backend test -- src/db/index.test.ts src/services/engine/runtime.te
 
 ### Same-generation first send, receipt recovery and subtask model selection
 
-The backend's `npm --prefix backend test` collects `engine-session-context`, `sessions.rollback.engine`, `sessions.next-config-fidelity.engine`, `sessions.subagent-fidelity`, `sessions.subagent-wire.engine` and `sessions.subagent-product-path.engine`. The real-engine cases start through the paired `ANYWHERE_ENGINE_BIN` and `ANYWHERE_DEVICE_BIN` and check, in a temporary data directory, that after a rollback a lost receipt is only observed, the actual outbound model request dispatched by the product's `/chat`, model-level and tier-level parameters, the durable closing of a sub-Run, and that the parent agent reads a subtask result only once. `npm --prefix frontend test` covers home navigation and the send intent queried by the original number. Run `node frontend/tests/sendIntent.browser.mjs` in the independent browser environment described below to verify that after a lost receipt on the home page the created session is still entered, and that an ordinary session moves the original input from the queue into the timeline through SSE without popping a resend confirmation or causing a second submission. The case also covers edit rollback.
+The backend's `npm --prefix backend test` collects `engine-session-context`, `sessions.rollback.engine`, `sessions.next-config-fidelity.engine`, `sessions.subagent-fidelity`, `sessions.subagent-wire.engine` and `sessions.subagent-product-path.engine`. The real-engine cases start the installed pair, resolved through `@anywhere-x/engine` as the product resolves it, and check, in a temporary data directory, that after a rollback a lost receipt is only observed, the actual outbound model request dispatched by the product's `/chat`, model-level and tier-level parameters, the durable closing of a sub-Run, and that the parent agent reads a subtask result only once. `npm --prefix frontend test` covers home navigation and the send intent queried by the original number. Run `node frontend/tests/sendIntent.browser.mjs` in the independent browser environment described below to verify that after a lost receipt on the home page the created session is still entered, and that an ordinary session moves the original input from the queue into the timeline through SSE without popping a resend confirmation or causing a second submission. The case also covers edit rollback.
 
 The macOS arm64 installation self-check uses a temporary installation with verified Engine, Device and SDK pairing, run with `./package-mac.sh --check-app`. It checks the in-package runtime, a real window and a normal exit. The official release package and the other platforms are accepted through their own entry points.
 
@@ -69,18 +69,16 @@ The macOS arm64 installation self-check uses a temporary installation with verif
 Verify in staging with this round's `anywhere-engine` and `anywhere-device` and the SDK at the version the lock file pins. The command starts `backend/src/index.ts` with the installed backend npm dependencies and creates a temporary profile and loopback ports itself. The backend resolves the SDK from its own `node_modules` and runs the in-repository Responses Mock from `backend/test-fixtures/mock-model.mjs`.
 
 ```sh
-# 将 RUST_BIN_DIR 设置为本轮所用 anywhere-engine 与配套 anywhere-device 所在的绝对目录（本轮构建或平台包 bin/）
-(cd backend && ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" \
-  ANYWHERE_DEVICE_BIN="$RUST_BIN_DIR/anywhere-device" \
-  node --import tsx --test scripts/rust-engine-smoke.mjs)
+# 后端与脚本自己经 @anywhere-x/engine 解析已安装的引擎与设备，无需设置。
+# 要改用冻结版构建时，成对指定测试专用变量（产品不读取它们）：
+#   ANYWHERE_TEST_ENGINE_BIN=<frozen>/anywhere-engine ANYWHERE_TEST_DEVICE_BIN=<frozen>/anywhere-device
+(cd backend && node --import tsx --test scripts/rust-engine-smoke.mjs)
 ```
 
 The same Engine, Device and frozen SDK can run the session observation special test. Two cases go through the product HTTP and the SDK direct connection respectively, wait for SSE readiness, send, and check the durable reply for the original request, the Run's terminal state and the re-read cursor. The product case also checks the archive receipt and archive state.
 
 ```sh
-(cd backend && ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" \
-  ANYWHERE_DEVICE_BIN="$RUST_BIN_DIR/anywhere-device" \
-  node --import tsx --test scripts/p0-next-engine-smoke.mjs)
+(cd backend && node --import tsx --test scripts/p0-next-engine-smoke.mjs)
 ```
 
 On 2026-11-24 the product main-tree source smoke passed six, and the four device-probe files passed 78. The added matrix completed real configuration, session turns, file writing and read-back for each of the four combinations.
@@ -96,13 +94,12 @@ Isolated PostgreSQL and MySQL clusters both passed the product matrix. Each time
 
 The fixed HTTP MCP reply reuses the same matrix. On macOS, the engine's `cluster_support/run.mjs --device-endpoint-public` connects to this script through `ANYWHERE_TEST_WS_PRODUCT_SMOKE_ENTRY`, using the same-round Engine, Rust Run Device and frozen SDK. The engine fixture also passes in `ANYWHERE_SMOKE_ENGINE_REPLY_NODE`. The two product WS connections stay on A, B receives chat and SSE, and C receives the first and repeated replies. The loopback witness proxy forwards to the real product MCP route, verifying that hidden Local is always used when the workspace is empty, the callback identity, and three kinds of credential isolation. The first reply resumes the original Run, a repeated reply returns `BLOCK_NOT_FOUND`, and the original tool call is settled only once. The source smoke keeps the original four cells and historical assertions; the evidence of a real three-node reply run is recorded by the joint acceptance after freezing.
 
-The local case verifies health, the default user login state and the built-in product credentials, then creates a session through the product API, sends a message to the in-repository Responses Mock, reads the committed timeline and context, and re-reads after a restart in the same profile. The read-only host case connects to a separate Rust engine through a temporary trusted-host entry, and checks the Local policy permission in the authenticated identity's declaration, the actual binding and availability. Per CF-13, the engine fails to start when an explicitly configured LocalRuntime cannot be established on the current platform. The remote case verifies rejection of a bad signature, the read-only identity probe, authorization issued by an independent configuration, and the Local disabled state. In an isolated profile, synthesize a database of unknown version or mismatched structure and start with the official `backend/src/index.ts`; verify that startup exits 1 at the `product_database` stage and produces no WAL / SHM / backup / engine directory, that the old database bytes and permissions stay unchanged and the lock is released, and that after moving the old database away the official startup can initialize a brand-new v1 baseline database and tighten permissions. Point `ANYWHERE_ENGINE_BIN` to this round's actual artifact; the same directory MUST hold the matching `anywhere-device` (`anywhere-device.exe` on Windows).
+The local case verifies health, the default user login state and the built-in product credentials, then creates a session through the product API, sends a message to the in-repository Responses Mock, reads the committed timeline and context, and re-reads after a restart in the same profile. The read-only host case connects to a separate Rust engine through a temporary trusted-host entry, and checks the Local policy permission in the authenticated identity's declaration, the actual binding and availability. Per CF-13, the engine fails to start when an explicitly configured LocalRuntime cannot be established on the current platform. The remote case verifies rejection of a bad signature, the read-only identity probe, authorization issued by an independent configuration, and the Local disabled state. In an isolated profile, synthesize a database of unknown version or mismatched structure and start with the official `backend/src/index.ts`; verify that startup exits 1 at the `product_database` stage and produces no WAL / SHM / backup / engine directory, that the old database bytes and permissions stay unchanged and the lock is released, and that after moving the old database away the official startup can initialize a brand-new v1 baseline database and tighten permissions. The engine and the device are the installed pair of this round's platform package: the entry package names the device that ships beside the engine, so they can never be mixed from different builds.
 
 The ordinary journal targeted integration reuses the same source smoke entry. Start the real product backend and the Rust SQLite engine in an isolated profile, and verify, through two accounts, product session binding and the SDK, the dynamic MCP tool declaration of the same journal JSON, the complete parameter definitions, the input configuration and the ownership boundary. Historical records are written into the temporary database by the fixture. `contextPanel.browser.mjs` verifies through an API fixture that both kinds of rows are displayed by the generic payload raw viewer.
 
 ```sh
-(cd backend && ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" \
-  node --import tsx --test --test-name-pattern 'product reads the historical tool list and redacted config' scripts/rust-engine-smoke.mjs)
+(cd backend && node --import tsx --test --test-name-pattern 'product reads the historical tool list and redacted config' scripts/rust-engine-smoke.mjs)
 ```
 
 The Device v11 contract used by the v3 source smoke is `a7f32ea39198eb3a09ba56f34dfdbc0edc6144c36024a340ec43aa342d4f1c16`. The Engine SHA-256 of that isolated verification is `da9fd6baee66c94e81d218d3bc730f4db8b4881fad065282280f02cf3f7c7a5a`, the Device SHA-256 is `79ea456bd54c2d08c4db49a62ee44dd2d4eedeaaa9b53b798f8c635ac6f13752`.
@@ -114,8 +111,7 @@ On 2026-11-24 the early three-case smoke also passed. `allowed`, `runtime_bound`
 Use the same-round isolated SDK and Device that support `terminal_follow`. `terminals.local.integration.test.ts` verifies, through the real product terminal API and a temporary working directory, the explicit sandbox, observation setup, multiple command outputs on the same stream, restoration of the original PTY after cancellation, and the final frame on explicit close. The case uses an in-memory product database and loopback ports. The real macOS run on 2026-11-24 used the v11 `a7f32…` PTY SDK, with Device SHA-256 `cffee0d6177058c962f67b937f943c8250971428ca6a0902bab072183d66a611`. The terminal and file targeted regressions passed 234 in total.
 
 ```sh
-ANYWHERE_DEVICE_BIN=/absolute/path/to/matching/anywhere-device \
-  npm --prefix backend test -- src/routes/terminals.local.integration.test.ts src/routes/terminals.stream.test.ts src/routes/terminals.test.ts src/services/device-runtime-client.test.ts
+npm --prefix backend test -- src/routes/terminals.local.integration.test.ts src/routes/terminals.stream.test.ts src/routes/terminals.test.ts src/services/device-runtime-client.test.ts
 ```
 
 The test results of the old implementation serve as a comparison of behavior under the same input. The current product tests use the `anywhere-engine` and `anywhere-device` of this round's build or of the installed platform packages.
@@ -186,8 +182,6 @@ The HTTPS installation and device status verify, with the product SDK's contract
 The HTTPS group uses a real Rust Engine and `anywhere-device http`. The fixture follows the engine's `http_file_profile.mjs` pattern and uses a temporary certificate to connect a private loopback HTTP listener to a local HTTPS proxy. The proxy forwards real requests and receipts and records only the redacted fields needed for assertions. The Device loads the SHA-256 of a synthetic token from a temporary private file. The Engine uses a temporary SQLite database and a synthetic product registration; the product uses a temporary profile and an in-memory database. Running needs `openssl`, mutually matching Rust binaries and an isolated SDK copy.
 
 ```sh
-export ANYWHERE_ENGINE_BIN=/absolute/path/to/matching/anywhere-engine
-export ANYWHERE_DEVICE_BIN=/absolute/path/to/matching/anywhere-device
 npm --prefix backend test -- src/routes/device-share-import.test.ts -t 'import HTTPS device'
 npm --prefix backend test -- src/routes/device-share-import.test.ts -t 'import WS device'
 npm --prefix backend test -- src/routes/device-share-import.test.ts
@@ -227,7 +221,7 @@ The DV-39 targeted re-verification on macOS arm64 with Node 24.16.0 used separat
 
 ```sh
 npm --prefix backend test -- src/routes/device-url-guard.test.ts src/routes/devices.https.test.ts
-# 分别设置 ANYWHERE_ENGINE_BIN 和 ANYWHERE_DEVICE_BIN 为本轮所选的绝对路径
+# 无需设置引擎或设备程序路径：后端、测试与脚本都自己解析已安装的配对。
 npm --prefix backend test -- src/routes/https-device-install.test.ts src/routes/https-device-start.test.ts src/routes/device-share-import.test.ts
 ```
 
@@ -312,8 +306,7 @@ The new entries below are discovered automatically by the default tests and can 
 
 ```sh
 node frontend/tests/run.mjs sideChat.test.ts sideChatPanel.test.ts sideChatSource.test.ts workbenchSideChat.test.ts sessionResourceLifecycle.test.ts workbenchDock.test.ts sessionArchiveActions.test.ts batchResults.test.ts
-ANYWHERE_ENGINE_BIN="$RUST_BIN_DIR/anywhere-engine" ANYWHERE_DEVICE_BIN="$RUST_BIN_DIR/anywhere-device" \
-  npm --prefix backend test -- src/services/side-chat.test.ts src/routes/sessions.side-chat.test.ts src/routes/sessions.side-chat.engine.test.ts src/routes/sessions.side-chat.close-active.engine.test.ts src/routes/sessions.batch.test.ts src/services/browser-archive-lifecycle.test.ts src/services/browser-settings.test.ts
+npm --prefix backend test -- src/services/side-chat.test.ts src/routes/sessions.side-chat.test.ts src/routes/sessions.side-chat.engine.test.ts src/routes/sessions.side-chat.close-active.engine.test.ts src/routes/sessions.batch.test.ts src/services/browser-archive-lifecycle.test.ts src/services/browser-settings.test.ts
 ```
 
 They cover closing directly without sending, first-send / follow-up configuration completeness, creation and message idempotence, partial success and late receipts, close confirmation / deletion failure, full identity and invalidation after rollback, batch / background archive cleanup, terminal and browser release, permanent deletion of the owning side chat, and receipt replay after a deletion response is lost. For local drafts and file tab metadata, a failed deletion keeps the unrenderable persistent cleanup target; a retry or a layout restore continues the cleanup and does not restore a deleted Session into a visible tab.
@@ -431,25 +424,23 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 The real-process contract of the startup script, `backend/src/dev-launcher.test.ts`, is also collected by the default tests: with a temporary repository and fixture npm it verifies arguments, environment passing, the default development root, help / error arguments, and that the launcher creates no profile, runs no initialization command and does not affect unrelated processes. The application development entry `tools/dev.mjs` starts the frontend only after receiving an explicit readiness fact from this round's matching backend; ordinary startup logs, other startup rounds, initialization failure and timeout MUST NOT let it through. The test also covers failed watcher, cancellation, exit and reclaiming this round's descendant processes.
 
-`tools/dev.mjs` compiles nothing and never sets `ANYWHERE_ENGINE_BIN`. When the host has not set `ANYWHERE_ENGINE_RUNTIME`, it is `1` when the host named an engine with `ANYWHERE_ENGINE_BIN` or when `backend/node_modules` resolves an engine for this machine through `@anywhere-x/engine`, and `0` otherwise. The development entry exits with status code 2 when the environment is invalid, the backend port is out of range or the launcher cannot run on this platform; `backend/src/dev-launcher.test.ts` covers the runtime-mode decision, the default development root and argument handling. The packaging entry verifies the platform-package manifest and the corresponding executables.
+`tools/dev.mjs` compiles nothing, names no program and decides no launch mode: the backend always starts this machine's engine itself and resolves it through `@anywhere-x/engine`. The development entry exits with status code 2 when the environment is invalid, the backend port is out of range or the launcher cannot run on this platform; `backend/src/dev-launcher.test.ts` covers that neither application is handed an engine setting, the default development root and argument handling. The packaging entry verifies the platform-package manifest and the corresponding executables.
 ## Package-level tests, builds and static checks
 
 Each item below is the required scope of the default "product all green", mainly logic, state machines, protocols and isolated integration; installing or starting Playwright is not required. The conversation area focuses on event reduction, grouping, stable identity, streaming-to-persistent transition, history paging, approval, recovery and scroll-target computation. When real layout, animation, scrolling geometry or Electron isolation change, additionally run the corresponding existing runtime regression later in this page; only expand to all browser suites when an acceptance explicitly covers all existing entry points. Do not add a Playwright dependency as a daily test precondition.
 
-A failed command keeps its error and real exit code; after fixing, re-run the complete owning entry. Set `ANYWHERE_ENGINE_BIN` and `ANYWHERE_DEVICE_BIN` to the absolute paths of this round's `anywhere-engine` and `anywhere-device`, from this round's build or the installed platform packages. The following macOS main-tree commands use `PRODUCT_VERIFY_ELECTRON_DIST` (passed to `ELECTRON_OVERRIDE_DIST_PATH`) pointing at the Electron `dist` root: `desktop/node_modules/electron/index.js` joins the relative executable path according to `path.txt` (`Electron.app/Contents/MacOS/Electron` on macOS), so it MUST NOT point at `Contents/MacOS`; before running, you MUST pre-check with `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` that the parsed output is the actually executable Electron 44.4.4 arm64 binary. The standalone `test:app` runs in an isolated copy whose Electron `path.txt` and `dist` are already configured.
+A failed command keeps its error and real exit code; after fixing, re-run the complete owning entry. No engine or device program is named by an environment variable: every entry resolves the installed pair through `@anywhere-x/engine`, so a round is selected by installing its platform packages. The following macOS main-tree commands use `PRODUCT_VERIFY_ELECTRON_DIST` (passed to `ELECTRON_OVERRIDE_DIST_PATH`) pointing at the Electron `dist` root: `desktop/node_modules/electron/index.js` joins the relative executable path according to `path.txt` (`Electron.app/Contents/MacOS/Electron` on macOS), so it MUST NOT point at `Contents/MacOS`; before running, you MUST pre-check with `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` that the parsed output is the actually executable Electron 44.4.4 arm64 binary. The standalone `test:app` runs in an isolated copy whose Electron `path.txt` and `dist` are already configured.
 
 ```sh
 (
-  : "${ANYWHERE_ENGINE_BIN:?设置本轮 Engine 的绝对路径}"
-  : "${ANYWHERE_DEVICE_BIN:?设置本轮 Device 的绝对路径}"
   : "${PRODUCT_VERIFY_ELECTRON_DIST:?设置 Electron dist 根目录（非 Contents/MacOS）}"
   product_verify_electron_bin=$(ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')") || exit 1
-  test -x "$ANYWHERE_ENGINE_BIN" && test -x "$ANYWHERE_DEVICE_BIN" && test -x "$product_verify_electron_bin" || exit 1
+  test -x "$product_verify_electron_bin" || exit 1
   product_verify_tmp=$(mktemp -d "${TMPDIR:-/tmp}/anywhere-product-verify.XXXXXXXX") || exit 1
   product_verify_failed=0
   run_product_check() {
-    if env -i PATH="$PATH" TMPDIR="$product_verify_tmp" npm_config_cache="$product_verify_tmp/npm" \
-      ANYWHERE_ENGINE_BIN="$ANYWHERE_ENGINE_BIN" ANYWHERE_DEVICE_BIN="$ANYWHERE_DEVICE_BIN" "$@"; then
+    # 每条命令都在清空的环境里运行：没有任何变量指名引擎或设备程序，它们只能自己解析已安装的配对。
+    if env -i PATH="$PATH" TMPDIR="$product_verify_tmp" npm_config_cache="$product_verify_tmp/npm" "$@"; then
       product_verify_code=0
     else
       product_verify_code=$?
@@ -587,11 +578,10 @@ The regression covers session directory creation and retry, listing, stat, range
 
 ```sh
 npm --prefix backend test -- src/routes/sessions.standalone.test.ts src/routes/sessions.workspaces.test.ts src/routes/engine-session-context.test.ts
-ANYWHERE_ENGINE_BIN=/absolute/path/to/matching/anywhere-engine \
-  npm --prefix backend test -- src/services/engine/backend-entry.integration.test.ts src/services/engine/reverse-device-selection.integration.test.ts src/routes/ws-device-files.test.ts
+npm --prefix backend test -- src/services/engine/backend-entry.integration.test.ts src/services/engine/reverse-device-selection.integration.test.ts src/routes/ws-device-files.test.ts
 ```
 
-The Rust integration fixture configures a temporary profile, an isolated home and loopback listeners for the backend process. `ANYWHERE_ENGINE_BIN` uses the absolute path of the paired Rust artifacts. The result after switching to the Rust fixture is recorded by the joint acceptance.
+The Rust integration fixture configures a temporary profile, an isolated home and loopback listeners for the backend process. The paired Rust artifacts are the installed ones, resolved through `@anywhere-x/engine` exactly as the product resolves them, so a test and the product cannot drift to different binaries; a frozen build is named per run with the test-only `ANYWHERE_TEST_ENGINE_BIN` and `ANYWHERE_TEST_DEVICE_BIN`, which the product never reads. The result after switching to the Rust fixture is recorded by the joint acceptance.
 
 The frontend's `workspaceBinding.test.ts`, `workspaceBindingStore.test.ts`, `workspaceSelection.test.ts` and `fileTreeLifecycle.test.ts` are discovered automatically by the default `test`. A workspace MUST use the device and directory the engine explicitly declares; when the valid inventory is empty, a new cwd is no longer assembled with the previous device. Consistent with the existing read boundary of `projectAgent`, no workspace identity means no location declaration yet, and the authorized metadata and pending are kept; it cannot be treated as a location confirmation merely because a requestId matches. Only an explicit unknown that has an identity but lacks a usable device enters the existing arbitration: when no submission ACK matches, the user's not-yet-confirmed full selection is kept, including a hand-typed directory not yet in the inventory; when there is no pending or an ACK matches, an empty binding is applied, the current directory is cleared, and the file tree and Git MUST NOT read from a guessed device. A late result of an old directory MUST NOT restore the file tree; a file tab explicitly opened in the same session keeps its own device/path, dirty content and save location.
 
@@ -645,8 +635,7 @@ Real browser acceptance uses this round's independent Vite, isolated API fixture
 `terminals.https.integration.test.ts` connects the product terminal API to a real Rust Device's PTY through a loopback TLS proxy. The proxy adds a 50 ms delay to every device request and records connection establishment, opening the terminal, establishing the output stream when idle, and the time to actual echo of 20 consecutive inputs. Assertions are based on requests, handshake and byte counts. p50 and p95 are performance observations only. After warm-up each batch of input sends one request, and output goes over an independent SSE connection. Ordinary requests to the same certificate and address reuse the connection. The case also covers rejecting old terminal input after the running instance is replaced.
 
 ```sh
-ANYWHERE_DEVICE_BIN=/absolute/path/to/matching/anywhere-device \
-  npm --prefix backend test -- src/routes/terminals.https.integration.test.ts src/routes/terminals.stream.test.ts src/services/device-runtime-client.test.ts
+npm --prefix backend test -- src/routes/terminals.https.integration.test.ts src/routes/terminals.stream.test.ts src/services/device-runtime-client.test.ts
 ```
 
 `terminalChannel.test.ts` covers sending the first key immediately, merging backlog in order, splitting pasted batches, and pausing input after an error with explicit recovery. The official browser entry `npm --prefix frontend run test:browser:terminal` uses an independent Vite and the real xterm to verify the sending of text, Enter and Ctrl+C. `npm --prefix desktop run test:terminal-surface` verifies the Electron terminal surface together with input, resizing and lifecycle.
@@ -717,7 +706,7 @@ Set the two Playwright variables above in the shell that runs the tests. Entries
 
 ### Real Rust background process settlement to the browser
 
-On macOS, run the independent case with the same-round `ANYWHERE_ENGINE_BIN`, `ANYWHERE_DEVICE_BIN`, the built `frontend/dist` and the Playwright pre-checked above. It starts the real product backend and the embedded Rust Engine in a temporary profile and serves the product pages and API through loopback ports. Two independent sessions prepare 136 and 1136 cold history items respectively. A fixed model fixture calls the Rust Device to start Bash in the product workspace. The browser checks the same two pages of history, 64 per page, and issues a directory subscription from the first-screen cursor. The test passes the device through the product file interface and waits separately for the product SSE and the UI to show the settlement from the same startup. The log records the actual response bytes and observation time, and the test checks that both tiers are consistent in history content, next-page bytes and the single-item increment bytes compared by fixed identity and time values.
+On macOS, run the independent case with the same round's installed platform packages, the built `frontend/dist` and the Playwright pre-checked above. It starts the real product backend and the embedded Rust Engine in a temporary profile and serves the product pages and API through loopback ports. Two independent sessions prepare 136 and 1136 cold history items respectively. A fixed model fixture calls the Rust Device to start Bash in the product workspace. The browser checks the same two pages of history, 64 per page, and issues a directory subscription from the first-screen cursor. The test passes the device through the product file interface and waits separately for the product SSE and the UI to show the settlement from the same startup. The log records the actual response bytes and observation time, and the test checks that both tiers are consistent in history content, next-page bytes and the single-item increment bytes compared by fixed identity and time values.
 
 ```sh
 (

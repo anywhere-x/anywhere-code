@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /** Development application supervisor. Profile creation and initialization belong to the backend. */
 import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
 const filename = fileURLToPath(import.meta.url);
@@ -35,29 +34,11 @@ async function configureEnvironment() {
   else if (dataRoot.startsWith("~/")) dataRoot = path.join(homeDir, dataRoot.slice(2));
   env.ANYWHERE_PRODUCT_DATA_ROOT = path.resolve(root, dataRoot);
   env.NODE_ENV ||= "development";
-  const engineBinary = env.ANYWHERE_ENGINE_BIN;
-  if (engineBinary?.trim()) env.ANYWHERE_ENGINE_BIN = path.resolve(root, engineBinary);
-  // Runtime mode stays on when the host has not decided and this checkout has an engine to
-  // start: one the host named, or the platform package installed under backend/node_modules.
-  // A checkout that only talks to a remote engine sets ANYWHERE_ENGINE_RUNTIME=0 itself.
+  // The backend starts this machine's engine itself and resolves it from the installed packages;
+  // the launcher neither names a program nor decides a launch mode.
   env.PORT ||= "9001";
   env.VITE_BACKEND_URL ||= `http://127.0.0.1:${env.PORT}`;
   env.FRONTEND_PORT ||= "9002";
-  if (!env.ANYWHERE_ENGINE_RUNTIME) {
-    env.ANYWHERE_ENGINE_RUNTIME = env.ANYWHERE_ENGINE_BIN?.trim() || (await hasBundledEngine(path.join(root, "backend"))) ? "1" : "0";
-  }
-}
-
-/** Whether the backend's own node_modules resolves an engine for this machine, through @anywhere-x/engine. */
-async function hasBundledEngine(backendRoot) {
-  try {
-    // Resolved from the backend's own package.json, as the backend itself resolves it when it starts the engine.
-    const entry = createRequire(path.join(backendRoot, "package.json")).resolve("@anywhere-x/engine");
-    await (await import(pathToFileURL(entry).href)).engineExecutable();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function duration(name, fallback) {

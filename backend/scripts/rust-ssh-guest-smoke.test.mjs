@@ -51,7 +51,9 @@ function tlsFixture(t) {
   return { cert, server };
 }
 
-async function setup(t, { start = () => {}, stop = () => ({}), liveTls = false, health = { ok: true },
+// The shape the real product answers with: up, and reporting the engine it started as running.
+const healthy = { ok: true, engine: { state: "healthy", restarts: 0, pid: process.pid } };
+async function setup(t, { start = () => {}, stop = () => ({}), liveTls = false, health = healthy,
   offlineCode = () => "HTTPS_DEVICE_UNREACHABLE" } = {}) {
   const events = [];
   const controller = new AbortController();
@@ -129,7 +131,7 @@ async function setup(t, { start = () => {}, stop = () => ({}), liveTls = false, 
   return {
     events, interrupted, running: () => running,
     run: options => exercise({ port, fixture: { ...fixture, httpsPort: runtimePort }, password: "test-fixture-password",
-      signal: controller.signal, engineUrl: connection.endpoint, ...options }),
+      signal: controller.signal, ...options }),
   };
 }
 
@@ -212,7 +214,7 @@ test("a short password does not match a JSON boolean", { timeout: 5_000 }, async
 });
 
 test("a short password echoed as a JSON string is rejected", { timeout: 5_000 }, async t => {
-  const fixture = await setup(t, { health: { ok: true, nested: ["true"] } });
+  const fixture = await setup(t, { health: { ...healthy, nested: ["true"] } });
   await assert.rejects(fixture.run({ password: "true" }), /contained credential material/);
   assert.deepEqual(fixture.events, []);
 });

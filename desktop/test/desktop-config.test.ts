@@ -23,7 +23,8 @@ test("desktop writes private JSON with shared host identity and loopback product
   const second = writeEngineConfig(dir, 5678);
   assert.deepEqual(first, second);
   assertPrivate();
-  assert.deepEqual(first.env, { ANYWHERE_HOST_ENGINE: "1" });
+  // The shell starts no engine, so the config hands the backend nothing to be told about one.
+  assert.equal(Object.hasOwn(first, "env"), false);
   assert.deepEqual(fs.readFileSync(identityPath), record);
   const doc = JSON.parse(fs.readFileSync(second.configPath, "utf8"));
   assert.equal(second.sqlitePath, doc.components.store.config.path);

@@ -3,7 +3,7 @@ import path from "node:path";
 import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
 import { ensureLocalEngineIdentity, secureWindowsStorage } from "@anywhere-code/local-engine-identity";
 
-/** Host-owned stable sealing and transport keys; the shared owner persists one launch-mode-independent record. */
+/** Host-owned stable sealing and transport keys; the shared owner persists one record for every launcher. */
 export interface EngineSecrets { masterKey: string; transportKey: string; kid: "product" }
 function engineDir(userDataDir: string): string { return path.join(userDataDir, "engine"); }
 export function ensureEngineSecrets(userDataDir: string): EngineSecrets {
@@ -12,8 +12,12 @@ export function ensureEngineSecrets(userDataDir: string): EngineSecrets {
 }
 export function engineConfigPath(userDataDir: string): string { return path.join(engineDir(userDataDir), "engine-config.json"); }
 
-/** Explicit loopback registration enables the local host flow and disables admin. */
-export function writeEngineConfig(userDataDir: string, enginePort: number): { configPath: string; sqlitePath: string; env: Record<string, string> } {
+/**
+ * Write the engine deployment config of the desktop layout. Explicit loopback registration enables
+ * the local host flow and disables admin. The shell itself starts no engine; this is the same
+ * identity and shape the backend starts the engine with, written out for a host that runs it from a file.
+ */
+export function writeEngineConfig(userDataDir: string, enginePort: number): { configPath: string; sqlitePath: string } {
   const dir = engineDir(userDataDir);
   const secrets = ensureEngineSecrets(userDataDir);
   const doc = {
@@ -30,7 +34,7 @@ export function writeEngineConfig(userDataDir: string, enginePort: number): { co
   };
   const configPath = engineConfigPath(userDataDir);
   writePrivateConfig(configPath, JSON.stringify(doc, null, 2));
-  return { configPath, sqlitePath: doc.components.store.config.path, env: { ANYWHERE_HOST_ENGINE: "1" } };
+  return { configPath, sqlitePath: doc.components.store.config.path };
 }
 
 /** Set permissions on the file before any secret is written, including on restart. */

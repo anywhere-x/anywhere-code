@@ -27,7 +27,12 @@ Pop-Location
 
 在 `anywhere-code` 仓库根目录安装各包的锁定依赖，并准备 Windows Electron 程序。
 
+将 `markdown-renderer` 也检出到同一父目录。从产品仓库根目录运行以下命令。公共 npm 源无法提供锁定的 `@anywhere-x` 包时，先构建同级源码，再用 `cache:packages` 校验包名、版本和完整性并写入 npm 缓存。它不发布包，也不修改锁文件。
+
 ```powershell
+npm.cmd --prefix ../markdown-renderer ci
+npm.cmd --prefix ../markdown-renderer run build
+npm.cmd run cache:packages
 npm.cmd --prefix backend ci --ignore-scripts
 npm.cmd --prefix backend rebuild esbuild
 npm.cmd --prefix frontend ci

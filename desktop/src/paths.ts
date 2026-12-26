@@ -21,27 +21,23 @@ export const backendEntry = (): string =>
   path.join(repoRoot(), "backend", "dist", "index.js");
 
 /**
- * The desktop app resolves its executable once before spawning or supervising it.
+ * The local Device executable the shell itself runs, for the one job the shell keeps: the Windows
+ * sandbox account commands. The engine and the Device the product works through are started by the
+ * backend, which resolves them the same way; the shell starts no engine of its own.
  *
- * The engine comes from exactly one of two places. A packaged app ships its own copy under
- * `engine/bin`. A development checkout honours ANYWHERE_ENGINE_BIN when it is set and otherwise
- * takes the engine from the npm platform package of the running operating system and
- * architecture, through `@anywhere-x/engine`. That resolver reads the package manifest, refuses
- * a manifest that describes another platform and refuses an executable that does not match the
- * digest in its manifest. Nothing here searches the PATH or a source tree.
+ * The Device comes from exactly one of two places, as the backend resolves it. A packaged app ships
+ * its own copy under `engine/bin`. A development checkout takes it from the npm platform package of
+ * the running operating system and architecture, through `@anywhere-x/engine`, which names the
+ * Device shipped beside the engine. No environment variable designates a program, and nothing here
+ * searches the PATH or a source tree.
  */
-export async function resolveEngineExecutable(isPackaged: boolean): Promise<string> {
-  const root = repoRoot();
+export async function resolveDeviceExecutable(isPackaged: boolean): Promise<string> {
   if (isPackaged) {
-    const executable = path.join(root, "engine", "bin", process.platform === "win32" ? "anywhere-engine.exe" : "anywhere-engine");
-    return requireExecutable(executable, "应用内的引擎可执行文件");
+    const executable = path.join(repoRoot(), "engine", "bin", process.platform === "win32" ? "anywhere-device.exe" : "anywhere-device");
+    return requireExecutable(executable, "应用内的设备可执行文件");
   }
-  const configured = process.env.ANYWHERE_ENGINE_BIN;
-  if (configured?.trim()) {
-    return requireExecutable(path.resolve(root, configured), "ANYWHERE_ENGINE_BIN 指定的文件");
-  }
-  const { engineExecutable } = await import("@anywhere-x/engine");
-  return engineExecutable();
+  const { deviceExecutable } = await import("@anywhere-x/engine");
+  return deviceExecutable();
 }
 
 function requireExecutable(executable: string, source: string): string {

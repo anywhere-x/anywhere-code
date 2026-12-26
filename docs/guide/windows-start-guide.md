@@ -23,7 +23,12 @@ Pop-Location
 
 In the `anywhere-code` repository root, install the locked dependencies of each package and prepare the Windows Electron program.
 
+Check out `markdown-renderer` under the same parent directory as well. Run these commands from the product root. If the public npm registry cannot serve the locked `@anywhere-x` packages, build the sibling sources first. `cache:packages` verifies package names, versions and integrity before populating the npm cache. It does not publish packages or change lock files.
+
 ```powershell
+npm.cmd --prefix ../markdown-renderer ci
+npm.cmd --prefix ../markdown-renderer run build
+npm.cmd run cache:packages
 npm.cmd --prefix backend ci --ignore-scripts
 npm.cmd --prefix backend rebuild esbuild
 npm.cmd --prefix frontend ci

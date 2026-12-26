@@ -89,7 +89,7 @@
 
 ## 不翻译的代码值 / Code values that are never translated
 
-`ANYWHERE_ENGINE_BIN`、`ANYWHERE_DEVICE_BIN`、`ANYWHERE_ENGINE_URL`、`ANYWHERE_ENGINE_RUNTIME`、`ANYWHERE_PRODUCT_DATA_ROOT`、`ANYWHERE_PRODUCT_CONFIG`、`ANYWHERE_LOCAL_DATA_ROOT`、`ANYWHERE_DEFAULT_USER_ID`、`ANYWHERE_DESKTOP_BROWSER_*`、`PLAYWRIGHT_MODULE`、`CHAT_TEST_URL`、`VITE_BACKEND_URL`、`PORT`、`FRONTEND_PORT`、`NODE_ENV`、`product.db`、`product.yaml`、`local-identity.json`、`anywhere-engine`、`anywhere-device`、`@anywhere-x/*`、`com.anywhere.code`，以及全部 npm 脚本名（`test:browser`、`test:app`、`rebuild:native` 等）。
+`ANYWHERE_ENGINE_URL`、`ANYWHERE_PRODUCT_DATA_ROOT`、`ANYWHERE_PRODUCT_CONFIG`、`ANYWHERE_LOCAL_DATA_ROOT`、`ANYWHERE_DEFAULT_USER_ID`、`ANYWHERE_DESKTOP_BROWSER_*`、`PLAYWRIGHT_MODULE`、`ANYWHERE_TEST_ENGINE_BIN`、`ANYWHERE_TEST_DEVICE_BIN`、`CHAT_TEST_URL`、`VITE_BACKEND_URL`、`PORT`、`FRONTEND_PORT`、`NODE_ENV`、`product.db`、`product.yaml`、`local-identity.json`、`anywhere-engine`、`anywhere-device`、`@anywhere-x/*`、`com.anywhere.code`，以及全部 npm 脚本名（`test:browser`、`test:app`、`rebuild:native` 等）。
 
 ## 旧产品专名 / Retired product names
 

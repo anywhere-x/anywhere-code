@@ -19,9 +19,10 @@ interface ReverseChannel { options: ReverseDeviceOptions; disconnect: ReturnType
 vi.mock("../../db", () => ({ getDb: () => fixture.db }));
 vi.mock("../../config", () => ({ productConfig: { get dataRoot() { return fixture.dataRoot; }, auth: { get defaultUserId() { return fixture.owner; } } } }));
 vi.mock("../local-device-runtime", () => ({
-  // The trusted launch path, as the product defines it: it returns the absolute executable or throws.
-  // Tests can make it fail to show the channel refuses instead of guessing a Runtime.
-  localExecutablePath: () => { if (fake.executableFailure) throw fake.executableFailure; return fake.executable; },
+  // The executable lookup and its settled outcome, as the product defines them: both yield the absolute
+  // path or the refusal. Tests can make it fail to show the channel refuses instead of guessing a Runtime.
+  preparedLocalDeviceExecutable: async () => { if (fake.executableFailure) throw fake.executableFailure; return fake.executable; },
+  requirePreparedLocalDeviceExecutable: () => { if (fake.executableFailure) throw fake.executableFailure; return fake.executable; },
   productLocalRuntimeScope: () => ({ operations: ["capabilities", "file.read"], read_roots: ["/"], write_roots: ["/"], deny_roots: [], allow_unsandboxed: false }),
 }));
 vi.mock("../device-resolver", () => ({ requireDeviceForEngine: () => ({ device_id: "local", name: "Local", description: "", type: "local", config: { root_path: "/authorized/data" } }) }));

@@ -12,17 +12,11 @@ import { secureWindowsStorage } from "@anywhere-code/local-engine-identity";
 import { startEngine } from "@anywhere-x/engine-runtime";
 import { stopNodeBackend } from "./process-control";
 import { freeFixturePort } from "../src/test-utils/free-fixture-port";
+import { rustExecutables } from "./rust-executables";
 
 export { freeFixturePort };
 
 const fixtureHost = "127.0.0.1";
-
-function engineBinary() {
-  const file = process.env.ANYWHERE_ENGINE_BIN;
-  if (!file || !path.isAbsolute(file)) throw new Error("Set ANYWHERE_ENGINE_BIN to the absolute path of the matching Rust anywhere-engine");
-  fs.accessSync(file, fs.constants.X_OK);
-  return file;
-}
 
 function isolatedEnv(directory: string, home: string) {
   const env: Record<string, string> = {};
@@ -48,7 +42,7 @@ export async function startRustFixtureEngine(directory: string, { restart = fals
     components: { store: { type: "sqlite", config: { path: "engine.db" } }, message_bus: { type: "in_process" } },
   };
   const engine = await startEngine({
-    executablePath: engineBinary(), dataDir, host: fixtureHost, port: 0,
+    executablePath: (await rustExecutables()).engine, dataDir, host: fixtureHost, port: 0,
     env: isolatedEnv(directory, home), config,
   });
   try {
@@ -112,9 +106,7 @@ interface RustHttpFixtureOptions {
 export async function startRustHttpDevice(directory: string, credentialPath: string, deviceId: string, {
   port = 0, runProfilePath, tlsBundlePath,
 }: RustHttpFixtureOptions = {}) {
-  const binary = process.env.ANYWHERE_DEVICE_BIN || path.join(path.dirname(engineBinary()),
-    process.platform === "win32" ? "anywhere-device.exe" : "anywhere-device");
-  if (!path.isAbsolute(binary)) throw new Error("Set ANYWHERE_DEVICE_BIN to the absolute path of the matching Rust anywhere-device");
+  const binary = (await rustExecutables()).device;
   fs.accessSync(binary, fs.constants.X_OK);
   if (process.platform === "win32") {
     const fixtureDirectory = fs.realpathSync(directory);
@@ -232,8 +224,11 @@ export function createRustBackendFixture(owner: string) {
   const home = path.join(temporary, "home"), root = path.join(temporary, "profile");
   const config = path.join(temporary, "product.yaml");
   fs.mkdirSync(home, { mode: 0o700 });
-  fs.writeFileSync(config, "engine:\n  runtime: true\n", { mode: 0o600 });
+  // The product always starts its own engine, so nothing needs to be configured; the file exists only
+  // because the fixture names it explicitly, and must still be a valid document.
+  fs.writeFileSync(config, "{}\n", { mode: 0o600 });
   let child: ChildProcess | undefined;
+  let childPort: number | undefined;
   let output = "";
   const collect = (chunk: Buffer) => { output = (output + String(chunk)).slice(-16000); };
   const isRunning = () => Boolean(child?.pid && child.exitCode === null && child.signalCode === null);
@@ -250,18 +245,18 @@ export function createRustBackendFixture(owner: string) {
   }
   async function launch(expectReady: boolean): Promise<number | undefined> {
     if (isRunning()) throw new Error("Stop the previous fixture backend before launching another");
-    const binary = engineBinary();
     const port = await freeFixturePort();
     const launchId = randomUUID();
     output = "";
     const running = spawn(process.execPath, ["--import", pathToFileURL(require.resolve("tsx")).href, path.resolve(__dirname, "../src/index.ts")], {
       cwd: temporary,
       env: { ...isolatedEnv(temporary, home), NODE_ENV: "test", HOST: fixtureHost, PORT: String(port),
-        ANYWHERE_ENGINE_BIN: binary, ANYWHERE_PRODUCT_DATA_ROOT: root, ANYWHERE_GLOBAL_HOME: home,
+        ANYWHERE_PRODUCT_DATA_ROOT: root, ANYWHERE_GLOBAL_HOME: home,
         ANYWHERE_PRODUCT_CONFIG: config, ANYWHERE_DEFAULT_USER_ID: owner, ANYWHERE_DEV_LAUNCH_ID: launchId },
       detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true,
     });
     child = running;
+    childPort = port;
     running.stdout!.on("data", collect);
     running.stderr!.on("data", collect);
     const lines = createInterface({ input: running.stdout! });
@@ -287,5 +282,7 @@ export function createRustBackendFixture(owner: string) {
     } finally { lines.close(); }
   }
   return { root, home, launch, stop, output: () => output,
+    /** Where the running backend listens and which process it is; undefined while none is running. */
+    address: () => (isRunning() && child?.pid ? { port: childPort!, pid: child.pid, baseUrl: `http://${fixtureHost}:${childPort}` } : undefined),
     async cleanup() { try { await stop(); } finally { fs.rmSync(temporary, { recursive: true, force: true }); } } };
 }

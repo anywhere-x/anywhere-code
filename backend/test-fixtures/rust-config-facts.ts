@@ -8,6 +8,7 @@ import path, { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { generateKeyPair, jwtAuth, AnywhereClient, probeProductIdentity, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
 import { startEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
+import { rustExecutables } from "./rust-executables";
 
 export async function registerConfigFixture(engineBase: string, name: string, fetch?: typeof globalThis.fetch) {
   const registration = await registerProduct({ baseUrl: engineBase, name });
@@ -26,8 +27,7 @@ export async function registerConfigFixture(engineBase: string, name: string, fe
 
 /** Local Shell requires the Engine-owned Device process and a restartable private profile. */
 export async function startRustLocalConfigFixture(startModel: () => Promise<{ baseUrl: string; close(): Promise<void> }>) {
-  const binary = process.env.ANYWHERE_ENGINE_BIN;
-  if (!binary || !path.isAbsolute(binary)) throw new Error("Set ANYWHERE_ENGINE_BIN to the absolute path of the matching Rust anywhere-engine");
+  const binary = (await rustExecutables()).engine;
   const root = realpathSync(mkdtempSync(join(tmpdir(), "anywhere-permission-")));
   const deviceRoot = join(root, "workspace"), home = join(root, "home");
   let engine: EngineProcess | undefined;

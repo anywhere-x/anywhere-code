@@ -11,6 +11,8 @@ vi.mock('@anywhere-x/engine-runtime', async (importOriginal) => ({
   upgradeEngineDatabase: state.upgrade, startEngine: (...args: unknown[]) => state.start(...args),
   stopEngine: (...args: unknown[]) => state.stop(...args),
 }));
+// Which executable is started is resolved elsewhere; here it is a fixed path the assertions can name.
+vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: (...args: unknown[]) => state.setUrl(...args) }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
 
@@ -26,7 +28,7 @@ it('gives the embedded engine its own SDK Local Runtime profile and explicit hos
   state.start.mockResolvedValue({ baseUrl: 'http://127.0.0.1:19111', pid: 123 });
   state.stop.mockResolvedValue(undefined);
   await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).resolves.toBe('http://127.0.0.1:19111');
-  expect(state.upgrade).toHaveBeenCalledWith({ dataDir: path.join(state.root, 'engine'), sqlitePath: 'engine.db' });
+  expect(state.upgrade).toHaveBeenCalledWith({ executablePath: '/fixture/anywhere-engine', dataDir: path.join(state.root, 'engine'), sqlitePath: 'engine.db' });
   expect(state.upgrade.mock.invocationCallOrder[0]).toBeLessThan(state.start.mock.invocationCallOrder[0]);
   const options = state.start.mock.calls[0][0];
   expect(options.config.server.local_devices).toBe('allow');

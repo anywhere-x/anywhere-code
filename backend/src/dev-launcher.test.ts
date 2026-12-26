@@ -233,7 +233,7 @@ function assertNoInitialization(hasEnvFile = false, homeEntries: string[] = [], 
 }
 
 function assertApplicationCalls(result: ReturnType<typeof launch>, root: string, options: {
-  port?: string; frontendPort?: string; vite?: string; runtime?: string; hasEnvFile?: boolean; redisPassword?: string; homeEntries?: string[];
+  port?: string; frontendPort?: string; vite?: string; hasEnvFile?: boolean; redisPassword?: string; homeEntries?: string[];
   backendEntries?: string[];
 } = {}) {
   expect(result.error, result.stderr).toBeUndefined();
@@ -247,12 +247,15 @@ function assertApplicationCalls(result: ReturnType<typeof launch>, root: string,
   expect(backend.args).toEqual(["run", "dev"]);
   expect(frontend.args).toEqual(["run", "dev", "--", "--port", options.frontendPort || "9002", "--strictPort"]);
   const expectedEnv = {
-    NODE_ENV: "development", ANYWHERE_ENGINE_RUNTIME: options.runtime || "0", ANYWHERE_PRODUCT_DATA_ROOT: root,
+    NODE_ENV: "development", ANYWHERE_PRODUCT_DATA_ROOT: root,
     PORT: port, VITE_BACKEND_URL: options.vite || `http://127.0.0.1:${port}`, HOME: home,
     ...(options.redisPassword === undefined ? {} : { ANYWHERE_DEV_REDIS_PASSWORD: options.redisPassword }),
   };
   for (const call of [backend, frontend]) {
     expect(call.env).toEqual(expectedEnv);
+    // The launcher names no engine and decides no launch mode: the backend starts its own engine.
+    expect(call.env).not.toHaveProperty("ANYWHERE_ENGINE_RUNTIME");
+    expect(call.env).not.toHaveProperty("ANYWHERE_ENGINE_BIN");
     expect(() => process.kill(call.pid, 0)).toThrow();
   }
   expect(JSON.parse(fs.readFileSync(path.join(records, "before-ready.json"), "utf8"))).toEqual({ frontendExists: false });
@@ -262,14 +265,9 @@ function assertApplicationCalls(result: ReturnType<typeof launch>, root: string,
 }
 
 describe("development launcher delegates application startup without initializing a profile", () => {
-  it("uses the default profile and remote engine mode without a configured binary", () => {
+  it("uses the default profile and passes no engine setting to either application", () => {
     fs.writeFileSync(path.join(outside, ".env"), "PORT=not-a-port\n");
     assertApplicationCalls(launch(), path.join(home, ".anywhere-code-dev"));
-  });
-
-  it("selects the local engine when an executable is configured", () => {
-    const result = launch([], { ANYWHERE_ENGINE_BIN: path.join(directory, "engine-binary") });
-    assertApplicationCalls(result, path.join(home, ".anywhere-code-dev"), { runtime: "1" });
   });
 
   it("loads repository .env before resolving the profile and ports and preserves quoted Redis passwords", () => {
@@ -324,50 +322,10 @@ describe("development launcher delegates application startup without initializin
     assertApplicationCalls(launch([], { DATA: root }), root);
   });
 
-  it("ANYWHERE_PRODUCT_DATA_ROOT takes priority over DATA and retains explicit runtime and Vite settings", () => {
+  it("ANYWHERE_PRODUCT_DATA_ROOT takes priority over DATA and retains an explicit Vite setting", () => {
     const root = path.join(directory, "environment-profile");
-    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root, DATA: path.join(directory, "unused-data"), ANYWHERE_ENGINE_RUNTIME: "0", VITE_BACKEND_URL: "http://fixture.invalid" }), root, { runtime: "0", vite: "http://fixture.invalid" });
+    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root, DATA: path.join(directory, "unused-data"), VITE_BACKEND_URL: "http://fixture.invalid" }), root, { vite: "http://fixture.invalid" });
     expect(fs.existsSync(path.join(directory, "unused-data"))).toBe(false);
-  });
-
-  // The launcher no longer builds an engine, so the question "is there a local engine to start" has
-  // two answers: the host named one, or the backend's own node_modules holds the platform package.
-  // A checkout with neither is a client of a remote engine and must not start runtime mode.
-  function installBundledEngineFixture(platform: string) {
-    const scope = path.join(repository, "backend", "node_modules", "@anywhere-x");
-    const entry = path.join(scope, "engine");
-    const platformPackage = path.join(scope, `engine-${platform}`);
-    fs.mkdirSync(path.join(entry, "src"), { recursive: true });
-    fs.mkdirSync(path.join(platformPackage, "bin"), { recursive: true });
-    fs.writeFileSync(path.join(entry, "package.json"), JSON.stringify({ name: "@anywhere-x/engine", type: "module", exports: { ".": "./src/index.js" } }));
-    fs.writeFileSync(path.join(platformPackage, "manifest.json"), JSON.stringify({ platform: platform.split("-")[0], arch: platform.split("-")[1] }));
-    // The resolver's contract is what matters here: it succeeds exactly when the platform package it names is installed.
-    fs.writeFileSync(path.join(entry, "src", "index.js"), [
-      "import { createRequire } from 'node:module';",
-      "const require = createRequire(import.meta.url);",
-      "export async function engineExecutable() {",
-      "  const name = `@anywhere-x/engine-${process.platform}-${process.arch}`;",
-      "  return require.resolve(`${name}/manifest.json`).replace(/manifest\.json$/, 'bin/anywhere-engine');",
-      "}",
-    ].join("\n"));
-  }
-
-  it("starts runtime mode by default when the backend holds the engine platform package of this machine", () => {
-    const root = path.join(directory, "bundled-engine-profile");
-    installBundledEngineFixture(`${process.platform}-${process.arch}`);
-    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root }), root, { runtime: "1", backendEntries: ["node_modules"] });
-  });
-
-  it("stays out of runtime mode when the only installed platform package is for another machine", () => {
-    const root = path.join(directory, "foreign-platform-profile");
-    installBundledEngineFixture(process.arch === "arm64" ? "linux-x64" : "win32-arm64");
-    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root }), root, { runtime: "0", backendEntries: ["node_modules"] });
-  });
-
-  it("an explicit ANYWHERE_ENGINE_RUNTIME wins over an installed platform package in either direction", () => {
-    const root = path.join(directory, "explicit-runtime-profile");
-    installBundledEngineFixture(`${process.platform}-${process.arch}`);
-    assertApplicationCalls(launch([], { ANYWHERE_PRODUCT_DATA_ROOT: root, ANYWHERE_ENGINE_RUNTIME: "0" }), root, { runtime: "0", backendEntries: ["node_modules"] });
   });
 
   it("expands an explicit tilde only against the isolated HOME", () => {

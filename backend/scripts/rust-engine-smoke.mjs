@@ -36,10 +36,29 @@ const scenario = "one-run-basic";
 const prompt = "Hello from the product Rust smoke test.";
 const answer = "Hello, how can I help you?";
 
+/**
+ * The engine and device this smoke run starts its fixture engines from.
+ *
+ * The product names no program through its environment and resolves its own pair, so this run
+ * does the same through `@anywhere-x/engine`. A run against another build, such as a frozen engine,
+ * names that pair through the test-only `ANYWHERE_TEST_ENGINE_BIN` and
+ * `ANYWHERE_TEST_DEVICE_BIN`, which are read here and nowhere else. They are a pair or neither.
+ */
+async function smokePair() {
+  const engine = process.env.ANYWHERE_TEST_ENGINE_BIN?.trim(), device = process.env.ANYWHERE_TEST_DEVICE_BIN?.trim();
+  if (!engine && !device) {
+    const { engineExecutable, deviceExecutable } = await import("@anywhere-x/engine");
+    return { engine: await engineExecutable(), device: await deviceExecutable() };
+  }
+  assert.ok(engine && device, "ANYWHERE_TEST_ENGINE_BIN and ANYWHERE_TEST_DEVICE_BIN name a pair: set both or neither");
+  const pair = { engine: resolve(engine), device: resolve(device) };
+  await access(pair.engine, constants.X_OK);
+  await access(pair.device, constants.X_OK);
+  return pair;
+}
+
 async function newSandbox(t, fixtureDirectory = tmpdir()) {
-  const binary = process.env.ANYWHERE_ENGINE_BIN;
-  assert.ok(binary, "Set ANYWHERE_ENGINE_BIN to the current anywhere-engine executable");
-  const executablePath = resolve(binary);
+  const { engine: executablePath } = await smokePair();
   await access(executablePath, constants.X_OK);
   const root = await realpath(await mkdtemp(join(fixtureDirectory, "anywhere-rust-smoke-")));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -73,20 +92,22 @@ async function beforeDeadline(work, ms, describe) {
   }
 }
 
-async function buildBackendLaunch(sandbox, endpoint, { hostEngine = false, profileOwner = owner, userInfoUrl, hookCallbackBase, serveFrontend = false } = {}) {
+/**
+ * Launch the real product backend in an isolated profile. It starts this machine's engine itself and
+ * resolves it from the installed packages; the launch hands it no engine address, no program path and
+ * no launch mode. `NODE_ENV=production` with `serveFrontend` also makes it serve the built frontend.
+ */
+async function buildBackendLaunch(sandbox, { profileOwner = owner, userInfoUrl, hookCallbackBase, serveFrontend = false } = {}) {
   const port = await availablePort();
   const launchId = randomUUID();
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT)$/i.test(key)));
   Object.assign(env, {
     HOME: sandbox.home, USERPROFILE: sandbox.home, APPDATA: sandbox.home, LOCALAPPDATA: sandbox.home, XDG_CONFIG_HOME: sandbox.home,
     TMPDIR: sandbox.root, TMP: sandbox.root, TEMP: sandbox.root,
-    HOST: host, PORT: String(port), NODE_ENV: serveFrontend ? "production" : "test", ANYWHERE_ENGINE_BIN: sandbox.executablePath,
-    ...(process.env.ANYWHERE_DEVICE_BIN ? { ANYWHERE_DEVICE_BIN: process.env.ANYWHERE_DEVICE_BIN } : {}),
+    HOST: host, PORT: String(port), NODE_ENV: serveFrontend ? "production" : "test",
     ANYWHERE_DEFAULT_USER_ID: profileOwner, ANYWHERE_GLOBAL_HOME: sandbox.home,
     ANYWHERE_PRODUCT_DATA_ROOT: sandbox.profile, ANYWHERE_PRODUCT_CONFIG: sandbox.config,
-    ANYWHERE_ENGINE_RUNTIME: endpoint ? "0" : "1", ANYWHERE_DEV_LAUNCH_ID: launchId,
-    ...(endpoint ? { ANYWHERE_ENGINE_URL: endpoint } : {}),
-    ...(hostEngine ? { ANYWHERE_HOST_ENGINE: "1" } : {}),
+    ANYWHERE_DEV_LAUNCH_ID: launchId,
     ...(hookCallbackBase ? { ANYWHERE_HOOK_CALLBACK_BASE: hookCallbackBase } : {}),
     ...(userInfoUrl ? { ANYWHERE_AUTH_USER_INFO_URL: userInfoUrl, ANYWHERE_AUTH_SESSION_COOKIE_NAME: "Authorization" } : {}),
   });
@@ -97,8 +118,15 @@ async function buildBackendLaunch(sandbox, endpoint, { hostEngine = false, profi
   return { child, port, launchId };
 }
 
-async function startBackend(sandbox, endpoint, options = {}) {
-  const { child, port, launchId } = await buildBackendLaunch(sandbox, endpoint, options);
+/** The backend is up and reports the engine it started: running, and not in need of a replacement. */
+function assertBackendHealth(health) {
+  assert.equal(health.ok, true);
+  assert.equal(health.engine.state, "healthy");
+  assert.equal(typeof health.engine.pid, "number");
+}
+
+async function startBackend(sandbox, options = {}) {
+  const { child, port, launchId } = await buildBackendLaunch(sandbox, options);
   const closed = once(child, "close");
   child.stderr.resume();
   const lines = createInterface({ input: child.stdout });
@@ -205,7 +233,7 @@ function assertNoCredential(value, secret) {
 }
 
 async function builtin(baseUrl) {
-  assert.deepEqual(await request(baseUrl, "/api/health"), { ok: true });
+  assertBackendHealth(await request(baseUrl, "/api/health"));
   const me = await request(baseUrl, "/api/auth/me");
   assert.equal(me.authEnabled, false);
   assert.equal(me.user.userId, owner);
@@ -445,7 +473,7 @@ if (process.env.ANYWHERE_SMOKE_PROCESS_BROWSER === "1") {
     await access(join(backendDir, "../frontend/dist/index.html"), constants.R_OK);
     const { chromium } = requireFixture(process.env.PLAYWRIGHT_MODULE);
     const sandbox = await newSandbox(t);
-    const backend = await startBackend(sandbox, undefined, { serveFrontend: true });
+    const backend = await startBackend(sandbox, { serveFrontend: true });
     let browser;
     try {
       const { baseUrl } = backend;
@@ -652,44 +680,21 @@ async function watchProcessSettlement(baseUrl, route, sessionId, cursor, running
   }
 }
 
-test("trusted host reports whether the explicitly scoped Rust Local Runtime is bound", { timeout: 90_000 }, async t => {
+test("the product reports its own Local Runtime as bound and available on the engine it started", { timeout: 90_000 }, async t => {
+  // The engine is the one the backend started, with the Local Runtime scope the product gives it. What is
+  // verified is the product's own account of that Runtime, read over its API: reachable, enabled and,
+  // on the macOS executor, bound and available. No host supplies an engine here.
   const sandbox = await newSandbox(t);
-  const fixtureRoot = await realpath(sandbox.root);
-  const dataDir = join(fixtureRoot, "trusted-host-engine");
-  const profileDir = join(dataDir, "local-runtime");
-  const readRoot = join(fixtureRoot, "permitted-reads");
-  await mkdir(profileDir, { recursive: true, mode: 0o700 });
-  await mkdir(readRoot, { mode: 0o700 });
-  const engine = await startEngine({
-    executablePath: sandbox.executablePath, dataDir, host, port: 0,
-    config: {
-      server: {
-        deployment_mode: "single", local_devices: "allow", transport_key: generateKeyPair().privatePem,
-        local_runtime: {
-          profile_dir: profileDir,
-          scope: {
-            operations: ["file.stat", "file.read"], read_roots: [readRoot],
-            write_roots: [], deny_roots: [], allow_unsandboxed: false,
-          },
-        },
-      },
-      components: { store: { type: "sqlite" }, message_bus: { type: "in_process" } },
-      auth: { allow_product_registration: true },
-    },
-  });
   let backend;
   try {
-    await waitForEngine(engine.baseUrl, t.signal);
-    backend = await startBackend(sandbox, engine.baseUrl, { hostEngine: true });
+    backend = await startBackend(sandbox);
     const { connection } = await builtin(backend.baseUrl);
-    assert.equal(connection.endpoint, engine.baseUrl);
+    // The backend's engine is on this machine, so the connection names a loopback address it did not invent.
+    assert.equal(connection.kind, "builtin_local");
     // Only the macOS executor currently supports the descriptor-bound stat/read grant.
     const bound = process.platform === "darwin";
     await assertLocalDeviceStatus(backend.baseUrl, connection, { allowed: true, runtime_bound: bound, available: bound }, bound);
-  } finally {
-    try { await backend?.stop(); }
-    finally { assert.deepEqual(await engine.stop(), { how: "terminated", code: 0 }); }
-  }
+  } finally { await backend?.stop(); }
 });
 
 async function timeSmokePhase(t, phase, work) {
@@ -701,7 +706,10 @@ async function timeSmokePhase(t, phase, work) {
   }
 }
 
-test("remote-mode product rejects a wrong key and proves a stored connection against a separate Rust engine", { timeout: 130_000 }, async t => {
+test("the product rejects a wrong key and proves a stored connection against a separate Rust engine", { timeout: 130_000 }, async t => {
+  // The backend starts its own engine. Beside it, the product can be told about another Engine through a
+  // manual connection; what is verified here is that path: a wrong key is refused and never persisted, a
+  // right one is proved without being stored by a test, and a stored connection is proved again.
   const sandbox = await newSandbox(t);
   const transport = generateKeyPair();
   const engineStarted = performance.now();
@@ -721,11 +729,12 @@ test("remote-mode product rejects a wrong key and proves a stored connection aga
     await waitForEngine(remote.baseUrl, t.signal);
     t.diagnostic(`Engine startup and readiness ${(performance.now() - engineStarted).toFixed(2)} ms`);
     const registration = await registerProduct({ baseUrl: remote.baseUrl, name: "Rust remote smoke fixture" });
-    backend = await timeSmokePhase(t, "Backend startup and readiness", () => startBackend(sandbox, remote.baseUrl));
+    backend = await timeSmokePhase(t, "Backend startup and readiness", () => startBackend(sandbox));
     const { baseUrl } = backend;
-    const list = () => request(baseUrl, "/api/engine-connections");
-    assert.deepEqual(await request(baseUrl, "/api/health"), { ok: true });
-    assert.deepEqual(await list(), { connections: [] });
+    // Only the connections an operator made by hand; the one to the backend's own engine is always there.
+    const list = async () => (await request(baseUrl, "/api/engine-connections")).connections.filter(item => item.kind === "manual_remote");
+    assertBackendHealth(await request(baseUrl, "/api/health"));
+    assert.deepEqual(await list(), []);
     const candidate = {
       name: "Rust remote smoke", endpoint: remote.baseUrl,
       product_id: registration.product_id, private_key_pem: registration.private_key_pem,
@@ -739,7 +748,7 @@ test("remote-mode product rejects a wrong key and proves a stored connection aga
     assert.deepEqual(proof, {
       product_id: registration.product_id, product_auth_version: "1", product_key_version: "1", engine_api_version: "1",
     });
-    assert.deepEqual(await list(), { connections: [] }, "a connection test cannot persist credentials");
+    assert.deepEqual(await list(), [], "a connection test cannot persist credentials");
     const connection = await timeSmokePhase(t, "Create remote connection", () => request(baseUrl, "/api/engine-connections", {
       body: { ...candidate, allow_configuration_snapshot: false },
     }));
@@ -747,7 +756,7 @@ test("remote-mode product rejects a wrong key and proves a stored connection aga
     assert.equal(connection.credential_configured, true);
     assert.equal(connection.configuration_sharing_allowed, false);
     assert.equal(connection.local_device_allowed, true);
-    assert.deepEqual(await list(), { connections: [connection] });
+    assert.deepEqual(await list(), [connection]);
     const stored = await request(baseUrl, `/api/engine-connections/${connection.connection_id}/test`, {
       body: { expected_revision: connection.connection_revision },
     });
@@ -771,36 +780,21 @@ test("remote-mode product rejects a wrong key and proves a stored connection aga
 });
 
 test("product reads the historical tool list and redacted config from the ordinary journal through the real Rust engine", { timeout: 90_000 }, async t => {
+  // The backend starts its own engine, and that engine's journal is the one read: historical rows are
+  // written straight into its database while it runs, as rows left by an earlier run would be there.
   const sandbox = await newSandbox(t);
-  const engineDir = join(sandbox.root, "manifest-engine");
-  const databasePath = join(engineDir, "engine.db");
-  const transport = generateKeyPair();
-  const engineStarted = performance.now();
-  const remote = await startEngine({
-    executablePath: sandbox.executablePath, dataDir: engineDir, host, port: 0,
-    config: {
-      server: {
-        deployment_mode: "single", local_devices: "deny", transport_key: transport.privatePem,
-        master_keys: { active: "fixture", keys: [{ kid: "fixture", key: randomBytes(32).toString("base64") }] },
-      },
-      components: { store: { type: "sqlite", config: { path: databasePath } }, message_bus: { type: "in_process" } },
-      auth: { allow_product_registration: true },
-    },
-  });
+  const databasePath = join(sandbox.profile, "engine", "engine.db");
   let auth, backend;
   try {
-    await waitForEngine(remote.baseUrl, t.signal);
-    t.diagnostic(`Engine startup and readiness ${(performance.now() - engineStarted).toFixed(2)} ms`);
     const aliceToken = randomUUID(), bobToken = randomUUID();
     const headers = { authorization: `Bearer ${aliceToken}` };
     auth = await startSmokeAuth(new Map([[`Authorization=${aliceToken}`, owner], [`Authorization=${bobToken}`, "other-manifest-user"]]));
-    backend = await timeSmokePhase(t, "Backend startup and readiness", () =>
-      startBackend(sandbox, remote.baseUrl, { userInfoUrl: auth.url }));
-    const registration = await registerProduct({ baseUrl: remote.baseUrl, name: "Tool manifest fixture" });
-    const connection = await timeSmokePhase(t, "Create remote connection", () => request(backend.baseUrl, "/api/engine-connections", { headers, body: {
-      name: "Tool manifest fixture", endpoint: remote.baseUrl,
-      product_id: registration.product_id, private_key_pem: registration.private_key_pem,
-    } }));
+    backend = await timeSmokePhase(t, "Backend startup and readiness", () => startBackend(sandbox, { userInfoUrl: auth.url }));
+    // Authentication is on for this case, so the built-in connection is read as the signed-in owner.
+    // `builtin` asserts the unauthenticated shape and does not apply here.
+    const connection = (await request(backend.baseUrl, "/api/engine-connections", { headers })).connections[0];
+    assert.equal(connection.kind, "builtin_local");
+    const registration = { product_id: connection.product_id };
     const session = await createSession(backend.baseUrl, connection, "unused-fixture-model", { headers });
     const tool = {
       name: "fixture.ask", title: "<Historical tool>", description: "Fixture declaration", read_only: true,
@@ -856,11 +850,8 @@ test("product reads the historical tool list and redacted config from the ordina
     try {
       if (backend) await timeSmokePhase(t, "Backend shutdown", () => backend.stop());
     } finally {
-      try {
-        if (auth) await timeSmokePhase(t, "Auth fixture shutdown", () => auth.close());
-      } finally {
-        assert.deepEqual(await timeSmokePhase(t, "Engine shutdown", () => remote.stop()), { how: "terminated", code: 0 });
-      }
+      // The backend stopped the engine it started; only the auth fixture is the script's own to close.
+      if (auth) await timeSmokePhase(t, "Auth fixture shutdown", () => auth.close());
     }
   }
 });
@@ -1195,8 +1186,9 @@ test("product routes four Engine and Device placements and preserves mixed works
   assert.ok(clusterInputs.every(value => !value) || clusterInputs.every(Boolean),
     "supply both cluster origins, the credential descriptor and fixture root for cross-node coverage");
   if (replyNode) {
-    assert.ok(clusterInputs.every(Boolean) && process.platform === "darwin" && process.env.ANYWHERE_DEVICE_BIN,
-      "the cross-node fixed Local question requires the macOS Rust Device and all cluster fixture inputs");
+    // The product resolves its own macOS Rust Device; the host names none. Only the platform is a precondition here.
+    assert.ok(clusterInputs.every(Boolean) && process.platform === "darwin",
+      "the cross-node fixed Local question requires macOS and all cluster fixture inputs");
   }
   const fixtureDirectory = clusterRoot ? await clusterFixtureDirectory(clusterRoot) : undefined;
   const sandbox = await newSandbox(t, fixtureDirectory);
@@ -1214,7 +1206,7 @@ test("product routes four Engine and Device placements and preserves mixed works
       : await registerProduct({ baseUrl: remoteUrl, name: "Synthetic smoke matrix" });
     auth = await startSmokeAuth(new Map([[`Authorization=${aliceToken}`, alice], [`Authorization=${bobToken}`, bob]]));
     if (replyNode) witness = await startProductToolsWitness();
-    backend = await startBackend(sandbox, undefined, { profileOwner: alice, userInfoUrl: auth.url, hookCallbackBase: witness?.origin });
+    backend = await startBackend(sandbox, { profileOwner: alice, userInfoUrl: auth.url, hookCallbackBase: witness?.origin });
     witness?.attach(backend.baseUrl);
     source = await startBackend(sourceSandbox, remoteUrl, { profileOwner: "RUST_SMOKE_DEVICE_SOURCE" });
     // Sharing validates an existing device data root by doing a real listing.
@@ -1408,7 +1400,7 @@ test("product routes four Engine and Device placements and preserves mixed works
 });
 
 async function runRejectedBackendStartup(sandbox, options = {}) {
-  const { child, port, launchId } = await buildBackendLaunch(sandbox, undefined, options);
+  const { child, port, launchId } = await buildBackendLaunch(sandbox, options);
   const closed = once(child, "close");
   const stdoutFacts = [];
   const stderrFacts = [];

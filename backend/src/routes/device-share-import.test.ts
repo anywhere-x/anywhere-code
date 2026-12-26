@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { DeviceShareConfiguration, DeviceShareImportResult } from "../../../contracts/device-catalog";
 import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { startRustHttpDevice } from "../../test-fixtures/rust-backend";
+import { rustExecutables } from "../../test-fixtures/rust-executables";
 import { productConfig } from "../config";
 import { SCHEMA_SQL } from "../db/schema";
 import { authMiddleware } from "../middleware/auth";
@@ -383,8 +384,7 @@ describe("import HTTPS device through a real Engine and TLS Runtime", () => {
     certificates = tlsFiles(directory);
     credentialPath = path.join(directory, "credential.digest");
     fs.writeFileSync(credentialPath, createHash("sha256").update(token).digest("hex"), { mode: 0o600, flag: "wx" });
-    const executablePath = process.env.ANYWHERE_ENGINE_BIN;
-    if (!executablePath?.trim()) throw new Error("Set ANYWHERE_ENGINE_BIN to the matching Rust anywhere-engine executable");
+    const executablePath = (await rustExecutables()).engine;
     engine = await startEngine({ executablePath, host, port: 0, dataDir: path.join(directory, "engine"), config: {
       server: {
         deployment_mode: "single", local_devices: "deny", transport_key: generateKeyPair().privatePem,

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { connectLocalDevice, type LocalDevice } from "@anywhere-x/engine-sdk";
-import { localExecutablePath } from "../src/services/local-device-runtime";
+import { localDeviceExecutable } from "../src/services/local-device-runtime";
 
 const active = new Set<LocalDevice>();
 
@@ -26,7 +26,7 @@ export async function resourceDeviceFixture(input: {
     return path.normalize(root);
   }))];
   const device = await connectLocalDevice({
-    executablePath: localExecutablePath(),
+    executablePath: await localDeviceExecutable(),
     root: input.root,
     deviceId: input.deviceId,
     authContext: { kind: "direct_device", authorization_context_id: input.authorizationContextId },

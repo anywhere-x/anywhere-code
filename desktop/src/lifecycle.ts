@@ -133,8 +133,11 @@ export function spawnEngine(
   return { proc: child, recentOutput: attachOutputCapture(child, "engine") };
 }
 
+/**
+ * The backend is the one service the shell starts. It starts this machine's engine itself and
+ * reports the product origin on the port given here; no engine address or launch mode is handed to it.
+ */
 export function spawnBackend(
-  enginePort: number,
   backendPort: number,
   extraEnv: Record<string, string> = {},
 ): SpawnedChild {
@@ -160,11 +163,8 @@ export function spawnBackend(
       // In the desktop scenario only the local loopback is listened on — every caller (the Electron window) is
       // on localhost, and binding any would expose the service to the LAN.
       HOST: "127.0.0.1",
-      ANYWHERE_ENGINE_URL: `http://127.0.0.1:${enginePort}`,
       ...productEnv,
       ...extraEnv,
-      // The desktop host already started and supervises the engine; product YAML cannot start a second one.
-      ANYWHERE_ENGINE_RUNTIME: "0",
       ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME: appRoot
         ? path.join(path.dirname(appRoot), "rust-device-runtime")
         : path.join(repoRoot(), "release", "rust-device-runtime"),

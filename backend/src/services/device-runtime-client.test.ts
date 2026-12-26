@@ -9,8 +9,11 @@ import { prepareHttpDeviceToken } from "./http-device-config";
 import { closeLocalTerminalRuntime, configureProductLocalRuntimeScope, localProductDevice } from "./local-device-runtime";
 import { resolveStandaloneWorkspaceSelection } from "./standalone-workspace";
 
-const state = vi.hoisted(() => ({ db: undefined as Database.Database | undefined, create: vi.fn(), connect: vi.fn(), resolve: vi.fn(), token: vi.fn(), sshEndpoint: vi.fn() }));
+const state = vi.hoisted(() => ({ db: undefined as Database.Database | undefined, create: vi.fn(), connect: vi.fn(), resolve: vi.fn(), token: vi.fn(), sshEndpoint: vi.fn(),
+  device: vi.fn<() => Promise<string>>() }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
+// The product names its Device through the entry package; it stands in for the whole lookup here.
+vi.mock("@anywhere-x/engine", () => ({ deviceExecutable: () => state.device() }));
 vi.mock("./ssh-device-host", () => ({ sshDeviceEndpoint: state.sshEndpoint }));
 vi.mock("@anywhere-x/engine-sdk", async importOriginal => ({
   ...await importOriginal<typeof import("@anywhere-x/engine-sdk")>(),
@@ -20,7 +23,7 @@ vi.mock("@anywhere-x/engine-sdk", async importOriginal => ({
 vi.mock("./device-resolver", () => ({ requireDeviceForEngine: (...args: unknown[]) => state.resolve(...args) }));
 vi.mock("./device-headers", () => ({ httpDeviceToken: (...args: unknown[]) => state.token(...args) }));
 
-afterEach(async () => { await closeLocalTerminalRuntime(); vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.resetAllMocks(); });
+afterEach(async () => { await closeLocalTerminalRuntime(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 const windows = process.platform === "win32";
 const native = (posixPath: string) => windows ? `C:${posixPath.replaceAll("/", "\\")}` : posixPath;
@@ -43,7 +46,7 @@ function localSdkFixture() {
   const withContext = vi.fn(() => ({ withRoot }));
   state.create.mockResolvedValue({ withContext, files, localCapabilities, close });
   state.resolve.mockReturnValue({ type: "local", device_id: "local" });
-  vi.stubEnv("ANYWHERE_DEVICE_BIN", process.execPath);
+  state.device.mockResolvedValue(process.execPath);
   return { close, withRoot, withContext, localCapabilities, stat, write, exec, terminalOpen, terminalOutput };
 }
 
@@ -182,12 +185,12 @@ describe("product Device transport factory", () => {
       .rejects.toMatchObject({ code: "DEVICE_NOT_AVAILABLE" });
     expect(state.create).not.toHaveBeenCalled();
   });
-  it("rejects a missing configured executable before invoking the SDK", async () => {
+  it("reports the entry package's refusal before invoking the SDK", async () => {
     configureProductLocalRuntimeScope(wholeHost);
     localSdkFixture();
-    vi.stubEnv("ANYWHERE_DEVICE_BIN", process.execPath + "/not-an-executable");
+    state.device.mockRejectedValueOnce(Object.assign(new Error("Missing @anywhere-x/engine platform package."), { code: "ERR_ENGINE_PLATFORM_PACKAGE_MISSING" }));
     await expect(localProductDevice(native("/work"), directAuth)).rejects.toMatchObject({
-      code: "DEVICE_UNAVAILABLE",
+      code: "ERR_ENGINE_PLATFORM_PACKAGE_MISSING",
     });
     expect(state.create).not.toHaveBeenCalled();
   });

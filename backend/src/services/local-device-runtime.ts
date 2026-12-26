@@ -25,21 +25,53 @@ let hostScope: OwnerScope | undefined;
 let allowWindowsDesktopTerminal = false;
 let stopping: Promise<void> | undefined;
 
-/** Trusted launch path shared by direct and reverse Rust Device connections. */
-export function localExecutablePath(): string {
-  const name = process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device';
-  const explicit = process.env.ANYWHERE_DEVICE_BIN;
-  const engine = process.env.ANYWHERE_ENGINE_BIN;
-  const executable = explicit?.trim() ? path.resolve(productRoot, explicit)
-    : engine?.trim() ? path.join(path.dirname(path.resolve(productRoot, engine)), name)
-    : path.join(productRoot, 'engine', 'bin', name);
+/**
+ * The executable of the product's own local Device: the desktop app's under engine/bin, or the one
+ * the installed engine platform package ships beside the engine, named by the entry package.
+ *
+ * A development checkout has no engine/bin of its own: its engine and device are npm packages. The
+ * entry package names the device that was installed together with the engine, so the product starts
+ * that pair and never guesses a location.
+ *
+ * No environment variable designates the program. The refusal of a missing or unusable package is
+ * the entry package's own structured error and is passed through unchanged.
+ */
+export async function localDeviceExecutable(): Promise<string> {
+  const bundled = path.join(productRoot, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device');
+  if (isExecutableFile(bundled)) return bundled;
+  const { deviceExecutable } = await import('@anywhere-x/engine');
+  return deviceExecutable();
+}
+
+/**
+ * `localDeviceExecutable`, settled once for this process and then remembered, for a caller that
+ * must name the executable synchronously: a factory the SDK constructs without awaiting.
+ *
+ * The reverse-device host awaits this before it constructs a connector, so the factory then reads
+ * a settled outcome. A refusal is remembered like a path: a Device that is not installed is not
+ * looked up again on every attempt, and the reason is reported each time unchanged.
+ */
+let outcome: { executable: string } | { refusal: unknown } | undefined;
+let lookup: Promise<string> | undefined;
+export function preparedLocalDeviceExecutable(): Promise<string> {
+  lookup ??= localDeviceExecutable().then(
+    executable => { outcome = { executable }; return executable; },
+    refusal => { outcome = { refusal }; throw refusal; },
+  );
+  return lookup;
+}
+export function requirePreparedLocalDeviceExecutable(): string {
+  if (!outcome) throw new Error('The local Device executable is being named before its lookup settled');
+  if ('refusal' in outcome) throw outcome.refusal;
+  return outcome.executable;
+}
+
+function isExecutableFile(file: string): boolean {
   try {
-    if (!statSync(executable).isFile()) throw new Error('Expected an executable file');
-    accessSync(executable, constants.X_OK);
-  } catch {
-    failure('DEVICE_UNAVAILABLE', 'Local Rust Device executable is unavailable. Check ANYWHERE_DEVICE_BIN or the engine installation.', 503);
-  }
-  return executable;
+    if (!statSync(file).isFile()) return false;
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch { return false; }
 }
 
 /** Both direct controllers and reverse connectors borrow the same explicit host authority. */
@@ -189,8 +221,9 @@ export async function localProductDevice(root: string, authContext: AuthAuthCont
     LocalDeviceScope.validate(scope);
     const stableId = 'product-local-' + createHash('sha256').update(key).digest('hex');
     const startup = new AbortController();
-    const binding = connectLocalDevice({ executablePath: localExecutablePath(), deviceId: stableId, root,
-      authContext: context, signal: startup.signal }).then(async device => {
+    const binding = localDeviceExecutable().then(executablePath =>
+      connectLocalDevice({ executablePath, deviceId: stableId, root, authContext: context, signal: startup.signal }))
+      .then(async device => {
       try { return { device, scope: await LocalDeviceScope.bind(scope, device, allowWindowsDesktopTerminal) }; }
       catch (error) { await device.close(); throw error; }
     });

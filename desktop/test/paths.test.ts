@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import type * as Paths from "../src/paths";
 
 interface EngineEntry {
-  engineExecutable(options?: { platform?: string; arch?: string }): Promise<string>;
+  deviceExecutable(options?: { platform?: string; arch?: string }): Promise<string>;
 }
 
 /**
@@ -38,7 +38,7 @@ function pathsAt(directory: string, resourcesPath?: string, platform = process.p
 /** A recording stand-in for `@anywhere-x/engine`: counts calls, remembers the options, returns what it is told. */
 function fakeEngine(result: string | Error) {
   const calls: Array<{ platform?: string; arch?: string } | undefined> = [];
-  const engine: EngineEntry = { engineExecutable: async options => { calls.push(options); if (result instanceof Error) throw result; return result; } };
+  const engine: EngineEntry = { deviceExecutable: async options => { calls.push(options); if (result instanceof Error) throw result; return result; } };
   return { engine, calls };
 }
 
@@ -65,54 +65,37 @@ test("desktop production module resolves the flattened product checkout", () => 
   assert.equal(fs.existsSync(paths.appIcon()), true);
 });
 
-test("a packaged app always runs its own engine/bin, whatever ANYWHERE_ENGINE_BIN or the platform package says", async t => {
+test("a packaged app names the Device under its own engine/bin and does not consult the platform package", async t => {
   const resources = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-bundle-paths-"));
   t.after(() => fs.rmSync(resources, { recursive: true, force: true }));
   const root = path.join(resources, "app");
-  const engine = executableAt(root, path.join("engine", "bin", process.platform === "win32" ? "anywhere-engine.exe" : "anywhere-engine"));
+  const device = executableAt(root, path.join("engine", "bin", process.platform === "win32" ? "anywhere-device.exe" : "anywhere-device"));
   const never = fakeEngine(new Error("the platform package must not be consulted for a packaged app"));
-  const paths = pathsAt(path.join(root, "desktop", "dist"), resources, process.platform, { ANYWHERE_ENGINE_BIN: process.execPath }, never.engine);
+  const paths = pathsAt(path.join(root, "desktop", "dist"), resources, process.platform, {}, never.engine);
   assert.equal(paths.bundledAppRoot(), root);
-  assert.equal(await paths.resolveEngineExecutable(true), engine);
+  assert.equal(await paths.resolveDeviceExecutable(true), device);
   assert.deepEqual(never.calls, []);
-  fs.unlinkSync(engine);
-  await assert.rejects(paths.resolveEngineExecutable(true), /应用内的引擎可执行文件/);
+  fs.unlinkSync(device);
+  await assert.rejects(paths.resolveDeviceExecutable(true), /应用内的设备可执行文件/);
 });
 
-test("ANYWHERE_ENGINE_BIN is used as the development engine, resolved against the product root, without consulting the platform package", async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-source-paths-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const relative = path.join("build output", process.platform === "win32" ? "anywhere-engine.exe" : "anywhere-engine");
-  const executable = executableAt(root, relative);
-  const dist = path.join(root, "desktop", "dist");
-  const never = fakeEngine(new Error("an explicit engine binary must not fall through to the platform package"));
-  assert.equal(await pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: relative }, never.engine).resolveEngineExecutable(false), executable);
-  assert.equal(await pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: executable }, never.engine).resolveEngineExecutable(false), executable);
-  assert.deepEqual(never.calls, []);
-  // A directory at the named path, a blank value and a retired variable are each refused or ignored, never started.
-  await assert.rejects(pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: "build output" }, never.engine).resolveEngineExecutable(false), /不存在或不可执行/);
-  await assert.rejects(pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: "build output", ANYWHERE_PYTHON: executable }, never.engine).resolveEngineExecutable(false), /不存在或不可执行/);
-  if (process.platform !== "win32") {
-    fs.chmodSync(executable, 0o600);
-    await assert.rejects(pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: relative }, never.engine).resolveEngineExecutable(false), /不存在或不可执行/);
-    fs.chmodSync(executable, 0o700);
-  }
-});
-
-test("without ANYWHERE_ENGINE_BIN the development engine is the platform package's, through @anywhere-x/engine, and its path is passed through unchanged", async t => {
+// No environment variable names a program. A development checkout has no engine/bin of its own, so
+// the shell takes the Device from the platform package through @anywhere-x/engine. The entry package
+// resolves and verifies that package itself; paths.ts must neither rewrite nor re-check it.
+test("in a development checkout the Device is the platform package's, through @anywhere-x/engine, passed through unchanged", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-platform-paths-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dist = path.join(root, "desktop", "dist");
-  // The entry package resolves and verifies the platform package itself; paths.ts must neither rewrite nor re-check it.
-  const resolved = path.join(root, "not-touched-by-paths", "anywhere-engine");
+  const resolved = path.join(root, "not-touched-by-paths", "anywhere-device");
   const fake = fakeEngine(resolved);
-  const blank = fakeEngine(resolved);
-  assert.equal(await pathsAt(dist, undefined, process.platform, {}, fake.engine).resolveEngineExecutable(false), resolved);
-  assert.equal(fake.calls.length, 1, "engineExecutable is called exactly once");
+  assert.equal(await pathsAt(dist, undefined, process.platform, {}, fake.engine).resolveDeviceExecutable(false), resolved);
+  assert.equal(fake.calls.length, 1, "deviceExecutable is called exactly once");
   assert.equal(fake.calls[0], undefined, "paths.ts passes no target: the entry package resolves the platform it runs on");
-  // An explicitly exported runtime override is still honoured by the product's launcher, not by this resolver.
-  assert.equal(await pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_RUNTIME: "1" }, blank.engine).resolveEngineExecutable(false), resolved);
-  assert.equal(blank.calls.length, 1);
+  // A leftover setting of a retired variable in the environment changes nothing: none is read.
+  const ignored = fakeEngine(resolved);
+  assert.equal(await pathsAt(dist, undefined, process.platform, { ANYWHERE_ENGINE_BIN: process.execPath, ANYWHERE_DEVICE_BIN: "build output", ANYWHERE_ENGINE_RUNTIME: "1" }, ignored.engine)
+    .resolveDeviceExecutable(false), resolved);
+  assert.equal(ignored.calls.length, 1);
 });
 
 test("a missing platform package is reported by the entry package's own error, naming the package, and is not swallowed", async t => {
@@ -120,18 +103,18 @@ test("a missing platform package is reported by the entry package's own error, n
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dist = path.join(root, "desktop", "dist");
   const fake = fakeEngine(missingPlatformPackage(process.platform, process.arch));
-  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fake.engine).resolveEngineExecutable(false), error => {
+  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fake.engine).resolveDeviceExecutable(false), error => {
     assert.equal((error as NodeJS.ErrnoException).code, "ERR_ENGINE_PLATFORM_PACKAGE_MISSING");
     assert.match((error as Error).message, new RegExp(`@anywhere-x/engine-${process.platform}-${process.arch}`));
     return true;
   });
   // An invalid platform package (manifest of another platform, or a digest mismatch) is likewise the entry package's refusal.
   const invalid = Object.assign(new Error("Invalid @anywhere-x/engine: its manifest does not describe this platform."), { code: "ERR_ENGINE_PLATFORM_PACKAGE_INVALID" });
-  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fakeEngine(invalid).engine).resolveEngineExecutable(false),
+  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fakeEngine(invalid).engine).resolveDeviceExecutable(false),
     { code: "ERR_ENGINE_PLATFORM_PACKAGE_INVALID" });
   // If the entry package itself cannot be installed, the resolver fails loudly instead of guessing a location.
   const unloaded = Object.assign(new Error("Cannot find module '@anywhere-x/engine'"), { code: "MODULE_NOT_FOUND" });
-  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, () => { throw unloaded; }).resolveEngineExecutable(false), { code: "MODULE_NOT_FOUND" });
+  await assert.rejects(pathsAt(dist, undefined, process.platform, {}, () => { throw unloaded; }).resolveDeviceExecutable(false), { code: "MODULE_NOT_FOUND" });
 });
 
 test("asar execution reports the missing distribution capability before guessing resource paths", () => {

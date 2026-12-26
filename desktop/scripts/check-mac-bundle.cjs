@@ -358,16 +358,17 @@ async function checkMacBundle(appPath) {
     path.join(root, 'runtime'),
     path.join(root, 'backend/node_modules/@anywhere-x/engine-runtime/engine'),
   ].map(directory => assert.rejects(fs.lstat(directory), { code: 'ENOENT' })));
-  const { resolveEngineExecutable } = require(path.join(root, 'desktop/dist/paths.js'));
-  const engineExecutable = resolveEngineExecutable(true);
-  assert.equal(engineExecutable, native.files.engine);
-  assert.equal(native.files.device, path.join(root, 'engine', 'bin', 'anywhere-device'));
-  const { spawnEngine, spawnBackend, waitEngine, waitBackend, rejectOnEarlyExit, terminate } = require(path.join(root, 'desktop/dist/lifecycle.js'));
-  const { writeEngineConfig } = require(path.join(root, 'desktop/dist/desktop-config.js'));
+  // The shell starts no engine and resolves none: the backend starts the engine under engine/bin itself.
+  // What the shell still names is the Device for its Windows sandbox commands, from that same directory.
+  assert.equal(native.files.engine, path.join(root, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-engine.exe' : 'anywhere-engine'));
+  assert.equal(native.files.device, path.join(root, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device'));
+  const { resolveDeviceExecutable } = require(path.join(root, 'desktop/dist/paths.js'));
+  assert.equal(await resolveDeviceExecutable(true), native.files.device);
+  const { spawnBackend, waitBackend, rejectOnEarlyExit, terminate } = require(path.join(root, 'desktop/dist/lifecycle.js'));
   const { randomFreePort } = require(path.join(root, 'desktop/dist/ports.js'));
   const { configureDesktopProfile } = require(path.join(root, 'desktop/dist/profile.js'));
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-check-')));
-  let engine, backend;
+  let backend;
   let validationComplete = false;
   try {
     const isolatedHome = path.join(data, 'home');
@@ -398,36 +399,12 @@ async function checkMacBundle(appPath) {
     const localProtocolPath = await fs.realpath(sdkRequire.resolve('@anywhere-x/device-protocol/contracts/manifest.json'));
     assert.ok(localProtocolPath.startsWith(root + path.sep), '本机 IPC 契约必须从包内 SDK 的依赖解析');
     const localProtocol = JSON.parse(await fs.readFile(localProtocolPath, 'utf8'));
-    const enginePort = await randomFreePort();
-    let backendPort;
-    do { backendPort = await randomFreePort(); } while (backendPort === enginePort);
-    const config = writeEngineConfig(profile, enginePort);
-    const { ensureLocalEngineIdentity } = packagedRequire(await installed('@anywhere-code/local-engine-identity'));
-    const identity = ensureLocalEngineIdentity(profile, { initializeNewProfile: false, hasHistoricalData: true });
-    const deployment = JSON.parse(await fs.readFile(config.configPath, 'utf8'));
-    assert.ok(deployment.server.transport_key === identity.transport_private_key_pem, '包内部署的 transport key 不匹配');
-    assert.ok(deployment.server.master_keys.keys[0].key === identity.master_key.key, '包内部署的 master key 不匹配');
-    assert.equal(identity.master_key.kid, 'product');
-    engine = spawnEngine(engineExecutable, config.configPath, enginePort);
-    await waitEngine(engine, enginePort);
-    const baseUrl = `http://127.0.0.1:${enginePort}`;
-    const discovery = await sdk.fetchTransportKey({ baseUrl, timeoutMs: 5000 });
-    const fingerprint = key => createPublicKey(key).export({ type: 'spki', format: 'der' });
-    assert.ok(fingerprint(discovery.public_key_pem).equals(fingerprint(identity.transport_private_key_pem)), 'SDK 读到的引擎 transport key 不匹配');
-    const deadline = Date.now() + 10_000;
-    let readiness;
-    do {
-      const response = await fetch(`${baseUrl}/readyz`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
-      readiness = await response.json();
-      if (response.ok && readiness.ok === true) break;
-      if (Date.now() >= deadline) throw new Error(`包内 Rust 引擎未通过 /readyz：${(readiness.diagnostics?.missing ?? []).join(', ') || response.status}`);
-      await delay(100);
-    } while (true);
+    const backendPort = await randomFreePort();
     const productConfig = path.join(profile, 'product.yaml');
-    await fs.writeFile(productConfig, 'engine:\n  runtime: true\n');
+    // Nothing to configure: the product always starts its own engine.
+    await fs.writeFile(productConfig, '{}\n');
     const launchId = randomUUID();
-    backend = spawnBackend(enginePort, backendPort, {
-      ...config.env,
+    backend = spawnBackend(backendPort, {
       ANYWHERE_PRODUCT_CONFIG: productConfig,
       ANYWHERE_PRODUCT_DATA_ROOT: profile,
       ANYWHERE_LOCAL_DATA_ROOT: path.join(profile, 'devices/local'),
@@ -452,6 +429,36 @@ async function checkMacBundle(appPath) {
     assert.equal(connections[0].kind, 'builtin_local');
     assert.equal(connections[0].state, 'active');
     assert.equal(connections[0].credential_configured, true);
+    // The engine is the one the backend started from this package, and it runs on the identity the
+    // package owns: the backend reports it running, its process is the bundled executable, and the
+    // transport key the SDK reads from it is the one of the profile's own identity.
+    const health = await (await get('/api/health')).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.engine.state, 'healthy');
+    assert.equal(health.engine.restarts, 0);
+    assert.ok(Number.isInteger(health.engine.pid) && health.engine.pid > 0, '后端必须报告它自己启动的引擎进程');
+    // On macOS the executable behind a pid is read from the process table, not from a procfs.
+    assert.equal(execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(health.engine.pid)], { encoding: 'utf8' }).trim(),
+      await fs.realpath(native.files.engine), '后端启动的必须是包内 engine/bin 里的引擎');
+    const baseUrl = connections[0].endpoint;
+    const engineAddress = new URL(baseUrl);
+    assert.ok(engineAddress.protocol === 'http:' && engineAddress.hostname === '127.0.0.1' && Number(engineAddress.port) > 0,
+      `内置连接必须指向回环引擎：${baseUrl}`);
+    const { ensureLocalEngineIdentity } = packagedRequire(await installed('@anywhere-code/local-engine-identity'));
+    const identity = ensureLocalEngineIdentity(profile, { initializeNewProfile: false, hasHistoricalData: true });
+    assert.equal(identity.master_key.kid, 'product');
+    const discovery = await sdk.fetchTransportKey({ baseUrl, timeoutMs: 5000 });
+    const fingerprint = key => createPublicKey(key).export({ type: 'spki', format: 'der' });
+    assert.ok(fingerprint(discovery.public_key_pem).equals(fingerprint(identity.transport_private_key_pem)), 'SDK 读到的引擎 transport key 不匹配');
+    const deadline = Date.now() + 10_000;
+    let readiness;
+    do {
+      const response = await fetch(`${baseUrl}/readyz`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
+      readiness = await response.json();
+      if (response.ok && readiness.ok === true) break;
+      if (Date.now() >= deadline) throw new Error(`包内 Rust 引擎未通过 /readyz：${(readiness.diagnostics?.missing ?? []).join(', ') || response.status}`);
+      await delay(100);
+    } while (true);
     const skills = await fs.readdir(path.join(profile, 'builtin-skills'));
     assert.ok(skills.includes('anywhere-usage-guide'));
     await fs.access(path.join(profile, 'product.db'));
@@ -508,16 +515,9 @@ async function checkMacBundle(appPath) {
     await checkBundledHttpsDevice(data, backendPort, connections[0], native.files.device);
     validationComplete = true;
   } finally {
+    // Stopping the backend stops the engine it started; the script owns no engine of its own.
     try { await terminate(backend?.proc); }
-    finally {
-      try {
-        await terminate(engine?.proc);
-        if (validationComplete) {
-          assert.deepEqual([engine.proc.exitCode, engine.proc.signalCode], [0, null],
-            '随包 Rust Engine 应等待 Local Device 退出并正常关停');
-        }
-      } finally { await fs.rm(data, { recursive: true, force: true }); }
-    }
+    finally { await fs.rm(data, { recursive: true, force: true }); }
   }
   console.log('PASS: 随包 macOS Rust Device 的 HTTPS 连接可复制、导入和重复验证，内置引擎探测与产品文件浏览均通过。');
   console.log('PASS: 应用内 SDK、Rust 引擎与 Device、Electron 原生依赖、产品注册、前端静态文件和内置资源。');

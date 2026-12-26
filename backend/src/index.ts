@@ -16,8 +16,8 @@ import {
 } from "./middleware/origin-guard";
 import { authMiddleware } from "./middleware/auth";
 import { createDesktopLoopbackGuard } from "./middleware/desktop-loopback";
-import { engineRuntimeEnabled, startEmbeddedEngine, stopEmbeddedEngine } from "./services/engine/runtime";
-import { configureProductLocalRuntimeScope, closeLocalTerminalRuntime, localProductDevice } from "./services/local-device-runtime";
+import { embeddedEngineStatus, startEmbeddedEngine, stopEmbeddedEngine } from "./services/engine/runtime";
+import { configureProductLocalRuntimeScope, closeLocalTerminalRuntime, localProductDevice, preparedLocalDeviceExecutable } from "./services/local-device-runtime";
 import { closeSshDeviceHost, configureSshDeviceHost } from "./services/ssh-device-host";
 import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
 import authRoutes from "./routes/auth";
@@ -67,7 +67,7 @@ function localInterfaceHosts(): string[] {
 }
 
 const app = express();
-const { port: PORT, engineUrl: ENGINE_URL, dataRoot: productDataRoot } = productConfig;
+const { port: PORT, dataRoot: productDataRoot } = productConfig;
 
 // Middleware.
 // Host header whitelist guard (all methods): under DNS rebinding a same-origin GET triggers no CORS and carries no
@@ -149,9 +149,13 @@ app.use("/api/files", filesRoutes);
 app.use("/api/terminals", terminalRoutes);
 // Engine hook callbacks (their own Bearer token auth; not the product's user auth).
 
-/** Startup probe: the listener is exposed only after bootstrap has finished. */
+/**
+ * Liveness probe: the listener is exposed only after bootstrap has finished, so \`ok\` says the
+ * backend itself is up. \`engine\` is what the backend can say about the engine it owns: it is
+ * restarted on its own after an unexpected exit, and is \`degraded\` until the replacement is ready.
+ */
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, engine: embeddedEngineStatus() });
 });
 
 // SPA fallback (production mode).
@@ -171,15 +175,15 @@ if (process.env.NODE_ENV === "production") {
  */
 const dbPath = path.join(productDataRoot, "product.db");
 
+// The Windows desktop shell is the only host that injects the loopback token and starts this backend on
+// 127.0.0.1 with authentication off; its retained builtin terminal is warmed for that shape alone.
 const windowsDesktopTerminal = process.platform === "win32" && HOST_BIND === "127.0.0.1"
-  && process.env.ANYWHERE_HOST_ENGINE === "1" && !productConfig.auth.authEnabled;
+  && desktopLoopbackToken !== undefined && !productConfig.auth.authEnabled;
 
 async function bootstrap(): Promise<void> {
   // Snapshot trusted installation facts before our own writes. Directory creation
   // alone is not history, and a failed first launch may already have a product DB.
-  const hostEngine = process.env.ANYWHERE_HOST_ENGINE === "1";
-  const localEngine = engineRuntimeEnabled() || hostEngine;
-  const initializeNewProfile = localEngine && canInitializeLocalEngineProfile(productDataRoot);
+  const initializeNewProfile = canInitializeLocalEngineProfile(productDataRoot);
   await measureStartupPhase("product_database", () => getDb(dbPath));
   // Package-owned resources are available before requests can inject their paths.
   try {
@@ -211,7 +215,7 @@ async function bootstrap(): Promise<void> {
     console.error(`[startup warning] failed to materialize built-in subagents (ignored; startup continues): ${err}`);
   }
 
-  // One explicit host policy for direct controllers and reverse connectors in every engine mode.
+  // One explicit host policy for direct controllers and reverse connectors.
   // Engine per-tool permissions and sandbox enforcement still constrain each authorized request.
   const localRoot = process.platform === "win32" ? path.win32.parse(os.homedir()).root : "/";
   configureProductLocalRuntimeScope({
@@ -221,21 +225,22 @@ async function bootstrap(): Promise<void> {
     deny_roots: [],
     allow_unsandboxed: true,
   }, { allowWindowsDesktopTerminal: windowsDesktopTerminal });
-  if (localEngine) {
-    // Check product-side local identity evidence before the shared owner can publish keys.
-    const profile = { initializeNewProfile, hasHistoricalData: hasLocalEngineProfileHistory(getDb()) };
-    try {
-      const endpoint = hostEngine ? ENGINE_URL : await measureStartupPhase("embedded_engine", () => startEmbeddedEngine(profile));
-      await measureStartupPhase("builtin_engine_connection", () => initializeBuiltinEngineConnection(engineBackendServices(), { ...profile, endpoint, principal: { owner_user_id: defaultUserId(), authentication_mode: "trusted_local_single_user", principal_epoch: "1" } }));
-      const artifacts = process.env.ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME;
-      if (hostEngine && artifacts && path.isAbsolute(artifacts) && HOST_BIND === "127.0.0.1") {
-        configureSshDeviceHost({ rustArtifactDirectory: artifacts });
-      }
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code !== "ENGINE_LOCAL_TRANSPORT_UNRESOLVED" && code !== "ENGINE_LEGACY_UNRESOLVED") throw error;
-      console.warn(`[engine-runtime] ${code}: historical metadata remains available; offline ownership confirmation is required`);
+  // Name the local Device executable once, before any connector asks for it synchronously. A Device
+  // that is missing is reported where it is used; the rest of the product does not depend on it.
+  await measureStartupPhase("local_device_executable", () => preparedLocalDeviceExecutable());
+  // Check product-side local identity evidence before the shared owner can publish keys.
+  const profile = { initializeNewProfile, hasHistoricalData: hasLocalEngineProfileHistory(getDb()) };
+  try {
+    const endpoint = await measureStartupPhase("embedded_engine", () => startEmbeddedEngine(profile));
+    await measureStartupPhase("builtin_engine_connection", () => initializeBuiltinEngineConnection(engineBackendServices(), { ...profile, endpoint, principal: { owner_user_id: defaultUserId(), authentication_mode: "trusted_local_single_user", principal_epoch: "1" } }));
+    const artifacts = process.env.ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME;
+    if (artifacts && path.isAbsolute(artifacts) && HOST_BIND === "127.0.0.1") {
+      configureSshDeviceHost({ rustArtifactDirectory: artifacts });
     }
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== "ENGINE_LOCAL_TRANSPORT_UNRESOLVED" && code !== "ENGINE_LEGACY_UNRESOLVED") throw error;
+    console.warn(`[engine-runtime] ${code}: historical metadata remains available; offline ownership confirmation is required`);
   }
 
   // Initialization may degrade, but must finish before requests can use the default agent.

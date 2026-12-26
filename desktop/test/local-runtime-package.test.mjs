@@ -35,30 +35,32 @@ test('cold Electron app root loads the desktop SDK and shared identity, and reso
   consumer.dependencies = Object.fromEntries(packed.map(entry => [entry.name, 'file:' + entry.tarball]));
   await fs.writeFile(path.join(app, 'package.json'), JSON.stringify(consumer));
   for (const name of ['desktop-config.js', 'paths.js']) await fs.copyFile(path.join(desktop, 'dist-test/src', name), path.join(app, 'desktop/dist', name));
-  const env = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ANYWHERE_ENGINE_BIN: process.execPath, npm_config_cache: cache, npm_config_userconfig: path.join(temporary, 'npmrc') };
+  // No optional dependency is installed, so there is no platform package: like a packaged App, this root can
+  // only name a program from its own engine/bin. Nothing in the environment names one.
+  const env = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', npm_config_cache: cache, npm_config_userconfig: path.join(temporary, 'npmrc') };
   await fs.writeFile(env.npm_config_userconfig, '');
   await runNpm(['install', '--offline', '--omit=dev', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: app, env, timeout: 120000 });
   for (const entry of all.values()) assert.equal((await fs.lstat(path.join(app, 'node_modules', entry.name))).isSymbolicLink(), false);
-  const engine = path.join(app, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-engine.exe' : 'anywhere-engine');
-  await fs.mkdir(path.dirname(engine), { recursive: true });
-  await fs.writeFile(engine, 'path resolution fixture', { mode: 0o700 });
+  const device = path.join(app, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device');
+  await fs.mkdir(path.dirname(device), { recursive: true });
+  await fs.writeFile(device, 'path resolution fixture', { mode: 0o700 });
   const probe = `
     const assert = require('node:assert/strict');
     const fs = require('node:fs');
     const path = require('node:path');
     process.resourcesPath = path.dirname(process.cwd());
     const { writeEngineConfig } = require('./desktop/dist/desktop-config.js');
-    const { resolveEngineExecutable } = require('./desktop/dist/paths.js');
+    const { resolveDeviceExecutable } = require('./desktop/dist/paths.js');
     const profile = path.join(process.cwd(), 'profile');
     const { configPath } = writeEngineConfig(profile, 12345);
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const identity = JSON.parse(fs.readFileSync(path.join(profile, 'engine', 'local-identity.json'), 'utf8'));
     assert.equal(config.server.port, 12345);
     assert.deepEqual(config.server.master_keys.keys, [identity.master_key]);
-    resolveEngineExecutable(true).then(engine => console.log(engine));
+    resolveDeviceExecutable(true).then(device => console.log(device));
   `;
   const node = await execute(process.execPath, ['-e', probe], { cwd: app, env, timeout: 15000 });
-  assert.equal(node.stdout.trim(), engine);
+  assert.equal(node.stdout.trim(), device);
 });
 
 function machExecutable({ cpu = 0x0100000c, platform = 1 } = {}) {

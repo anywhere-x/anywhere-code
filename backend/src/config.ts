@@ -35,7 +35,6 @@ interface ProductConfigRaw {
   server?: { port?: number };
   engine?: {
     url?: string;
-    runtime?: boolean;
     components?: Record<string, unknown>;
     python_dependencies_dir?: string;
   };
@@ -152,10 +151,8 @@ function deviceInstances(): ProductDeviceDefinition[] {
 export interface ProductConfig {
     /** The product backend's listening port. */
   port: number;
-    /** The engine URL. */
+    /** The engine URL. Until the product has started its own engine this is the configured placeholder; startup writes the real address back. */
   engineUrl: string;
-    /** Runtime mode: the product starts the engine child process itself (@anywhere-x/engine-runtime) and ignores engineUrl. */
-  engineRuntime: boolean;
   /** Complete engine infrastructure declaration; validated by the engine at startup. */
   engineComponents?: Record<string, unknown>;
     /** The product data root (absolute path). */
@@ -277,18 +274,10 @@ function resolveEngineUrl(): string {
   return value;
 }
 
-/** Runtime-mode switch: ANYWHERE_ENGINE_RUNTIME=1/0 overrides the config's engine.runtime. */
-function resolveEngineRuntime(): boolean {
-  const env = productEnv("ENGINE_RUNTIME");
-  if (env === "1" || env === "true") return true;
-  if (env === "0" || env === "false") return false;
-  return Boolean(_raw.engine?.runtime);
-}
-
 /**
-  * In runtime mode, write back the engine's real address (returned by startEngine, port self-chosen).
-  * engineUrl is a constant resolved at module load; runtime mode updates it here after startup, and
-  * connection.ts's engineBaseUrl() reads it fresh each time, so it always sees the current engine.
+  * Write back the address of the engine the product started (returned by startEngine, port self-chosen).
+  * engineUrl is a constant resolved at module load; startup updates it here, and connection.ts's
+  * engineBaseUrl() reads it fresh each time, so it always sees the current engine.
  */
 export function setRuntimeEngineUrl(url: string): void {
   productConfig.engineUrl = url;
@@ -297,7 +286,6 @@ export function setRuntimeEngineUrl(url: string): void {
 export const productConfig: ProductConfig = {
   port: _resolvedPort,
   engineUrl: resolveEngineUrl(),
-  engineRuntime: resolveEngineRuntime(),
   engineComponents: _raw.engine?.components,
   dataRoot: _resolvedDataRoot,
   localDeviceDataRoot: resolveLocalDeviceDataRoot(),

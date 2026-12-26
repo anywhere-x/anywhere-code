@@ -2,7 +2,11 @@
  *  subagent fixed model + level, reviewer, context declarations and hooks? The legacy request config is produced by the
  *  REAL `buildEngineRequestConfig`; it travels through the REAL /chat route (facade → same-generation submit); the
  *  frozen engine reads it. Only key names / identities are printed — never content or secrets.
- *  Run: ANYWHERE_ENGINE_BIN=<frozen> ANYWHERE_DEVICE_BIN=<frozen> npx vitest run src/routes/sessions.next-config-fidelity.engine.test.ts
+ *  Run: npx vitest run src/routes/sessions.next-config-fidelity.engine.test.ts
+ *  The engine and device are the installed pair, resolved through @anywhere-x/engine as the product does.
+ *  To probe a frozen build instead, name its pair for the test run only; the product never reads these:
+ *    ANYWHERE_TEST_ENGINE_BIN=<frozen>/anywhere-engine ANYWHERE_TEST_DEVICE_BIN=<frozen>/anywhere-device \
+ *      npx vitest run src/routes/sessions.next-config-fidelity.engine.test.ts
  */
 import Database from "better-sqlite3";
 import express from "express";

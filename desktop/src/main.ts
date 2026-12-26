@@ -11,22 +11,18 @@ import {
   shell,
   Tray,
 } from "electron";
-import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { randomFreePort } from "./ports";
-import { writeEngineConfig } from "./desktop-config";
 import { createWebStorage, initializeWebStorage, setupWebStorageIpc } from "./web-storage";
 import { createDraftMedia, setupDraftMediaIpc } from "./draft-media";
 import { configureDesktopProfile, PRODUCT_NAME } from "./profile";
-import { appIcon, backendEntry, resolveEngineExecutable } from "./paths";
+import { appIcon, backendEntry, resolveDeviceExecutable } from "./paths";
 import { setupWindowsSandboxAccountIpc } from "./windows-sandbox-account";
 import {
-  spawnEngine,
   spawnBackend,
-  waitEngine,
   waitBackend,
   DESKTOP_LOOPBACK_HEADER,
   rejectOnEarlyExit,
@@ -61,20 +57,18 @@ let startupStarted = false;
 /**
  * Anywhere desktop app entry point.
  *
- * Startup sequence: allocate random ports -> the host generates the engine config from the current
- * deployment fields (userData) -> always spawn this app's own engine (never reuse an external
- * instance) -> wait until ready -> spawn the product backend -> wait until ready -> loadURL(the
- * backend, which serves the built frontend dist in production mode).
- * On exit, SIGTERM both child processes (the engine holds a SQLite flock and must release it).
+ * Startup sequence: allocate a random port -> spawn the product backend -> wait until ready ->
+ * loadURL(the backend, which serves the built frontend dist in production mode). The shell starts
+ * no engine: the backend starts this machine's engine itself, and owns its identity, database and
+ * lifecycle. No environment variable names an engine or a device program.
+ * On exit, SIGTERM the backend, which stops the engine it started.
  *
- * When the engine/backend exits immediately, the real captured child output goes into the error
+ * When the backend exits immediately, the real captured child output goes into the error
  * dialog — never a guessed cause.
  */
 
-let engineProc: ChildProcess | undefined;
 let backendProc: ChildProcess | undefined;
-// Runtime supervision: an unexpected exit after the engine/backend is ready -> backoff restart; when retries are exhausted a restart / quit dialog appears.
-let engineSupervisor: ChildSupervisor | undefined;
+// Runtime supervision: an unexpected exit after the backend is ready -> backoff restart; when retries are exhausted a restart / quit dialog appears.
 let backendSupervisor: ChildSupervisor | undefined;
 let mainWindow: BrowserWindow | null = null;
 let windowsTray: Tray | undefined;
@@ -391,7 +385,7 @@ const startupTask = app.whenReady().then(async () => {
       if (!appQuitting && (process.platform === "darwin" || windowsTray)) {
         event.preventDefault();
         mainWindow?.hide();
-      } else if (!quitApproved && engineProc && !startupGate.signal.aborted && !gaveUpDialogShown) {
+      } else if (!quitApproved && backendProc && !startupGate.signal.aborted && !gaveUpDialogShown) {
         event.preventDefault();
         appQuitting = false;
         if (!quitCheckPending) {
@@ -452,67 +446,25 @@ const startupTask = app.whenReady().then(async () => {
     browserGuestManager.startIdleSweep();
     console.log(`[desktop] 浏览器桥: http://127.0.0.1:${browserBridge.port}`);
 
-    // The desktop app owns both the executable choice and its loopback port for this launch.
-    const engineExecutable = await resolveEngineExecutable(app.isPackaged);
-    if (isWin) setupWindowsSandboxAccountIpc(ipcMain, mainWindow.webContents, productOrigin, engineExecutable);
-    let enginePort: number;
-    do {
-      enginePort = await startupGate.wait(randomFreePort());
-    } while (enginePort === backendPort);
-    const { configPath: engineConfig, sqlitePath, env: backendRegistrationEnv } = await startupTimings.measure("engine_config", () => writeEngineConfig(
-      app.getPath("userData"),
-      enginePort,
-    ));
-    console.log(`[desktop] 引擎配置: ${engineConfig} (port ${enginePort})`);
+    // The shell starts no engine. The backend starts this machine's engine itself and owns its
+    // identity, database and lifecycle; the one executable the shell still names is the Device its
+    // Windows sandbox account commands run.
+    if (isWin) {
+      const deviceExecutable = await startupGate.wait(startupTimings.measure("device_executable", () => resolveDeviceExecutable(app.isPackaged)));
+      setupWindowsSandboxAccountIpc(ipcMain, mainWindow.webContents, productOrigin, deviceExecutable);
+    }
     const backendEnvExtra: Record<string, string> = {
       ...(loopbackToken ? { ANYWHERE_DESKTOP_LOOPBACK_TOKEN: loopbackToken } : {}),
       // Only the backend receives the browser signing key. The engine reads its own keys from private JSON.
       ANYWHERE_DESKTOP_BROWSER_BRIDGE: `http://127.0.0.1:${browserBridge.port}`,
       ANYWHERE_DESKTOP_BROWSER_TOKEN: browserBridge.token,
-      ...backendRegistrationEnv,
-      // The source backend locates the matching Local Device beside the resolved Engine.
-      ...(!app.isPackaged ? { ANYWHERE_ENGINE_BIN: engineExecutable } : {}),
       // Source backend also runs with NODE_ENV=production: pin it to the desktop profile.
       ANYWHERE_PRODUCT_DATA_ROOT: app.getPath("userData"),
       ANYWHERE_LOCAL_DATA_ROOT: path.join(app.getPath("userData"), "devices", "local"),
     };
     await startupGate.wait(environmentReady);
     startupGate.assertActive();
-    // The packaged SDK is owned by the backend. Resolve the same copy in source and installed layouts.
-    const { upgradeEngineDatabase } = createRequire(backendEntry())("@anywhere-x/engine-runtime") as {
-      upgradeEngineDatabase(options: { executablePath: string; dataDir: string; sqlitePath: string }): Promise<void>;
-    };
-    await startupTimings.measure("engine_database", () => upgradeEngineDatabase({
-      executablePath: engineExecutable, dataDir: path.dirname(engineConfig), sqlitePath,
-    }));
-    startupGate.assertActive();
-    const launchEngine = () => {
-      const child = spawnEngine(engineExecutable, engineConfig, enginePort);
-      engineProc = child.proc;
-      return { ...child, ready: waitEngine(child, enginePort, startupGate.signal) };
-    };
-    const engine = await startupTimings.measure("engine_spawn", launchEngine);
-    await startupGate.wait(startupTimings.measure("engine_health", () => engine.ready));
-    console.log("[desktop] 引擎就绪");
-
-    // Attach supervision before backend bootstrap. Every replacement uses the same executable,
-    // config and fixed port, and must also publish the matching stdout readiness line.
-    engineSupervisor = new ChildSupervisor({
-      label: "engine",
-      respawn: () => {
-        const replacement = launchEngine();
-        void replacement.ready.catch(async (error: unknown) => {
-          if (startupGate.signal.aborted) return;
-          console.error("[desktop] 引擎重启未就绪:", error);
-          await terminate(replacement.proc);
-        }).catch(error => console.error("[desktop] 引擎重启清理失败:", error));
-        return replacement.proc;
-      },
-      onGiveUp: (info) => handleChildGaveUp("引擎", info),
-    });
-    engineSupervisor.watch(engine.proc);
-
-    const backend = await startupTimings.measure("backend_spawn", () => spawnBackend(enginePort, backendPort, backendEnvExtra));
+    const backend = await startupTimings.measure("backend_spawn", () => spawnBackend(backendPort, backendEnvExtra));
     backendProc = backend.proc;
     startupGate.assertActive();
     await startupGate.wait(startupTimings.measure("backend_health", () => Promise.race([waitBackend(backendPort, startupGate.signal, loopbackToken), rejectOnEarlyExit(backend, "产品后端")])));
@@ -524,7 +476,7 @@ const startupTask = app.whenReady().then(async () => {
     backendSupervisor = new ChildSupervisor({
       label: "backend",
       respawn: () => {
-        const s = spawnBackend(enginePort, backendPort, backendEnvExtra);
+        const s = spawnBackend(backendPort, backendEnvExtra);
         backendProc = s.proc;
         return s.proc;
       },
@@ -580,11 +532,10 @@ function handleChildGaveUp(
     `[desktop] ${component}进程反复退出（自动重启 ${info.restarts} 次仍失败，` +
       `code=${info.code} signal=${info.signal}），已停止自动重启`,
   );
-  // One side giving up is terminal: the other side stops restarting too (the dialog then guides a restart/quit of the whole app).
-  engineSupervisor?.stop();
+  // Giving up is terminal: supervision stops (the dialog then guides a restart/quit of the whole app).
   backendSupervisor?.stop();
   // Main-process dialog fallback: the change surface stays contained (the frontend is outside this desktop shell
-  // repo) and the user always has a clear action; when both processes give up one after the other, it shows once.
+  // repo) and the user always has a clear action; it shows once.
   if (gaveUpDialogShown) return;
   gaveUpDialogShown = true;
   void dialog
@@ -605,7 +556,8 @@ function handleChildGaveUp(
 
 /**
  * Exit cleanup (idempotent): stop supervision first (so an exit is not mistaken for a crash and restarted), then
- * SIGTERM -> wait 5s -> SIGKILL both child processes, and finally shut the browser bridge down.
+ * SIGTERM -> wait 5s -> SIGKILL the backend (which stops the engine it started), and finally shut
+ * the browser bridge down.
  */
 let shutdownPromise: Promise<void> | null = null;
 function ensureShutdown(): Promise<void> {
@@ -615,13 +567,12 @@ function ensureShutdown(): Promise<void> {
 
 async function shutdown(): Promise<void> {
   startupGate.stop();
-  engineSupervisor?.stop();
   backendSupervisor?.stop();
   // In-flight acquisitions record their handles before observing cancellation. Wait
   // for that boundary before collecting resources, so a late bridge/child cannot escape.
   if (startupStarted) await startupTask;
   await browserGuestManager?.destroyAll();
-  await Promise.all([terminate(backendProc), terminate(engineProc)]);
+  await terminate(backendProc);
   browserBridge?.close();
   await browserBridge?.closed;
   browserGuestManager?.stopIdleSweep();
