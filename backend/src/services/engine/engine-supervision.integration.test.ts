@@ -12,10 +12,14 @@ async function health(baseUrl: string): Promise<Health> {
 }
 
 const POLL_INTERVAL_MS = 50;
-const RECOVERY_DEADLINE_MS = 30_000;
+// A replacement normally reports readiness in one to two seconds. The deadline must also hold a
+// slow machine: the SDK gives one launch thirty seconds before it calls the attempt failed, and
+// the supervision then waits out a backoff step before the next, so the budget is two whole
+// attempts with room to spare rather than the time a healthy recovery takes.
+const RECOVERY_DEADLINE_MS = 90_000;
 
 /** Sample the health probe until it settles on the expected state; return every state seen on the way. */
-async function recover(baseUrl: string, killedPid: number): Promise<{ seen: string[]; final: Health }> {
+async function recover(baseUrl: string, killedPid: number, output: () => string = () => ""): Promise<{ seen: string[]; final: Health }> {
   const seen: string[] = [];
   const deadline = Date.now() + RECOVERY_DEADLINE_MS;
   for (;;) {
@@ -23,7 +27,7 @@ async function recover(baseUrl: string, killedPid: number): Promise<{ seen: stri
     if (seen.at(-1) !== current.engine.state) seen.push(current.engine.state);
     // Recovered means a different process is running and reported healthy, not merely a state word.
     if (current.engine.state === "healthy" && current.engine.pid !== null && current.engine.pid !== killedPid) return { seen, final: current };
-    if (Date.now() > deadline) throw new Error(`Engine did not recover: last ${JSON.stringify(current)}; states seen ${seen.join(" -> ")}`);
+    if (Date.now() > deadline) throw new Error(`Engine did not recover: last ${JSON.stringify(current)}; states seen ${seen.join(" -> ")}; backend output:\n${output()}`);
     await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
   }
 }
@@ -39,7 +43,7 @@ it("restarts the engine after it is killed, reporting degraded until a different
 
     // The engine dies the way a crash looks to the backend: no exit handshake, nothing graceful.
     process.kill(before.engine.pid!, "SIGKILL");
-    const { seen, final } = await recover(address.baseUrl, before.engine.pid!);
+    const { seen, final } = await recover(address.baseUrl, before.engine.pid!, fixture.output);
 
     expect(seen[0]).toBe("healthy");
     expect(seen).toContain("degraded");
@@ -48,7 +52,7 @@ it("restarts the engine after it is killed, reporting degraded until a different
     expect(final.engine.restarts).toBe(1);
     expect(await fixture.stop()).toBe(0);
   } finally { await fixture.cleanup(); }
-}, 60_000);
+}, 200_000);
 
 it("does not count a stop as a fault: the backend exits cleanly and starts no replacement", async () => {
   const fixture = createRustBackendFixture("supervision-stop-fixture");
@@ -63,7 +67,7 @@ it("does not count a stop as a fault: the backend exits cleanly and starts no re
     // Nothing the backend started is left behind holding the profile.
     expect(() => process.kill(before.engine.pid!, 0)).toThrow();
   } finally { await fixture.cleanup(); }
-}, 60_000);
+}, 200_000);
 
 // A second fault soon after the first is answered on the backoff, not at once: the first restart is
 // only the engine's own startup, the second waits a full second before it begins. What is asserted
@@ -78,13 +82,13 @@ it("answers a first exit at once and a second one after a backoff, recovering fr
     const first = await health(baseUrl);
     const firstKilledAt = Date.now();
     process.kill(first.engine.pid!, "SIGKILL");
-    const afterFirst = await recover(baseUrl, first.engine.pid!);
+    const afterFirst = await recover(baseUrl, first.engine.pid!, fixture.output);
     const firstRecoveredIn = Date.now() - firstKilledAt;
     expect(afterFirst.final.engine.restarts).toBe(1);
 
     const secondKilledAt = Date.now();
     process.kill(afterFirst.final.engine.pid!, "SIGKILL");
-    const afterSecond = await recover(baseUrl, afterFirst.final.engine.pid!);
+    const afterSecond = await recover(baseUrl, afterFirst.final.engine.pid!, fixture.output);
     const secondRecoveredIn = Date.now() - secondKilledAt;
     expect(afterSecond.final.engine.restarts).toBe(2);
     expect(afterSecond.final.engine.pid).not.toBe(afterFirst.final.engine.pid);
@@ -95,4 +99,49 @@ it("answers a first exit at once and a second one after a backoff, recovering fr
     expect(secondRecoveredIn - firstRecoveredIn).toBeGreaterThanOrEqual(BACKOFF_STEP_MS / 2);
     expect(await fixture.stop()).toBe(0);
   } finally { await fixture.cleanup(); }
-}, 90_000);
+}, 200_000);
+
+/** The product's own record of where its engine is, read over HTTP: what every session is bound to. */
+async function builtinEndpoint(baseUrl: string): Promise<string> {
+  const response = await fetch(`${baseUrl}/api/engine-connections`, { redirect: "error", signal: AbortSignal.timeout(2_000) });
+  if (!response.ok) throw new Error(`Connections answered ${response.status}`);
+  const body = await response.json() as { connections: { kind: string; endpoint: string }[] };
+  const builtin = body.connections.filter((connection) => connection.kind === "builtin_local");
+  if (builtin.length !== 1) throw new Error(`Expected one built-in connection, found ${builtin.length}`);
+  return builtin[0]!.endpoint;
+}
+
+/** Ask the engine at an address whether it is alive: the engine's own word, not the product's. */
+async function engineAliveAt(endpoint: string): Promise<boolean> {
+  const response = await fetch(`${endpoint}/healthz`, { redirect: "error", signal: AbortSignal.timeout(2_000) }).catch(() => undefined);
+  return Boolean(response?.ok);
+}
+
+it("a replacement is reached at its new address: the built-in connection follows the engine that is running", async () => {
+  const fixture = createRustBackendFixture("supervision-endpoint-fixture");
+  try {
+    await fixture.launch(true);
+    const { baseUrl } = fixture.address()!;
+    const before = await health(baseUrl);
+    const first = await builtinEndpoint(baseUrl);
+    expect(await engineAliveAt(first)).toBe(true);
+
+    process.kill(before.engine.pid!, "SIGKILL");
+    await recover(baseUrl, before.engine.pid!, fixture.output);
+
+    // The engine picks a new port each time, and the old one is gone with the process. The
+    // connection every session is bound to must name the engine that is running now: a product
+    // that reports healthy while its connection still points at a dead port serves nothing.
+    // Recovered means a different address is recorded there and an engine answers on it.
+    await expect.poll(async () => {
+      const current = await builtinEndpoint(baseUrl);
+      return current !== first && (await engineAliveAt(current));
+    }, { timeout: 5_000 }).toBe(true);
+    // Read the address back as a string: a poll matcher does not hand its subject back.
+    const reached = await builtinEndpoint(baseUrl);
+    expect(reached).not.toBe(first);
+    expect(await engineAliveAt(reached)).toBe(true);
+    expect(await engineAliveAt(first)).toBe(false);
+    expect(await fixture.stop()).toBe(0);
+  } finally { await fixture.cleanup(); }
+}, 200_000);

@@ -231,8 +231,14 @@ async function bootstrap(): Promise<void> {
   // Check product-side local identity evidence before the shared owner can publish keys.
   const profile = { initializeNewProfile, hasHistoricalData: hasLocalEngineProfileHistory(getDb()) };
   try {
-    const endpoint = await measureStartupPhase("embedded_engine", () => startEmbeddedEngine(profile));
-    await measureStartupPhase("builtin_engine_connection", () => initializeBuiltinEngineConnection(engineBackendServices(), { ...profile, endpoint, principal: { owner_user_id: defaultUserId(), authentication_mode: "trusted_local_single_user", principal_epoch: "1" } }));
+    // The built-in connection is the durable record every session is bound to, and the engine is
+    // reached at a new address each time it is started. So the connection is settled from inside
+    // the engine's own start - the first one and every replacement alike - rather than once here
+    // after it: a replacement must never leave the product pointing at an engine that is gone.
+    await measureStartupPhase("embedded_engine", () => startEmbeddedEngine({
+      profile,
+      onAddress: async endpoint => { await initializeBuiltinEngineConnection(engineBackendServices(), { ...profile, endpoint, principal: { owner_user_id: defaultUserId(), authentication_mode: "trusted_local_single_user", principal_epoch: "1" } }); },
+    }));
     const artifacts = process.env.ANYWHERE_DESKTOP_RUST_DEVICE_RUNTIME;
     if (artifacts && path.isAbsolute(artifacts) && HOST_BIND === "127.0.0.1") {
       configureSshDeviceHost({ rustArtifactDirectory: artifacts });

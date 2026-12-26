@@ -12,6 +12,7 @@ vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/
 vi.mock('@anywhere-x/device-protocol/v11', () => ({ DEVICE_OPERATION_GRANTS: ['mcp.open', 'terminal.resize'] }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: state.setUrl }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
+import { followAddress } from './runtime.test-support';
 import { localTransportMaterials } from './local-identity';
 import { writeEngineConfig } from '../../../../desktop/src/desktop-config';
 
@@ -33,7 +34,7 @@ for (const order of [['backend', 'desktop'], ['desktop', 'backend']] as const) {
     for (const launcher of [...order, ...order]) {
       let material: { transport: string; key: string; kid: string };
       if (launcher === 'backend') {
-        await startEmbeddedEngine({ initializeNewProfile: !baseline, hasHistoricalData: Boolean(baseline) });
+        await startEmbeddedEngine({ profile: { initializeNewProfile: !baseline, hasHistoricalData: Boolean(baseline) }, onAddress: followAddress });
         const server = state.start.mock.lastCall![0].config.server;
         // The product names the executable explicitly for both the offline upgrade and the start,
         // and never leaves the choice to an environment setting of the SDK.
@@ -81,7 +82,7 @@ it('both consumers refuse regeneration after the single record is lost beside en
   fs.writeFileSync(path.join(state.root, 'engine', 'engine.db'), 'existing engine data');
   fs.unlinkSync(path.join(state.root, 'engine', IDENTITY_FILE));
   expect(() => writeEngineConfig(state.root, 19235)).toThrowError(expect.objectContaining({ code: 'ENGINE_LOCAL_IDENTITY_UNRESOLVED' }));
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).rejects.toMatchObject({ code: 'ENGINE_LOCAL_IDENTITY_UNRESOLVED' });
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toMatchObject({ code: 'ENGINE_LOCAL_IDENTITY_UNRESOLVED' });
   expect(() => localTransportMaterials(state.root, { initializeNewProfile: true, hasHistoricalData: false })).toThrowError(expect.objectContaining({ code: 'ENGINE_LOCAL_TRANSPORT_UNRESOLVED' }));
   expect(state.start).not.toHaveBeenCalled();
   expect(fs.existsSync(path.join(state.root, 'engine', IDENTITY_FILE))).toBe(false);

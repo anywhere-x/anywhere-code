@@ -15,6 +15,7 @@ vi.mock('@anywhere-x/engine-runtime', async (importOriginal) => ({
 vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: (...args: unknown[]) => state.setUrl(...args) }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
+import { followAddress, freshStart } from './runtime.test-support';
 
 afterEach(async () => {
   await stopEmbeddedEngine();
@@ -27,7 +28,7 @@ it('gives the embedded engine its own SDK Local Runtime profile and explicit hos
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'embedded-local-config-'));
   state.start.mockResolvedValue({ baseUrl: 'http://127.0.0.1:19111', pid: 123 });
   state.stop.mockResolvedValue(undefined);
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).resolves.toBe('http://127.0.0.1:19111');
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).resolves.toBe('http://127.0.0.1:19111');
   expect(state.upgrade).toHaveBeenCalledWith({ executablePath: '/fixture/anywhere-engine', dataDir: path.join(state.root, 'engine'), sqlitePath: 'engine.db' });
   expect(state.upgrade.mock.invocationCallOrder[0]).toBeLessThan(state.start.mock.invocationCallOrder[0]);
   const options = state.start.mock.calls[0][0];
@@ -37,7 +38,7 @@ it('gives the embedded engine its own SDK Local Runtime profile and explicit hos
     scope: { operations: [...DEVICE_OPERATION_GRANTS], read_roots: [path.parse(state.root).root], write_roots: [path.parse(state.root).root], deny_roots: [], allow_unsandboxed: true },
   });
   expect(options.config.server.local_runtime.profile_dir).not.toContain('runtime-profiles');
-  await startEmbeddedEngine(); expect(state.start).toHaveBeenCalledOnce();
+  await startEmbeddedEngine(freshStart); expect(state.start).toHaveBeenCalledOnce();
   await stopEmbeddedEngine(); expect(state.stop).toHaveBeenCalledOnce();
 });
 
@@ -48,7 +49,7 @@ it('logs the SDK startup diagnostic without changing the startup failure', async
   state.start.mockRejectedValueOnce(failure);
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).rejects.toBe(failure);
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toBe(failure);
   expect(log.mock.calls).toEqual([[`[engine-runtime] ${diagnostic}`]]);
   expect(state.setUrl).not.toHaveBeenCalled();
 });
@@ -59,7 +60,7 @@ it('keeps a generic failure when the SDK reports no startup diagnostic', async (
   state.start.mockRejectedValueOnce(failure);
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).rejects.toBe(failure);
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toBe(failure);
   expect(log).not.toHaveBeenCalled();
   expect(state.setUrl).not.toHaveBeenCalled();
 });
@@ -71,7 +72,7 @@ it('does not pass an unclassified SDK error or its fields to startup logging', a
   }));
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).rejects.toThrow(/^The embedded engine could not start\.$/);
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toThrow(/^The embedded engine could not start\.$/);
   expect(log).not.toHaveBeenCalled();
   expect(state.setUrl).not.toHaveBeenCalled();
 });
@@ -79,7 +80,7 @@ it('does not pass an unclassified SDK error or its fields to startup logging', a
 it('never starts or publishes the engine after an offline upgrade failure', async () => {
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'embedded-upgrade-'));
   state.upgrade.mockRejectedValueOnce(new EngineStartupError('upgrade failed'));
-  await expect(startEmbeddedEngine({ initializeNewProfile: true, hasHistoricalData: false })).rejects.toThrow('upgrade failed');
+  await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toThrow('upgrade failed');
   expect(state.start).not.toHaveBeenCalled();
   expect(state.setUrl).not.toHaveBeenCalled();
 });

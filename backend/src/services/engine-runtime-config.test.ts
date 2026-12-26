@@ -23,7 +23,8 @@ vi.mock('../config', () => ({
 // Which executable is started is resolved elsewhere; here it is a fixed path the assertions can name.
 vi.mock('./engine/executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }))
 import { startEmbeddedEngine as startWithProfile, stopEmbeddedEngine } from './engine/runtime'
-const startEmbeddedEngine = () => startWithProfile({ initializeNewProfile: true, hasHistoricalData: false })
+import { followAddress } from './engine/runtime.test-support';
+const startEmbeddedEngine = () => startWithProfile({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })
 
 beforeEach(async () => {
   state.root = await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-engine-config-'))

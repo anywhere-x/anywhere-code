@@ -30,8 +30,10 @@ export interface EmbeddedEngineStatus { state: "starting" | "healthy" | "degrade
  * own journal on start, so nothing is replayed here. An exit the backend asked for, through
  * `stopEmbeddedEngine`, is not a fault and starts nothing.
  *
- * The engine picks its own port, so a replacement is reached at a new address: every start writes
- * it back through `setRuntimeEngineUrl`.
+ * The engine picks its own port, so a replacement is reached at a new address. Every start -
+ * the first one and each replacement alike - reports that address to the start's `onAddress`, and the
+ * product keeps everything bound to the engine in step with it there. Updating the in-memory
+ * `engineUrl` alone is not enough: the connection every session is bound to is a durable record.
  */
 const ENGINE_RESTART_MAX_DELAY_MS = 30_000;
 const ENGINE_STABLE_RUN_MS = 60_000;
@@ -43,18 +45,25 @@ let replacement: Promise<string> | undefined;
 /** Ends the wait of a caller that joined a replacement, when the product stops the engine meanwhile. */
 let abandonReplacement: ((reason: unknown) => void) | undefined;
 let restartTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** The engine's state as the backend sees it: a snapshot, which a later call may contradict. */
-export function embeddedEngineStatus(): EmbeddedEngineStatus {
-  return { state: status.state, restarts: status.restarts, pid: engine?.pid ?? null };
-}
-
 /**
  * Start this machine's engine with the persisted transport, master key and kid. The database is
  * upgraded offline first, by the same executable that is then started. A call while the engine is
  * running, or while a replacement is starting, joins that run instead of starting another.
  */
-export async function startEmbeddedEngine(profile: { initializeNewProfile: boolean; hasHistoricalData: boolean } = { initializeNewProfile: false, hasHistoricalData: true }): Promise<string> {
+/** The engine's state as the backend sees it: a snapshot, which a later call may contradict. */
+export function embeddedEngineStatus(): EmbeddedEngineStatus {
+  return { state: status.state, restarts: status.restarts, pid: engine?.pid ?? null };
+}
+
+/** What the first start and every replacement need. `onAddress` is told the engine's address each time one is running. */
+export interface EmbeddedEngineStart {
+  profile: { initializeNewProfile: boolean; hasHistoricalData: boolean };
+  /** Settles what is bound to the engine's address - the durable connection - before the engine is called healthy. */
+  onAddress: (address: string) => Promise<void>;
+}
+
+export async function startEmbeddedEngine(start: EmbeddedEngineStart): Promise<string> {
+  const { profile, onAddress } = start;
   if (engine) return engine.baseUrl;
   if (replacement) return replacement;
   if (status.state === "stopped") status.state = "starting";
@@ -73,13 +82,14 @@ export async function startEmbeddedEngine(profile: { initializeNewProfile: boole
   if (store?.type === "sqlite" && typeof sqlitePath === "string" && sqlitePath && sqlitePath !== ":memory:") {
     await upgradeEngineDatabase({ executablePath, dataDir, sqlitePath });
   }
-  return startAndSupervise({ executablePath, dataDir, components, identity });
+  return startAndSupervise({ executablePath, dataDir, components, identity, onAddress });
 }
 
 /** What one launch of the engine needs. The identity in it is this process's own, settled once. */
 interface EngineLaunch {
   executablePath: string; dataDir: string; components: Record<string, unknown>;
   identity: ReturnType<typeof localEngineIdentity>;
+  onAddress: (address: string) => Promise<void>;
 }
 
 /** Start the engine once and keep it alive; the same launch is what a restart repeats. */
@@ -89,8 +99,22 @@ async function startAndSupervise(launch: EngineLaunch): Promise<string> {
   engine = started;
   status.state = "healthy";
   console.log(`[engine-runtime] engine started: ${started.baseUrl} (pid: ${started.pid}; data: ${launch.dataDir})`);
-  // The engine picks a free port each time, so a replacement is reached at a new address.
+  // The engine picks a free port each time, so a replacement is reached at a new address. The
+  // product's own record of the engine is settled before the engine is called healthy: a caller
+  // told the engine is healthy must be able to reach it through the product.
   setRuntimeEngineUrl(started.baseUrl);
+  try {
+    await launch.onAddress(started.baseUrl);
+  } catch (error) {
+    // The engine runs, but nothing can reach it through the product: that is a fault like any
+    // other, and takes the same replacement path as an engine that will not come up. The engine
+    // is stopped first so that the next start is not a second process on the same data.
+    status.state = "degraded";
+    engine = null;
+    console.error(`[engine-runtime] the product could not follow the engine to ${started.baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
+    await stopEngine(started).catch(() => {});
+    throw error;
+  }
   // The engine may have exited between its readiness line and now: observe reports that at once,
   // and it is then the one that says the engine is degraded.
   observe(started, own, () => startAndSupervise(launch));
