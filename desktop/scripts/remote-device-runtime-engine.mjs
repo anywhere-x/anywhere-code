@@ -4,9 +4,17 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  assertSameLocalPairing, protocolContractsPath, readPublishedDeviceProtocol,
+  assertSameLocalPairing, protocolContractsPath, protocolIdentityOf, readPublishedDeviceProtocol,
   sha256, verifyFileSha256,
 } from './device-artifact-common.mjs';
+import { DEVICE_PROTOCOL_VERSION } from '@anywhere-x/device-protocol';
+
+/**
+ * The protocol identity everywhere in this module is the shared module's: `{ protocol_version,
+ * local_ipc_version }`, two whole numbers, named as every manifest names them. A contract that changes
+ * raises its version (DV-26), so the version alone says which contract it is; no hash of the contract
+ * documents identifies anything.
+ */
 
 const readJson = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const digestPattern = /^[a-f0-9]{64}$/;
@@ -79,21 +87,24 @@ export async function readEngineSource(product, { platform = process.platform, a
   if (path.resolve(resolved) !== path.resolve(engine.file)) {
     throw new Error(`${engineEntryPackage} 解析到的可执行文件与平台包不一致：${resolved} ≠ ${engine.file}`);
   }
-  // The Device's own manifest states the protocol it speaks. An App that ships this Device starts a local
-  // `local-ipc` child, so the private frame pairing is required here, at packaging, not discovered later.
-  const { protocol_version: protocolVersion, contract_digest: contractDigest,
-    local_ipc_version: localIpcVersion, local_frame_digest: localFrameDigest } = device.manifest.device_protocol ?? {};
-  if (protocolVersion !== 11 || !digestPattern.test(contractDigest ?? '')) {
-    throw new Error(`${device.packageName} 缺少有效的 Device v11 协议摘要`);
-  }
-  if (!Number.isSafeInteger(localIpcVersion) || localIpcVersion < 1 || !digestPattern.test(localFrameDigest ?? '')) {
-    throw new Error(`${device.packageName} 缺少本机 IPC 版本或帧摘要`);
+  // The Device's own manifest states the protocol it speaks, both versions. The shared reader refuses a
+  // missing or non-integer one, so the identity is whole or this throws. An App that ships this Device
+  // starts a local `local-ipc` child, so the private frame pairing is required here, at packaging, not
+  // discovered later.
+  let protocol;
+  try { protocol = protocolIdentityOf(device.manifest); }
+  // Name the package and what its manifest lacks in the one message a release prints.
+  catch (cause) { throw new Error(`${device.packageName} 的清单没有声明完整的设备协议身份（${cause.message}）`, { cause }); }
+  // This Device is the one this release ships, so it must speak the protocol this build declares. The
+  // version comes from the published protocol package, never restated here.
+  if (protocol.protocol_version !== DEVICE_PROTOCOL_VERSION) {
+    throw new Error(`${device.packageName} 声明的 Device 协议版本 v${protocol.protocol_version} 与本构建的 v${DEVICE_PROTOCOL_VERSION} 不一致`);
   }
   return {
     platform, arch,
     engine: { file: engine.file, sha256: engine.sha256, version: engine.version },
     device: { file: device.file, sha256: device.sha256, version: device.version },
-    protocol: { protocolVersion, contractDigest, localIpcVersion, localFrameDigest },
+    protocol,
   };
 }
 
@@ -103,10 +114,7 @@ export function releaseEngineManifest({ platform, arch, engine, device, protocol
     schema_version: 1, platform, arch,
     engine: { path: `bin/${engineEntry}`, version: engine.version, sha256: engine.sha256 },
     device: { path: `bin/${deviceEntry}`, version: device.version, sha256: device.sha256 },
-    device_protocol: {
-      protocol_version: protocol.protocolVersion, contract_digest: protocol.contractDigest,
-      local_ipc_version: protocol.localIpcVersion, local_frame_digest: protocol.localFrameDigest,
-    },
+    device_protocol: { protocol_version: protocol.protocol_version, local_ipc_version: protocol.local_ipc_version },
   };
 }
 
@@ -127,6 +135,10 @@ const macCpuType = { arm64: 0x0100000c, x64: 0x01000007 };
 const elfMachine = { arm64: 183, x64: 62 };
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+/** Whether a value is a whole number of 1 or more, as each version of a protocol identity must be. */
+function wholeVersion(value) {
+  return Number.isSafeInteger(value) && value >= 1;
+}
 
 async function resolveArtifactFile(directory, relative, binaryName) {
   const parts = typeof relative === 'string' ? relative.split('/') : [];
@@ -158,18 +170,27 @@ export async function readNativeEngineArtifacts(manifestPath, { platform, arch, 
   if (manifest?.schema_version !== 1 || manifest.platform !== platform || manifest.arch !== arch) {
     throw new Error(`Rust 产物 manifest 需要 schema_version 1 和目标 ${platform}/${arch}：${manifestPath}`);
   }
-  const { protocol_version: protocolVersion, contract_digest: contractDigest } = manifest.device_protocol ?? {};
-  if (protocolVersion !== 11 || typeof contractDigest !== 'string' || !digestPattern.test(contractDigest)) {
-    throw new Error(`Rust 产物 manifest 缺少 Device v11 协议摘要：${manifestPath}`);
+  // The protocol is identified by its two versions, never by a hash of the contract documents. The
+  // protocol version must always be a whole number of 1 or more, and a missing one is a refusal, never a
+  // skip. Only the two versions are read: should an older archive still carry a digest field, it takes no
+  // part in the identity and decides nothing.
+  const stated = manifest.device_protocol;
+  if (!wholeVersion(stated?.protocol_version)) {
+    throw new Error(`Rust 产物 manifest 缺少有效的 Device 协议版本：${manifestPath}`);
   }
   // An App that ships this Device starts a local `local-ipc` child, so the manifest must also state
-  // the private frame identity. This is required here, at the packaging step, not discovered later by
+  // the private frame's own version. This is required here, at the packaging step, not discovered later by
   // the bundle self-test: a missing field is refused rather than quietly compared as undefined.
-  const { local_ipc_version: localIpcVersion, local_frame_digest: localFrameDigest } = manifest.device_protocol ?? {};
-  if (requireLocalPairing) {
-    if (!Number.isSafeInteger(localIpcVersion) || localIpcVersion < 1) throw new Error(`Rust 产物 manifest 缺少本机 IPC 版本：${manifestPath}`);
-    if (typeof localFrameDigest !== 'string' || !digestPattern.test(localFrameDigest)) throw new Error(`Rust 产物 manifest 缺少本机 IPC 帧摘要：${manifestPath}`);
+  if (requireLocalPairing && !wholeVersion(stated?.local_ipc_version)) {
+    throw new Error(`Rust 产物 manifest 缺少有效的本机 IPC 版本：${manifestPath}`);
   }
+  // The identity is whatever whole versions the manifest states, and nothing else. Should it carry a frame
+  // version that is not a whole number, that is refused here too rather than handed on as a value.
+  if (stated?.local_ipc_version !== undefined && !wholeVersion(stated.local_ipc_version)) {
+    throw new Error(`Rust 产物 manifest 的本机 IPC 版本无效：${manifestPath}`);
+  }
+  const expectedProtocol = { protocol_version: stated.protocol_version,
+    ...(stated.local_ipc_version === undefined ? {} : { local_ipc_version: stated.local_ipc_version }) };
   const files = {};
   for (const kind of kinds) {
     const entry = manifest[kind];
@@ -180,11 +201,7 @@ export async function readNativeEngineArtifacts(manifestPath, { platform, arch, 
     files[kind] = await resolveArtifactFile(path.dirname(manifestPath), entry.path, name);
     await verifyFileSha256(files[kind], entry.sha256);
   }
-  return { manifest, files, expectedProtocol: {
-    protocolVersion, contractDigest,
-    ...(localIpcVersion === undefined && localFrameDigest === undefined ? {}
-      : { localIpcVersion, localFrameDigest }),
-  } };
+  return { manifest, files, expectedProtocol };
 }
 
 async function assertMacExecutable(file, arch) {

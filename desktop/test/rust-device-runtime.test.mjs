@@ -22,8 +22,10 @@ import {
 // is the separate entry `test:rust-device-runtime-real` (rust-device-runtime.real.test.mjs), which
 // needs a genuine artifact and fails on purpose without one.
 
-const protocol = { protocolVersion: 11, contractDigest: 'a'.repeat(64) };
-const otherProtocol = { protocolVersion: 11, contractDigest: 'c'.repeat(64) };
+// The protocol is identified by two versions; nothing is identified by a hash of the contract documents.
+// `otherProtocol` is another protocol: another protocol version, the same frame version.
+const protocol = { protocol_version: 1, local_ipc_version: 1 };
+const otherProtocol = { ...protocol, protocol_version: protocol.protocol_version + 1 };
 const unavailable = { code: 'SSH_DEVICE_ARTIFACT_UNAVAILABLE' };
 const incompatible = { code: 'SSH_DEVICE_ARTIFACT_INCOMPATIBLE' };
 
@@ -59,7 +61,7 @@ async function producer(t, { bytes = elfExecutable(), declared = protocol, arch 
   await fs.writeFile(executable, machine === undefined ? bytes : elfExecutable({ machine }), { mode: 0o755 });
   const manifest = { schema_version: 1, platform: 'linux', arch,
     device: { path: devicePath, version: '0.1.0', sha256: await sha256(executable) },
-    device_protocol: { protocol_version: declared.protocolVersion, contract_digest: declared.contractDigest } };
+    device_protocol: { ...declared } };
   await fs.writeFile(path.join(source, nativeEngineManifestName), JSON.stringify(manifest, null, 2) + '\n');
   return { directory, source, out: path.join(directory, 'out'), manifest, executable };
 }
@@ -80,8 +82,23 @@ test('the Rust Device package is a second resource with two members, and its dig
   assert.equal(built.profile, profile);
   assert.equal(built.devicePath, 'bin/anywhere-device');
   assert.equal(built.deviceSha256, f.manifest.device.sha256, 'the executable is the one the producer verified');
-  assert.equal(built.protocolVersion, 11);
-  assert.equal(built.contractDigest, protocol.contractDigest);
+  // The outer manifest file names the versions in camel case, because the product backend reads them so;
+  // their values are the producer's, and no digest is written.
+  assert.equal(built.protocolVersion, protocol.protocol_version);
+  assert.equal(built.localIpcVersion, protocol.local_ipc_version);
+  assert.equal(Object.hasOwn(built, 'contractDigest'), false, 'the manifest states no digest');
+  assert.equal(Object.hasOwn(built, 'localFrameDigest'), false, 'the manifest states no digest');
+  const written = JSON.parse(await fs.readFile(path.join(f.out, manifestName), 'utf8'));
+  // Exactly these fields and no others: the product backend's readRustDeviceArtifact reads each of them, and
+  // nothing states a digest.
+  assert.deepEqual(Object.keys(written).sort(), ['arch', 'archive', 'devicePath', 'deviceSha256', 'deviceVersion',
+    'localIpcVersion', 'minimumGlibc', 'platform', 'profile', 'protocolVersion', 'schemaVersion', 'sha256', 'target'].sort());
+  // What the backend requires of the manifest it reads, and the compatibility rule it applies to the protocol.
+  assert.equal(written.schemaVersion, 1);
+  assert.equal(written.profile, 'rust-device');
+  for (const field of ['target', 'archive', 'platform', 'arch', 'minimumGlibc', 'devicePath', 'deviceVersion', 'deviceSha256', 'sha256']) {
+    assert.notEqual(written[field], undefined, `${field} is required by the product backend`);
+  }
   assert.equal(built.minimumGlibc, '2.28');
   assert.deepEqual((await fs.readdir(f.out)).sort(), [archiveName, manifestName].sort(), 'nothing but the pair is published, no .building- left');
 
@@ -152,13 +169,33 @@ test('a package is refused, as UNAVAILABLE, when its bytes, members or own manif
   { const manifest = await outerManifest(d); manifest.devicePath = 'anywhere-device'; await writeOuterManifest(d, manifest); }
   await assert.rejects(readRustDeviceRuntime(d), /incompatible Rust Device manifest/);
 
-  d = await copyPackage(f.out, 'not-v11');
-  { const manifest = await outerManifest(d); manifest.protocolVersion = 10; await writeOuterManifest(d, manifest); }
-  await assert.rejects(readRustDeviceRuntime(d), /valid v11 protocol identity/);
+  // An outer manifest must state a whole identity. A version that is missing or not a whole number of 1 or
+  // more is refused as malformed, whichever version it is.
+  for (const [field, value] of [['protocolVersion', undefined], ['protocolVersion', 0], ['protocolVersion', 1.5],
+    ['localIpcVersion', undefined], ['localIpcVersion', 0], ['localIpcVersion', 'x']]) {
+    d = await copyPackage(f.out, `not-a-version-${field}-${String(value)}`);
+    const manifest = await outerManifest(d);
+    if (value === undefined) delete manifest[field]; else manifest[field] = value;
+    await writeOuterManifest(d, manifest);
+    await assert.rejects(readRustDeviceRuntime(d), /lacks a valid protocol identity/);
+  }
+  // A digest identifies nothing. An outer manifest that offers only digests is one without its versions.
+  d = await copyPackage(f.out, 'digests-only');
+  { const manifest = await outerManifest(d);
+    delete manifest.protocolVersion; delete manifest.localIpcVersion;
+    manifest.contractDigest = 'a'.repeat(64); manifest.localFrameDigest = 'b'.repeat(64);
+    await writeOuterManifest(d, manifest); }
+  await assert.rejects(readRustDeviceRuntime(d), /lacks a valid protocol identity/);
 
-  d = await copyPackage(f.out, 'outer-lies-about-protocol');
-  { const manifest = await outerManifest(d); manifest.contractDigest = otherProtocol.contractDigest; await writeOuterManifest(d, manifest); }
-  await assert.rejects(readRustDeviceRuntime(d), /protocol inside the archive differs from the outer manifest/);
+  // A whole identity, but another one than the executable inside the archive states: the package disagrees
+  // with itself, on either version.
+  d = await copyPackage(f.out, 'outer-lies-about-protocol-version');
+  { const manifest = await outerManifest(d); manifest.protocolVersion = otherProtocol.protocol_version; await writeOuterManifest(d, manifest); }
+  await assert.rejects(readRustDeviceRuntime(d), /protocol inside the archive differs from the outer manifest.*protocol_version/);
+
+  d = await copyPackage(f.out, 'outer-lies-about-frame-version');
+  { const manifest = await outerManifest(d); manifest.localIpcVersion = otherProtocol.local_ipc_version + 1; await writeOuterManifest(d, manifest); }
+  await assert.rejects(readRustDeviceRuntime(d), /protocol inside the archive differs from the outer manifest.*local_ipc_version/);
 
   d = await copyPackage(f.out, 'symlinked-manifest');
   await fs.rm(path.join(d, manifestName));
@@ -177,7 +214,8 @@ test('a self-consistent package of another protocol is INCOMPATIBLE only against
   await assert.rejects(fs.lstat(f.out), { code: 'ENOENT' }, 'a refused build publishes nothing');
 
   const built = await buildRustDeviceRuntime({ source: f.source, out: f.out, expectedProtocol: otherProtocol });
-  assert.equal(built.contractDigest, otherProtocol.contractDigest);
+  assert.equal(built.protocolVersion, otherProtocol.protocol_version);
+  assert.equal(built.localIpcVersion, otherProtocol.local_ipc_version);
   await assert.rejects(readRustDeviceArtifact(f.out, { expectedProtocol: protocol }), incompatible);
   // With no protocol declared the package is judged on its own consistency, exactly like the Node entry.
   assert.equal((await readRustDeviceArtifact(f.out)).digest, built.sha256);

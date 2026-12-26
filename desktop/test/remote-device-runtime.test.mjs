@@ -7,8 +7,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { protocolContractsPath, protocolManifestPath, sha256 } from '../scripts/device-artifact-common.mjs';
+import { DEVICE_PROTOCOL_VERSION } from '@anywhere-x/device-protocol';
 import { prepareProductionInstall } from '../scripts/production-lock.mjs';
-import { readEngineSource, readPackagedEngineProtocol, releaseEngineManifest, validateNativeEngineArtifacts } from '../scripts/remote-device-runtime-engine.mjs';
+import { readEngineSource, readNativeEngineArtifacts, readPackagedEngineProtocol, releaseEngineManifest } from '../scripts/remote-device-runtime-engine.mjs';
 import { buildRustDeviceRuntime, resourceDirectory as rustDeviceResourceDirectory } from '../scripts/rust-device-runtime-artifact.mjs';
 
 // The Rust Engine and Device come from the npm platform packages installed under backend/node_modules. These
@@ -16,48 +17,79 @@ import { buildRustDeviceRuntime, resourceDirectory as rustDeviceResourceDirector
 // the production lock that keeps SDK entries on the registry, and the per-entry packaging CLI. Nothing here
 // reads a source tree or runs a compiler.
 const scripts = path.resolve(import.meta.dirname, '../scripts');
-// json-canonicalize is a dependency of the installed @anywhere-x/device-protocol: resolved through the product.
-const { canonicalize } = createRequire(createRequire(path.resolve(import.meta.dirname, '../../backend/package.json')).resolve('@anywhere-x/device-protocol'))('json-canonicalize');
+// Where this checkout installed the published packages, relative to this test file: the source a sandbox copies
+// the protocol package from, so it compares against the published version and never a fixture number.
+const installedModules = path.resolve(import.meta.dirname, '../node_modules');
 
 async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
 }
-async function writeContracts(directory, { identityDirectory = directory, documents = engineContracts, omit, local = false } = {}) {
-  for (const [name, file] of Object.entries(contractFiles)) {
-    if (name !== omit) await writeJson(path.join(name === 'identity' ? identityDirectory : directory, file), documents[name]);
-  }
-  if (local) await writeJson(path.join(directory, 'device-local-frame.schema.json'), frameContract);
+// The protocol version a contracts tree's operations schema declares: the one place it is stated per tree.
+const declaredProtocolVersion = documents => documents.operations.$defs.identity_handshake.properties.protocol_version.const;
+// Write a contracts directory whose schema documents declare their protocol version, and optionally the
+// private stdio frame contract declaring that same version with the fixture's frame version, so a tree is
+// always self-consistent. `local` defaults to the frame pairing: every fixture here is a local (App-shipped)
+// artifact unless it says otherwise.
+async function writeContracts(directory, { documents = engineContracts, local = false } = {}) {
+  for (const [name, file] of Object.entries(contractFiles)) await writeJson(path.join(directory, file), documents[name]);
+  if (local) await writeJson(path.join(directory, 'device-local-frame.schema.json'), frameContractFor(documents));
 }
+/** The frame schema of a contracts tree: its protocol version, and the fixture's frame version. */
+const frameContractFor = documents => ({ 'x-local-binding': { ipc_version: fixtureIpcVersion, protocol_version: declaredProtocolVersion(documents) },
+  $defs: { local_ready: { properties: { ipc_version: { const: fixtureIpcVersion } } } } });
 
 const contractFiles = {
   authorization: 'device-authorization.schema.json',
   operations: 'device-operations.schema.json',
   identity: 'deployment-identity.schema.json',
 };
+// The protocol is identified by two versions, and a contract that changes raises its version (DV-26): so the
+// fixture states the version through the schema document that owns it, never through a digest of anything.
+// The platform packages a release ships must speak the protocol this build declares, so the default fixture
+// is THAT protocol (its version read from the published package, not restated); `previousProtocol` below is
+// another one, for everything that must be refused.
+const fixtureProtocolVersion = DEVICE_PROTOCOL_VERSION;
+const fixtureIpcVersion = 3;
 const engineContracts = {
   authorization: { type: 'object', properties: { '2': { enum: ['二', '一'] }, '10': { type: 'number', minimum: 0.25 } } },
-  operations: { $defs: { identity_handshake: { type: 'object', properties: { protocol_version: { const: 11 } } } } },
+  operations: { $defs: { identity_handshake: { type: 'object', properties: { protocol_version: { const: fixtureProtocolVersion } } } } },
   identity: { title: 'Fixture deployment identity', type: 'object', properties: { device_id: { type: 'string' } } },
 };
-const previousContracts = { ...engineContracts, identity: { ...engineContracts.identity, required: ['device_id'] } };
-// The private stdio frame contract. The App starts this Device locally, so the fixture ships the
-// frame schema beside the three HTTP contracts; its digest is computed here exactly as the product
-// reader computes it (canonical JSON over the whole schema document), never copied from the real tree.
-const frameContract = { 'x-local-binding': { ipc_version: 3 }, $defs: { local_ready: { properties: { ipc_version: { const: 3 } } } } };
-const fixtureFrame = {
-  localIpcVersion: frameContract['x-local-binding'].ipc_version,
-  localFrameDigest: createHash('sha256').update(canonicalize(frameContract)).digest('hex'),
-};
-const protocolFor = contracts => ({ protocolVersion: 11, contractDigest: createHash('sha256').update(canonicalize(contracts)).digest('hex') });
-const fixtureProtocol = protocolFor(engineContracts);
-const previousProtocol = protocolFor(previousContracts);
-// `local` defaults to the frame pairing: every fixture here is a local (App-shipped) artifact unless it
-// says otherwise. The public remote archive fixture calls this with `local: false` and stays two-field.
-const protocolManifest = ({ protocolVersion, contractDigest }, { local = true } = {}) => ({
-  protocol_version: protocolVersion, contract_digest: contractDigest,
-  ...(local ? { local_ipc_version: fixtureFrame.localIpcVersion, local_frame_digest: fixtureFrame.localFrameDigest } : {}),
+// A contract tree of ANOTHER protocol: its operations schema declares the next protocol version.
+const previousContracts = { ...engineContracts, operations: { $defs: { identity_handshake: { type: 'object',
+  properties: { protocol_version: { const: fixtureProtocolVersion + 1 } } } } } };
+/** The identity of this fixture's protocol, in the shared module's spelling. */
+const fixtureProtocol = { protocol_version: fixtureProtocolVersion, local_ipc_version: fixtureIpcVersion };
+/** Another protocol: the same frame version, another protocol version. */
+const previousProtocol = { protocol_version: fixtureProtocolVersion + 1, local_ipc_version: fixtureIpcVersion };
+const protocolManifest = ({ protocol_version, local_ipc_version }, { local = true } = {}) => ({
+  protocol_version, ...(local ? { local_ipc_version } : {}),
 });
+
+/**
+ * Copy one installed package and its whole dependency closure from `from` into `to`, each to where npm
+ * installed it under `from` (hoisted or nested), reading the dependency names from each package's own
+ * manifest rather than from a list kept here.
+ */
+async function installPackageClosure(from, to, name) {
+  const installed = [];
+  const visit = async (packageName, parentDirectory) => {
+    let directory = path.join(parentDirectory, 'node_modules', packageName);
+    if (!await fs.lstat(path.join(directory, 'package.json')).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
+      // npm may have hoisted it to an ancestor: resolve it the way Node would from the parent package.
+      directory = path.dirname(createRequire(path.join(parentDirectory, 'package.json')).resolve(`${packageName}/package.json`));
+    }
+    if (installed.includes(directory)) return;
+    installed.push(directory);
+    const target = path.join(to, path.relative(from, directory));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.cp(directory, target, { recursive: true, dereference: true });
+    const manifest = JSON.parse(await fs.readFile(path.join(directory, 'package.json'), 'utf8'));
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) await visit(dependency, directory);
+  };
+  await visit(name, path.join(from, '..'));
+}
 
 // A Linux x64 executable the producers' own ELF checks accept: the header, a program header table, and a
 // PT_LOAD segment with PF_X that holds the entry point. `marker` only changes bytes the checks never read,
@@ -100,8 +132,7 @@ async function productWithPlatformPackages(t, { engine = {}, device = {} } = {})
   t.after(() => fs.rm(product, { recursive: true, force: true }));
   const scope = path.join(product, 'backend', 'node_modules', '@anywhere-x');
   const suffix = platform === 'win32' ? '.exe' : '';
-  const protocol = { protocol_version: fixtureProtocol.protocolVersion, contract_digest: fixtureProtocol.contractDigest,
-    local_ipc_version: fixtureFrame.localIpcVersion, local_frame_digest: fixtureFrame.localFrameDigest };
+  const protocol = { ...fixtureProtocol };
   const publish = async (role, entryPackage, edit = {}) => {
     const name = `@anywhere-x/${entryPackage}-${platform}-${arch}`;
     const directory = path.join(scope, `${entryPackage}-${platform}-${arch}`);
@@ -161,8 +192,9 @@ const ENGINE_ENTRY_RESOLVER = [
 ].join('\n');
 
 // A real rust-device-runtime package built from ELF fixture bytes, for the desktop CLI checks.
-async function rustPackageFixture(directory, { tamper = false, contract, marker } = {}) {
-  const name = tamper ? 'rust-package-tampered' : contract ? 'rust-package-foreign' : 'rust-package';
+// `protocol` builds a package for ANOTHER protocol (another protocol version), which is what makes it foreign.
+async function rustPackageFixture(directory, { tamper = false, protocol, marker } = {}) {
+  const name = tamper ? 'rust-package-tampered' : protocol ? 'rust-package-foreign' : 'rust-package';
   const out = path.join(directory, name);
   await fs.rm(out, { recursive: true, force: true });
   const source = path.join(directory, `${name}-source`);
@@ -173,11 +205,11 @@ async function rustPackageFixture(directory, { tamper = false, contract, marker 
   await fs.writeFile(executable, bytes, { mode: 0o755 });
   // The producer's inner manifest declares the SAME protocol the package is built for, so a "foreign" package is
   // self-consistent (its own manifest, archive and protocol agree) and is refused only against this build's protocol.
-  const declaredProtocol = contract ? { protocolVersion: 11, contractDigest: contract } : fixtureProtocol;
+  const declaredProtocol = protocol ?? fixtureProtocol;
   await writeJson(path.join(source, 'manifest.json'), {
     schema_version: 1, platform: 'linux', arch: 'x64',
     device: { path: 'bin/anywhere-device', version: '0.1.0', sha256: await sha256(executable) },
-    device_protocol: { protocol_version: 11, contract_digest: declaredProtocol.contractDigest },
+    device_protocol: { ...declaredProtocol },
   });
   await buildRustDeviceRuntime({ source, out, expectedProtocol: declaredProtocol });
   if (tamper) await fs.appendFile(path.join(out, 'linux-x64-glibc.tar.gz'), Buffer.from([0]));
@@ -189,7 +221,7 @@ test('packaged SDK copies must agree with the native engine and with their own m
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-packaged-pairing-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const app = path.join(directory, 'app');
-  const expectedProtocol = { ...fixtureProtocol, ...fixtureFrame };
+  const expectedProtocol = { ...fixtureProtocol };
   const moduleRoots = [app, path.join(app, 'backend')];
   for (const root of moduleRoots) {
     await writeContracts(path.join(root, protocolContractsPath), { local: true });
@@ -199,13 +231,35 @@ test('packaged SDK copies must agree with the native engine and with their own m
   for (const root of moduleRoots) {
     const published = path.join(root, protocolManifestPath);
     const contracts = path.join(root, protocolContractsPath);
+    // A manifest must state what its own schema documents state. One that still claims this protocol while its
+    // operations schema declares another version is refused as self-contradictory, before any comparison.
     await writeContracts(contracts, { documents: previousContracts, local: true });
-    await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /重算摘要与包内 manifest 不一致/);
+    await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /契约声明的协议版本（\d+）与 manifest（\d+）不一致/);
+    // Self-consistent, but another protocol: the published SDK does not pair with the engine this App ships.
     await writeJson(published, protocolManifest(previousProtocol));
     await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /已发布的 SDK 与内置引擎的设备协议不一致/);
+    // The frame contract is cross-checked the same way: manifest and operations schema agree, but the frame
+    // schema declares another protocol version.
+    await writeContracts(contracts, { local: false });
+    await writeJson(published, protocolManifest(fixtureProtocol));
+    await writeJson(path.join(contracts, 'device-local-frame.schema.json'),
+      { 'x-local-binding': { ipc_version: fixtureIpcVersion, protocol_version: fixtureProtocolVersion + 1 }, $defs: { local_ready: { properties: {} } } });
+    await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /设备帧契约声明的版本（协议 \d+，IPC \d+）与 manifest（协议 \d+，IPC \d+）不一致/);
+    // ... and one that declares another frame version.
+    await writeJson(path.join(contracts, 'device-local-frame.schema.json'),
+      { 'x-local-binding': { ipc_version: fixtureIpcVersion + 1, protocol_version: fixtureProtocolVersion }, $defs: { local_ready: { properties: {} } } });
+    await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /设备帧契约声明的版本/);
+    // The same protocol version, another frame version, and self-consistent about it (frame schema and
+    // manifest agree): still not the protocol this App ships, on the frame version.
+    await writeContracts(contracts, { local: true });
+    await writeJson(path.join(contracts, 'device-local-frame.schema.json'), { 'x-local-binding': { ipc_version: fixtureIpcVersion + 1, protocol_version: fixtureProtocolVersion },
+      $defs: { local_ready: { properties: {} } } });
+    await writeJson(published, protocolManifest({ ...fixtureProtocol, local_ipc_version: fixtureIpcVersion + 1 }));
+    await assert.rejects(readPackagedEngineProtocol(app, expectedProtocol), /已发布的 SDK 与内置引擎的设备协议不一致.*local_ipc_version 实际 \d+ 预期 \d+/);
     await writeContracts(contracts, { local: true });
     await writeJson(published, protocolManifest(fixtureProtocol));
   }
+  assert.deepEqual(await readPackagedEngineProtocol(app, expectedProtocol), expectedProtocol, 'the restored copies pair again');
 });
 
 test('registry SDK entries keep their production lock and cannot point back to the checkout', async t => {
@@ -239,8 +293,7 @@ test('readEngineSource takes the Engine and Device from the two platform package
   assert.equal(source.device.sha256, world.devicePackage.manifest.device.sha256);
   assert.notEqual(source.engine.sha256, source.device.sha256, 'the two programs are told apart');
   assert.equal(source.engine.version, '0.1.0');
-  assert.deepEqual({ ...source.protocol }, { protocolVersion: 11, contractDigest: fixtureProtocol.contractDigest,
-    localIpcVersion: fixtureFrame.localIpcVersion, localFrameDigest: fixtureFrame.localFrameDigest });
+  assert.deepEqual({ ...source.protocol }, fixtureProtocol);
   assert.deepEqual([source.platform, source.arch], [process.platform, process.arch]);
   // The manifest a release writes for the staged pair is exactly what the App reader validates afterwards.
   const staged = path.join(world.product, 'staged');
@@ -248,9 +301,9 @@ test('readEngineSource takes the Engine and Device from the two platform package
   for (const kind of ['engine', 'device']) await fs.copyFile(source[kind].file, path.join(staged, 'bin', `anywhere-${kind}`));
   await writeJson(path.join(staged, 'manifest.json'), releaseEngineManifest(source));
   if (process.platform !== 'win32') {
-    const native = await validateNativeEngineArtifacts(path.join(staged, 'manifest.json'), { platform: process.platform, arch: process.arch });
-    assert.deepEqual({ ...native.expectedProtocol }, { protocolVersion: 11, contractDigest: fixtureProtocol.contractDigest,
-      localIpcVersion: fixtureFrame.localIpcVersion, localFrameDigest: fixtureFrame.localFrameDigest });
+    // Read as a local (App-shipped) artifact, the reader yields the whole identity the manifest states.
+    const native = await readNativeEngineArtifacts(path.join(staged, 'manifest.json'), { platform: process.platform, arch: process.arch });
+    assert.deepEqual({ ...native.expectedProtocol }, fixtureProtocol);
   }
 });
 
@@ -285,13 +338,32 @@ for (const [label, edit, expected] of [
   });
 }
 
-test('readEngineSource refuses a Device platform package that does not state the protocol this App pairs locally', async t => {
-  const noProtocol = await productWithPlatformPackages(t, { device: { manifest: { device_protocol: undefined } } });
-  await assert.rejects(readEngineSource(noProtocol.product), /缺少有效的 Device v11 协议摘要/);
-  const wrongVersion = await productWithPlatformPackages(t, { device: { manifest: { device_protocol: { protocol_version: 10, contract_digest: 'a'.repeat(64), local_ipc_version: 3, local_frame_digest: 'b'.repeat(64) } } } });
-  await assert.rejects(readEngineSource(wrongVersion.product), /缺少有效的 Device v11 协议摘要/);
-  const noFrame = await productWithPlatformPackages(t, { device: { manifest: { device_protocol: { protocol_version: 11, contract_digest: 'a'.repeat(64) } } } });
-  await assert.rejects(readEngineSource(noFrame.product), /缺少本机 IPC 版本或帧摘要/);
+test('readEngineSource refuses a Device platform package that does not state the whole protocol this App pairs locally', async t => {
+  const refuses = async (edit, pattern) => {
+    const world = await productWithPlatformPackages(t, { device: { manifest: edit } });
+    await assert.rejects(readEngineSource(world.product), pattern);
+  };
+  // No identity at all.
+  await refuses({ device_protocol: undefined }, /没有声明完整的设备协议身份/);
+  // A digest and no versions: nothing is identified by a hash of the contract documents any more.
+  await refuses({ device_protocol: { contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) } }, /没有声明完整的设备协议身份/);
+  // A protocol version but no frame version, and the reverse: each missing field is named.
+  await refuses({ device_protocol: { protocol_version: 1 } }, /没有声明完整的设备协议身份.*local_ipc_version/);
+  await refuses({ device_protocol: { local_ipc_version: 1 } }, /没有声明完整的设备协议身份.*protocol_version/);
+  // Not whole numbers of 1 or more.
+  for (const bad of [0, -1, 1.5, '1', null, Number.NaN]) {
+    await refuses({ device_protocol: { protocol_version: bad, local_ipc_version: 1 } }, /没有声明完整的设备协议身份.*protocol_version/);
+    await refuses({ device_protocol: { protocol_version: 1, local_ipc_version: bad } }, /没有声明完整的设备协议身份.*local_ipc_version/);
+  }
+  // Whole and well-formed, but the protocol version this build declares is the published package's
+  // (DEVICE_PROTOCOL_VERSION); a Device of another protocol version is refused by name, with both versions stated.
+  const other = DEVICE_PROTOCOL_VERSION === 1 ? 2 : 1;
+  await refuses({ device_protocol: { protocol_version: other, local_ipc_version: 1 } },
+    new RegExp(`声明的 Device 协议版本 v${other} 与本构建的 v${DEVICE_PROTOCOL_VERSION} 不一致`));
+  // Negative control for the refusals above: the same shape with this build's versions is accepted, so
+  // the refusals were about the versions and not about the fixture.
+  const accepted = await productWithPlatformPackages(t, { device: { manifest: { device_protocol: { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 1 } } } });
+  assert.deepEqual((await readEngineSource(accepted.product)).protocol, { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 1 });
 });
 
 test('readEngineSource refuses a Device whose package.json does not name the host os/cpu, even though its manifest does', async t => {
@@ -312,6 +384,17 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
       'device-artifact-common.mjs', 'rust-device-runtime-artifact.mjs', 'source-workspace.mjs']) {
       await fs.copyFile(path.join(scripts, name), path.join(copied, name));
     }
+    // The published protocol package lives under the checkout's desktop/node_modules in a real release, and the
+    // scripts import it by name for the protocol version this build declares. Installed here the same way: the
+    // real installed package and exactly its own dependency closure, copied from where this checkout installed
+    // them (never a fixture number), so the version the scripts compare against is the published one and the
+    // sandbox holds nothing a release checkout would not have for these scripts.
+    const sandboxModules = path.join(root, 'desktop', 'node_modules');
+    await installPackageClosure(installedModules, sandboxModules, '@anywhere-x/device-protocol');
+    // The published contracts are what the sandbox must hold: the manifest is there, and it is the published one.
+    // (`protocolContractsPath` is relative to an App root, so it already begins with node_modules/.)
+    const publishedManifest = JSON.parse(await fs.readFile(path.join(installedModules, '..', protocolManifestPath), 'utf8'));
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(sandboxModules, '..', protocolManifestPath), 'utf8')), publishedManifest);
     // The platform packages this entry reads live under the checkout's backend, exactly as in a real release.
     const world = await productWithPlatformPackages(t);
     await fs.mkdir(path.dirname(path.join(root, 'backend')), { recursive: true });
@@ -377,7 +460,7 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     const tampered = run(check, explicit, await rustPackageFixture(directory, { tamper: true }));
     assert.equal(tampered.status, 1, tampered.stdout);
     assert.match(tampered.stderr, /SHA-256/);
-    const foreign = run(check, explicit, await rustPackageFixture(directory, { contract: 'f'.repeat(64) }));
+    const foreign = run(check, explicit, await rustPackageFixture(directory, { protocol: previousProtocol }));
     assert.equal(foreign.status, 1, foreign.stdout);
     assert.match(foreign.stderr, /does not match the engine/);
 

@@ -163,7 +163,7 @@ async function verifyBundledRuntime(app) {
     if (staged.deviceSha256 !== rustDeviceSource.deviceSha256 || staged.digest !== rustDeviceSource.digest) {
       throw new Error('随包 Rust Device 资源与源包不一致：最终内容的 SHA-256 或归档摘要与源清单不同');
     }
-    console.log(`→ 随包 Rust Device 资源已核对（device ${staged.deviceSha256}，协议 v${staged.protocol.protocolVersion}）`);
+    console.log(`→ 随包 Rust Device 资源已核对（device ${staged.deviceSha256}，协议 v${staged.protocol.protocol_version}，本机 IPC v${staged.protocol.local_ipc_version}）`);
   }
 }
 
@@ -183,7 +183,7 @@ if (checkRustRuntimeOnly) {
     let rust;
     try { rust = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol }); }
     catch (error) { throw new Error(`${error.message}。请以 --rust-device-runtime-dir 指定已验证的目录`); }
-    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocolVersion}）`);
+    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocol_version}，本机 IPC v${rust.protocol.local_ipc_version}）`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

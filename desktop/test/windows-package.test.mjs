@@ -2,9 +2,11 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { npmInvocation } from '../scripts/npm-command.mjs';
+import { protocolManifestPath } from '../scripts/device-artifact-common.mjs';
 
 test('Windows npm uses declared CLI identity and preserves arguments as data', async t => {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'windows-npm-command-'));
@@ -90,6 +92,32 @@ test('Windows package argument parsing accepts the Rust Device directory and sti
     'rust-device-runtime-artifact.mjs', 'remote-device-runtime-engine.mjs']) {
     await fs.copyFile(path.resolve(import.meta.dirname, '../scripts', name), path.join(scripts, name));
   }
+  // The entry imports the published protocol package by name for the protocol version this build declares, and
+  // a real release checkout has that package installed under desktop/node_modules. Install it here the same
+  // way: the real installed package and exactly its own dependency closure, copied from where this checkout
+  // installed them (never a fixture number), each to the place npm installed it.
+  const installedModules = path.resolve(import.meta.dirname, '../node_modules');
+  const sandboxModules = path.join(root, 'desktop', 'node_modules');
+  const installed = [];
+  const install = async (name, dependent) => {
+    let directory = path.join(dependent, 'node_modules', name);
+    if (!await fs.lstat(path.join(directory, 'package.json')).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
+      directory = path.dirname(createRequire(path.join(dependent, 'package.json')).resolve(`${name}/package.json`));
+    }
+    if (installed.includes(directory)) return;
+    installed.push(directory);
+    const target = path.join(sandboxModules, path.relative(installedModules, directory));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.cp(directory, target, { recursive: true, dereference: true });
+    for (const dependency of Object.keys(JSON.parse(await fs.readFile(path.join(directory, 'package.json'), 'utf8')).dependencies ?? {})) {
+      await install(dependency, directory);
+    }
+  };
+  await install('@anywhere-x/device-protocol', path.join(installedModules, '..'));
+  // What the sandbox must hold: the published contracts, and the published manifest in particular.
+  // (`protocolManifestPath` is relative to an App root, so it already begins with node_modules/.)
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(sandboxModules, '..', protocolManifestPath), 'utf8')),
+    JSON.parse(await fs.readFile(path.join(installedModules, '..', protocolManifestPath), 'utf8')));
   const entry = path.join(scripts, 'package-windows.mjs');
   // Use an empty release directory even when the real checkout has previously built a Device.
   // The Rust preflight runs before the native Windows guard, so this is observable on any host.

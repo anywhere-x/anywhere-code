@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { assertSameProtocol, sha256, verifyFileSha256 } from './device-artifact-common.mjs';
+import { assertSameProtocol, protocolIdentityOf, sha256, verifyFileSha256 } from './device-artifact-common.mjs';
 import { nativeEngineManifestName, validateNativeEngineArtifacts } from './remote-device-runtime-engine.mjs';
 
 /**
@@ -19,7 +19,13 @@ import { nativeEngineManifestName, validateNativeEngineArtifacts } from './remot
  * What this module reuses rather than repeats:
  *   - `validateNativeEngineArtifacts` for the manifest, path, symlink, SHA-256 and real ELF-header
  *     checks of the executable (the same entry the macOS packaging uses, with `kinds: ['device']`);
- *   - `assertSameProtocol` / `verifyFileSha256` for the protocol identity and digests.
+ *   - `assertSameProtocol` / `verifyFileSha256` for the protocol identity (its two versions) and digests;
+ *   - `protocolIdentityOf` for the identity the executable's own manifest states.
+ *
+ * The protocol identity in memory is the shared module's everywhere: `{ protocol_version, local_ipc_version }`,
+ * two whole numbers. The ONE place another spelling appears is the outer manifest FILE of this package, which
+ * names them `protocolVersion` / `localIpcVersion` because the product backend reads that file under those
+ * names. `outerIdentity` below is the only translation between the two, in either direction.
  * What it adds is only what is specific to a Rust archive: the outer manifest, the exact archive
  * members, the archive digest, and re-verifying the unpacked bytes.
  */
@@ -66,8 +72,18 @@ function assertManifestShape(manifest, manifestFile) {
   }
 }
 
-function protocolOf(value) {
-  return { protocolVersion: value.protocolVersion ?? value.protocol_version, contractDigest: value.contractDigest ?? value.contract_digest };
+/**
+ * The protocol identity the outer manifest FILE of this package states. That file names the two versions in
+ * camel case (`protocolVersion`, `localIpcVersion`), because the product backend reads it under those names;
+ * this is the shared, snake-case identity built from them. A version that is missing or not a whole number
+ * of 1 or more is a refusal: the comparison would otherwise read an absent field as a value.
+ */
+function outerIdentity(manifest, manifestFile) {
+  if (!Number.isSafeInteger(manifest?.protocolVersion) || manifest.protocolVersion < 1
+    || !Number.isSafeInteger(manifest?.localIpcVersion) || manifest.localIpcVersion < 1) {
+    throw new Error(`the manifest lacks a valid protocol identity: ${manifestFile}`);
+  }
+  return { protocol_version: manifest.protocolVersion, local_ipc_version: manifest.localIpcVersion };
 }
 
 /** List the archive's members and refuse anything that is not exactly an ordinary file. */
@@ -108,6 +124,8 @@ async function inUnpacked(archive, members, inspect) {
  */
 export async function readRustDeviceRuntime(directory, { expectedProtocol } = {}) {
   let manifest;
+  // The identity the outer manifest states, read inside the try block and compared after it.
+  let protocol;
   try {
     const manifestFile = path.join(directory, manifestName);
     const archive = path.join(directory, archiveName);
@@ -117,9 +135,9 @@ export async function readRustDeviceRuntime(directory, { expectedProtocol } = {}
     }
     manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
     assertManifestShape(manifest, manifestFile);
-    if (manifest.protocolVersion !== 11 || !digestPattern.test(manifest.contractDigest ?? '')) {
-      throw new Error(`the manifest lacks a valid v11 protocol identity: ${manifestFile}`);
-    }
+    // Both versions must be whole numbers of 1 or more; a missing one is a refusal, never a skip. Which
+    // protocol this build declares is not restated here: the caller states it as `expectedProtocol`.
+    protocol = outerIdentity(manifest, manifestFile);
     // Nothing is unpacked from the archive until it has hashed to what its own manifest says.
     await verifyFileSha256(archive, manifest.sha256);
     if (JSON.stringify(await listArchive(archive)) !== JSON.stringify([...archiveMembers].sort())) {
@@ -132,13 +150,14 @@ export async function readRustDeviceRuntime(directory, { expectedProtocol } = {}
       if (inner.device.sha256 !== manifest.deviceSha256 || inner.device.version !== manifest.deviceVersion || inner.device.path !== devicePath) {
         throw new Error('the executable inside the archive is not the one the outer manifest describes');
       }
-      assertSameProtocol(protocolOf(inner.device_protocol), protocolOf(manifest), 'the protocol inside the archive differs from the outer manifest');
+      // The executable's own manifest is a native manifest, so the shared reader knows its shape.
+      assertSameProtocol(protocolIdentityOf(inner.device_protocol), protocol, 'the protocol inside the archive differs from the outer manifest');
     });
   } catch (error) {
     throw unavailable(directory, error);
   }
   if (expectedProtocol) {
-    try { assertSameProtocol(protocolOf(manifest), protocolOf(expectedProtocol), 'the Rust Device Runtime does not match the engine shipped with this build'); }
+    try { assertSameProtocol(protocol, expectedProtocol, 'the Rust Device Runtime does not match the engine shipped with this build'); }
     catch (error) { throw incompatible(error.message, error); }
   }
   return manifest;
@@ -161,7 +180,7 @@ export async function readRustDeviceArtifact(directory, { verify = false, expect
   }
   return { archive: path.join(directory, archiveName), digest: manifest.sha256, minimumGlibc: manifest.minimumGlibc,
     devicePath, deviceSha256: manifest.deviceSha256, deviceVersion: manifest.deviceVersion, profile,
-    protocol: { protocolVersion: manifest.protocolVersion, contractDigest: manifest.contractDigest } };
+    protocol: outerIdentity(manifest, path.join(directory, manifestName)) };
 }
 
 /**
@@ -207,12 +226,15 @@ export async function buildRustDeviceRuntime({ source, out, expectedProtocol }) 
   if (!expectedProtocol) throw new Error('building the Rust Device Runtime requires the protocol this build declares');
   const producer = path.join(source, nativeEngineManifestName);
   // The same shared entry verifies the source: manifest, path, symlink, SHA-256 and the real ELF header.
-  const native = await validateNativeEngineArtifacts(producer, { platform, arch, kinds: ['device'] });
+  // The Linux Device an SSH target runs is never started as a local `local-ipc` child of this App, but
+  // its package is paired with the engine this build ships on the whole identity, so both versions are
+  // required of the producer's manifest here.
+  const native = await validateNativeEngineArtifacts(producer, { platform, arch, kinds: ['device'], requireLocalPairing: true });
   const inner = native.manifest;
   if (inner.device.path !== devicePath) throw new Error(`the Rust Device must be at ${devicePath}: ${source}`);
   // The executable's execute permission, regular-file kind and real ELF header were all just checked by
   // the shared entry; they are not checked a second time here.
-  assertSameProtocol(protocolOf(inner.device_protocol), protocolOf(expectedProtocol), 'the Rust Device was built for another protocol than this build declares');
+  assertSameProtocol(native.expectedProtocol, expectedProtocol, 'the Rust Device was built for another protocol than this build declares');
 
   const payload = await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-rust-device-payload-'));
   let publish;
@@ -236,7 +258,8 @@ export async function buildRustDeviceRuntime({ source, out, expectedProtocol }) 
     const manifest = {
       schemaVersion, profile, target, platform, arch, archive: archiveName, sha256: await sha256(archive),
       minimumGlibc, devicePath, deviceVersion: inner.device.version, deviceSha256: inner.device.sha256,
-      protocolVersion: inner.device_protocol.protocol_version, contractDigest: inner.device_protocol.contract_digest,
+      // The two versions, in the spelling the product backend reads this file under (see `outerIdentity`).
+      protocolVersion: native.expectedProtocol.protocol_version, localIpcVersion: native.expectedProtocol.local_ipc_version,
     };
     await fs.writeFile(path.join(publish, manifestName), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
     await readRustDeviceRuntime(publish, { expectedProtocol });

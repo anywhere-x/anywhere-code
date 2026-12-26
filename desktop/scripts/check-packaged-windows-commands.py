@@ -1,4 +1,4 @@
-"""Packaged Windows command acceptance; isolated data, real v11 authorization and shell."""
+"""Packaged Windows command acceptance; isolated data, the protocol version this build ships, and shell."""
 import asyncio
 import json
 import os

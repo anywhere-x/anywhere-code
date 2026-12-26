@@ -80,9 +80,12 @@ test('the FINAL App resources carry the source package and refuse a tampered, wr
     { code: 'SSH_DEVICE_ARTIFACT_UNAVAILABLE' });
   await fs.writeFile(archive, original);
 
-  // The shipped bytes against another protocol are INCOMPATIBLE, and a resource the packager dropped is caught.
-  await assert.rejects(readStagedRustDeviceArtifact(resources, { verify: true, expectedProtocol: { protocolVersion: 11, contractDigest: 'c'.repeat(64) } }),
-    { code: 'SSH_DEVICE_ARTIFACT_INCOMPATIBLE' });
+  // The shipped bytes against another protocol are INCOMPATIBLE, whichever version differs, and a resource the
+  // packager dropped is caught.
+  for (const other of [{ ...protocol, protocol_version: protocol.protocol_version + 1 }, { ...protocol, local_ipc_version: protocol.local_ipc_version + 1 }]) {
+    await assert.rejects(readStagedRustDeviceArtifact(resources, { verify: true, expectedProtocol: other }),
+      { code: 'SSH_DEVICE_ARTIFACT_INCOMPATIBLE' });
+  }
   await fs.rm(path.join(resources, rustResourceDirectory), { recursive: true, force: true });
   await assert.rejects(readStagedRustDeviceArtifact(resources, { verify: true, expectedProtocol: protocol }),
     { code: 'SSH_DEVICE_ARTIFACT_UNAVAILABLE' });

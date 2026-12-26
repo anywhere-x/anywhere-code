@@ -9,7 +9,8 @@ import { promisify } from 'node:util';
 import { packLocalProductionPackages, resolveLocalPackageDirectory } from '../scripts/local-package-deps.mjs';
 const execute = promisify(execFile);
 import { runNpm } from '../scripts/npm-command.mjs';
-import { assertSameLocalPairing, assertSameProtocol, protocolContractsPath, readDeviceProtocolContracts, readPublishedDeviceProtocol, sha256 } from '../scripts/device-artifact-common.mjs';
+import { assertSameLocalPairing, assertSameProtocol, protocolContractsPath, protocolIdentityOf, readDeviceProtocolContracts, readPublishedDeviceProtocol, sha256 } from '../scripts/device-artifact-common.mjs';
+import { DEVICE_PROTOCOL_VERSION } from '@anywhere-x/device-protocol';
 import { nativeEngineManifestName, readNativeEngineArtifacts, readPackagedEngineProtocol, stageMacNativeArtifacts, validateMacNativeArtifacts, validateNativeEngineArtifacts } from '../scripts/remote-device-runtime-engine.mjs';
 import macBundleCheck from '../scripts/check-mac-bundle.cjs';
 const desktop = path.resolve(import.meta.dirname, '..');
@@ -84,19 +85,24 @@ async function newMacFixture(t) {
   await fs.mkdir(path.join(source, 'build output'), { recursive: true });
   await fs.mkdir(app, { recursive: true });
   const contracts = path.join(app, protocolContractsPath);
+  // The protocol is identified by two versions, and the contract that changes raises its version (DV-26). The
+  // fixture states them in the schema documents that own them, never through a digest of anything: the
+  // protocol version this build declares (read from the published package), and a frame version of its own.
+  const fixtureIpcVersion = 3;
   const schemas = {
     'device-authorization.schema.json': { type: 'object' },
-    'device-operations.schema.json': { $defs: { identity_handshake: { properties: { protocol_version: { const: 11 } } } } },
+    'device-operations.schema.json': { $defs: { identity_handshake: { properties: { protocol_version: { const: DEVICE_PROTOCOL_VERSION } } } } },
     'deployment-identity.schema.json': { type: 'object' },
     // The Mac fixture ships the private frame contract, because the App starts this Device locally.
-    'device-local-frame.schema.json': { 'x-local-binding': { ipc_version: 3 }, $defs: { local_ready: { properties: {} } } },
+    'device-local-frame.schema.json': { 'x-local-binding': { ipc_version: fixtureIpcVersion, protocol_version: DEVICE_PROTOCOL_VERSION }, $defs: { local_ready: { properties: {} } } },
   };
   await fs.mkdir(contracts, { recursive: true });
   for (const [name, schema] of Object.entries(schemas)) await fs.writeFile(path.join(contracts, name), JSON.stringify(schema));
-  const protocol = await readDeviceProtocolContracts(contracts);
-  const device_protocol = { protocol_version: protocol.protocolVersion, contract_digest: protocol.contractDigest,
-    local_ipc_version: protocol.localIpcVersion, local_frame_digest: protocol.localFrameDigest };
-  await fs.writeFile(path.join(contracts, 'manifest.json'), JSON.stringify(device_protocol));
+  // Read from the documents themselves: the manifest is what they state, written out for the published reader.
+  const protocol = { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: fixtureIpcVersion };
+  await fs.writeFile(path.join(contracts, 'manifest.json'), JSON.stringify(protocol));
+  assert.deepEqual(await readDeviceProtocolContracts(contracts), protocol);
+  const device_protocol = { ...protocol };
   const backendContracts = path.join(app, 'backend', protocolContractsPath);
   await fs.mkdir(path.dirname(backendContracts), { recursive: true });
   await fs.cp(contracts, backendContracts, { recursive: true });
@@ -143,7 +149,7 @@ async function newLinuxFixture(t, { arch = 'x64', engine = elfExecutable(), devi
   const source = path.join(directory, 'source');
   await fs.mkdir(path.join(source, 'bin'), { recursive: true });
   const files = {}, manifest = { schema_version: 1, platform: 'linux', arch,
-    device_protocol: { protocol_version: 11, contract_digest: 'a'.repeat(64) } };
+    device_protocol: { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 3 } };
   for (const [kind, bytes] of [['engine', engine], ['device', device]]) {
     const file = path.join(source, 'bin', `anywhere-${kind}`);
     await fs.writeFile(file, bytes, { mode: 0o755 });
@@ -162,7 +168,9 @@ test('Linux native artifacts accept x64 and arm64 ELF executables through the pl
     const native = await validateNativeEngineArtifacts(f.manifestPath, { platform: 'linux', arch });
     assert.equal(native.manifest.platform, 'linux');
     assert.equal(native.manifest.arch, arch);
-    assert.deepEqual(native.expectedProtocol, { protocolVersion: 11, contractDigest: 'a'.repeat(64) });
+    // Whatever whole versions the manifest states, and nothing else: the pairing was not required here, so
+    // the frame version is present because the manifest states it, not because the reader demanded it.
+    assert.deepEqual({ ...native.expectedProtocol }, { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 3 });
     assert.deepEqual(native.files, f.files);
     // The same manifest must fail when the caller expects another target: the manifest cannot pick its own platform.
     await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, { platform: 'darwin', arch }), /目标 darwin\/x64|目标 darwin\/arm64/);
@@ -219,8 +227,17 @@ test('Linux native artifacts keep the shared manifest, path and protocol guards 
   await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, { ...linux, arch: 'arm64' }), /目标 linux\/arm64/);
   await f.writeManifest({ ...f.manifest, schema_version: 2 });
   await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /schema_version 1 和目标 linux\/x64/);
-  await f.writeManifest({ ...f.manifest, device_protocol: { protocol_version: 11, contract_digest: 'not-a-sha' } });
-  await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /设备|Device v11/);
+  // The protocol version must be a whole number of 1 or more; a digest identifies nothing.
+  for (const bad of [undefined, 0, -1, 1.5, '1', null, Number.NaN]) {
+    await f.writeManifest({ ...f.manifest, device_protocol: { ...f.manifest.device_protocol, protocol_version: bad } });
+    await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /缺少有效的 Device 协议版本/);
+  }
+  await f.writeManifest({ ...f.manifest, device_protocol: { contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) } });
+  await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /缺少有效的 Device 协议版本/);
+  // A frame version that is stated but is not a whole number is refused as well, pairing required or not.
+  await f.writeManifest({ ...f.manifest, device_protocol: { ...f.manifest.device_protocol, local_ipc_version: 0 } });
+  await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /本机 IPC 版本无效/);
+  await f.writeManifest();
   for (const invalid of ['../anywhere-device', '/usr/bin/anywhere-device', 'C:/anywhere-device', 'bin/../anywhere-device']) {
     await f.writeManifest({ ...f.manifest, device: { ...f.manifest.device, path: invalid } });
     await assert.rejects(validateNativeEngineArtifacts(f.manifestPath, linux), /路径无效/);
@@ -252,7 +269,9 @@ test('macOS stages both Rust executables, hashes signed copies and compares both
     assert.equal(f.manifest[kind].sha256, await sha256(f.files[kind]));
   }
   assert.deepEqual(await readPackagedEngineProtocol(f.app, staged.expectedProtocol), f.protocol);
-  await assert.rejects(readPackagedEngineProtocol(f.app, { ...f.protocol, contractDigest: '0'.repeat(64) }), /SDK 与内置引擎的设备协议不一致/);
+  // Another protocol, on either version, does not pair with the SDK copies the App ships.
+  await assert.rejects(readPackagedEngineProtocol(f.app, { ...f.protocol, protocol_version: f.protocol.protocol_version + 1 }), /SDK 与内置引擎的设备协议不一致.*protocol_version/);
+  await assert.rejects(readPackagedEngineProtocol(f.app, { ...f.protocol, local_ipc_version: f.protocol.local_ipc_version + 1 }), /SDK 与内置引擎的设备协议不一致.*local_ipc_version/);
   await fs.appendFile(staged.files.engine, 'changed after signing');
   const installedManifest = path.join(f.app, 'engine', nativeEngineManifestName);
   await assert.rejects(validateMacNativeArtifacts(installedManifest, 'arm64'), /SHA-256/);
@@ -261,8 +280,9 @@ test('macOS stages both Rust executables, hashes signed copies and compares both
 test('macOS rejects missing, tampered, aliased and wrongly targeted Rust artifacts before staging', async t => {
   const f = await newMacFixture(t);
   await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'x64'), /目标 darwin\/x64/);
-  await f.writeManifest({ ...f.manifest, device_protocol: { protocol_version: 11, contract_digest: 'not-a-sha' } });
-  await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'arm64'), /设备|Device v11/);
+  await f.writeManifest({ ...f.manifest, device_protocol: { contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) } });
+  await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'arm64'), /缺少有效的 Device 协议版本/);
+  await f.writeManifest();
   for (const invalid of ['../anywhere-device', '/tmp/anywhere-device', 'C:/anywhere-device']) {
     await f.writeManifest({ ...f.manifest, device: { ...f.manifest.device, path: invalid } });
     await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'arm64'), /路径无效/);
@@ -286,35 +306,57 @@ test('macOS rejects missing, tampered, aliased and wrongly targeted Rust artifac
 
 test('macOS bundle self-test rejects every incomplete Device and closes its IPC connection', async t => {
   const { manifest } = await newMacFixture(t);
-  const localProtocol = { local_ipc_version: 5, local_frame_digest: 'b'.repeat(64) };
+  // The published protocol package's manifest, as the self-test resolves it from inside the App: the identity
+  // the ready frame is measured against. Pairing is two versions; no digest of any contract takes part.
+  const localProtocol = { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 5 };
+  manifest.device_protocol = { ...localProtocol };
   const ready = {
-    type: 'ready', ipc_version: localProtocol.local_ipc_version, protocol_version: 11,
-    local_frame_digest: localProtocol.local_frame_digest, contract_digest: manifest.device_protocol.contract_digest,
+    type: 'ready', ipc_version: localProtocol.local_ipc_version, protocol_version: localProtocol.protocol_version,
     runtime_instance_id: 'fixture-instance', runtime_version: manifest.device.version,
     os: 'darwin', arch: 'aarch64', file_create_new: true, terminal_follow: true,
     shell: '/bin/sh', shell_syntax: 'POSIX shell syntax',
   };
-  let closes = 0;
-  const sdk = facts => ({ connectLocalDevice: async ({ deviceId }) => ({
-    localCapabilities: async () => ({ ...ready, ...facts, device_id: deviceId }),
-    files: { mkdir: async () => assert.fail('The gate must reject an incomplete handshake before running commands') },
-    close: async () => { closes++; },
-  }) });
-  const check = (fixtureSdk, pairing = localProtocol) =>
-    macBundleCheck.checkNativeDevice(fixtureSdk, '/bundle/anywhere-device', manifest, '/isolated', pairing);
+  let opened = 0, closes = 0;
+  const sdk = facts => ({ connectLocalDevice: async ({ deviceId }) => {
+    opened++;
+    return {
+      localCapabilities: async () => ({ ...ready, ...facts, device_id: deviceId }),
+      files: { mkdir: async () => assert.fail('The gate must reject an incomplete handshake before running commands') },
+      close: async () => { closes++; },
+    };
+  } });
+  let checks = 0;
+  const check = (fixtureSdk, pairing = localProtocol) => {
+    checks++;
+    return macBundleCheck.checkNativeDevice(fixtureSdk, '/bundle/anywhere-device', manifest, '/isolated', pairing);
+  };
   await assert.rejects(check({}), /SDK 缺少 Rust Local Device 连接入口/);
-  await assert.rejects(check(sdk({}), {}), /缺少本机 IPC 配对信息/);
+  // No published manifest at all: refused for the protocol version first, before any frame pairing.
+  await assert.rejects(check(sdk({}), {}), /缺少协议版本/);
+  // The protocol version is checked first: a pairing without it is refused for that, whatever else it lacks.
+  await assert.rejects(check(sdk({}), { protocol_version: 0, local_ipc_version: 5 }), /缺少协议版本/);
+  await assert.rejects(check(sdk({}), { local_ipc_version: 5 }), /缺少协议版本/);
+  await assert.rejects(check(sdk({}), { contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) }), /缺少协议版本/);
+  // With a protocol version, the frame version must be there too, and whole.
+  await assert.rejects(check(sdk({}), { protocol_version: DEVICE_PROTOCOL_VERSION }), /缺少本机 IPC 配对信息/);
+  await assert.rejects(check(sdk({}), { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 0 }), /缺少本机 IPC 配对信息/);
+  await assert.rejects(check(sdk({}), { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 1.5 }), /缺少本机 IPC 配对信息/);
   await assert.rejects(check(sdk({ ipc_version: 1 })), /本机 IPC 版本不一致/);
-  await assert.rejects(check(sdk({ local_frame_digest: manifest.device_protocol.contract_digest })), /本机 IPC 摘要不一致/);
-  await assert.rejects(check(sdk({ local_frame_digest: undefined })), /本机 IPC 摘要不一致/);
-  await assert.rejects(check(sdk({ contract_digest: 'f'.repeat(64) })), { code: 'ERR_ASSERTION' });
+  await assert.rejects(check(sdk({ ipc_version: undefined })), /本机 IPC 版本不一致/);
+  await assert.rejects(check(sdk({ protocol_version: localProtocol.protocol_version + 1 })), /协议版本与包内协议清单不一致/);
+  await assert.rejects(check(sdk({ protocol_version: undefined })), /协议版本与包内协议清单不一致/);
+  // The frame's version must agree with the shipped engine's manifest too, not only with the published package.
+  await assert.rejects(check(sdk({}), { ...localProtocol, local_ipc_version: localProtocol.local_ipc_version + 1 }), /本机 IPC 版本不一致/);
   await assert.rejects(check(sdk({ shell: undefined })), /缺少 Shell 路径/);
   await assert.rejects(check(sdk({ shell_syntax: undefined })), /缺少 Shell 语法/);
   await assert.rejects(check(sdk({ file_create_new: false })), /必须支持仅新建文件/);
   for (const terminal_follow of [false, undefined]) {
     await assert.rejects(check(sdk({ terminal_follow })), /必须声明支持 PTY 连续输出/);
   }
-  assert.equal(closes, 10);
+  // Every connection the gate opened it also closed, refused or not, and the entry-gate refusal opened none:
+  // so exactly as many closes as connects, and one check fewer connects than there were checks.
+  assert.equal(closes, opened);
+  assert.equal(opened, checks - 1);
 });
 
 test('macOS bundle self-test rejects any extra argument', async () => {
@@ -459,105 +501,186 @@ test('macOS bundle self-test requires the owned backend to announce its current 
 
 // ---- local pairing is required where the App starts the Device, and nowhere else ------------
 
-test('the frame contract alone yields the pairing version and digest; the manifest must agree', async t => {
-  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'frame-pairing-')));
+/** Write a contracts tree whose schema documents declare the given versions: the operations schema states the
+ * protocol version, the frame schema both. `frame` null writes no frame schema (an HTTP-only tree). */
+async function writeContractTree(directory, { protocolVersion, ipcVersion, frame = true, manifest } = {}) {
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, 'device-authorization.schema.json'), JSON.stringify({ type: 'object' }));
+  await fs.writeFile(path.join(directory, 'deployment-identity.schema.json'), JSON.stringify({ type: 'object' }));
+  await fs.writeFile(path.join(directory, 'device-operations.schema.json'),
+    JSON.stringify({ $defs: { identity_handshake: { properties: { protocol_version: { const: protocolVersion } } } } }));
+  if (frame) {
+    await fs.writeFile(path.join(directory, 'device-local-frame.schema.json'), JSON.stringify({ 'x-local-binding': { ipc_version: ipcVersion, protocol_version: protocolVersion },
+      $defs: { local_ready: { properties: { ipc_version: { const: ipcVersion } } } } }));
+  }
+  if (manifest !== undefined) await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
+}
+/** The identity this build declares, with the fixture's frame version: two versions, as every manifest names them. */
+const identity = { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 3 };
+/** Another protocol: the same frame version, another protocol version. */
+const nextProtocol = { ...identity, protocol_version: identity.protocol_version + 1 };
+
+test('a contracts tree yields the two versions its schema documents declare; the manifest must state the same', async t => {
+  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'version-pairing-')));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  // A minimal but real contract tree: the two digests the HTTP summary covers, plus the frame schema.
-  await fs.mkdir(path.join(directory, 'sdk'), { recursive: true });
+  // The identity stated by the schema documents. No manifest yet: nothing has been read so far.
   const sdk = path.join(directory, 'sdk');
-  await fs.writeFile(path.join(sdk, 'device-authorization.schema.json'), JSON.stringify({ type: 'object' }));
-  await fs.writeFile(path.join(sdk, 'device-operations.schema.json'),
-    JSON.stringify({ $defs: { identity_handshake: { properties: { protocol_version: { const: 11 } } } } }));
-  await fs.writeFile(path.join(sdk, 'deployment-identity.schema.json'), JSON.stringify({ type: 'object' }));
-  const frame = { 'x-local-binding': { ipc_version: 3 }, $defs: { local_ready: { properties: { ipc_version: { const: 3 } } } } };
-  await fs.writeFile(path.join(sdk, 'device-local-frame.schema.json'), JSON.stringify(frame));
+  await writeContractTree(sdk, { protocolVersion: DEVICE_PROTOCOL_VERSION, ipcVersion: 3 });
+  // A manifest is required: without it there is nothing to cross-check the documents against.
+  await assert.rejects(readDeviceProtocolContracts(sdk), /设备协议 JSON 缺失或不是大小有效的普通文件：.*manifest\.json/);
+  const published = { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 3 };
+  await fs.writeFile(path.join(sdk, 'manifest.json'), JSON.stringify(published));
+  // The published reader returns exactly the two versions, and nothing else.
+  assert.deepEqual(await readPublishedDeviceProtocol(sdk), published);
+  assert.deepEqual(Object.keys(await readDeviceProtocolContracts(sdk)).sort(), ['local_ipc_version', 'protocol_version']);
+  // The contracts package's own manifest counts the operations. That is the package checking itself: the count
+  // must be real when stated, and is left out of the identity either way.
+  const counted = path.join(directory, 'case-counted');
+  await fs.cp(sdk, counted, { recursive: true });
+  await fs.writeFile(path.join(counted, 'manifest.json'), JSON.stringify({ ...published, operation_count: 25 }));
+  assert.deepEqual(await readPublishedDeviceProtocol(counted), published);
+  for (const operation_count of [0, -1, 1.5, '25', null]) {
+    await fs.writeFile(path.join(counted, 'manifest.json'), JSON.stringify({ ...published, operation_count }));
+    await assert.rejects(readPublishedDeviceProtocol(counted), /operation_count 无效/);
+  }
 
-  const fromSchema = await readDeviceProtocolContracts(sdk);
-  assert.equal(fromSchema.localIpcVersion, 3);
-  assert.match(fromSchema.localFrameDigest, /^[a-f0-9]{64}$/);
+  // The manifest summarizes the documents; each document is the authority for its own version.
+  const copy = async name => { const target = path.join(directory, name); await fs.cp(sdk, target, { recursive: true }); return target; };
+  // ... the manifest states another protocol version than its operations schema does.
+  const otherProtocol = await copy('case-protocol-version');
+  await fs.writeFile(path.join(otherProtocol, 'manifest.json'), JSON.stringify({ ...published, protocol_version: DEVICE_PROTOCOL_VERSION + 1 }));
+  await assert.rejects(readPublishedDeviceProtocol(otherProtocol), /设备协议契约声明的协议版本（\d+）与 manifest（\d+）不一致/);
+  // ... another frame version than its frame schema does.
+  const otherFrame = await copy('case-frame-version');
+  await fs.writeFile(path.join(otherFrame, 'manifest.json'), JSON.stringify({ ...published, local_ipc_version: 4 }));
+  await assert.rejects(readPublishedDeviceProtocol(otherFrame), /设备帧契约声明的版本（协议 \d+，IPC \d+）与 manifest（协议 \d+，IPC \d+）不一致/);
+  // ... the frame schema declares another protocol version.
+  const otherFrameProtocol = await copy('case-frame-protocol');
+  await writeContractTree(otherFrameProtocol, { protocolVersion: DEVICE_PROTOCOL_VERSION + 1, ipcVersion: 3, manifest: published });
+  await assert.rejects(readPublishedDeviceProtocol(otherFrameProtocol), /设备协议契约声明的协议版本/);
+  // ... a version is missing or is not a whole number of 1 or more: named, never skipped or coerced.
+  for (const [field, values] of [['protocol_version', [undefined, 0, -1, 1.5, '1', null]], ['local_ipc_version', [undefined, 0, -1, 1.5, '3', null]]]) {
+    for (const value of values) {
+      const partial = await copy(`case-${field}-${String(value)}`);
+      await fs.writeFile(path.join(partial, 'manifest.json'), JSON.stringify({ ...published, [field]: value }));
+      await assert.rejects(readPublishedDeviceProtocol(partial), new RegExp(`协议清单缺少有效的 ${field}`));
+    }
+  }
+  // A manifest that offers only digests was written before pairing was by version. It is refused as the
+  // old package it is, and the refusal names the digests rather than the versions it never had.
+  const digestsOnly = await copy('case-digests-only');
+  await fs.writeFile(path.join(digestsOnly, 'manifest.json'), JSON.stringify({ contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) }));
+  await assert.rejects(readPublishedDeviceProtocol(digestsOnly), /协议清单仍带有 contract_digest、local_frame_digest/);
+  // A frame schema that is present must itself state both versions.
+  const bindingIncomplete = await copy('case-binding-incomplete');
+  await fs.writeFile(path.join(bindingIncomplete, 'device-local-frame.schema.json'), JSON.stringify({ 'x-local-binding': { ipc_version: 3 }, $defs: {} }));
+  await assert.rejects(readPublishedDeviceProtocol(bindingIncomplete), /设备帧契约缺少有效的 x-local-binding 版本/);
+  const bindingAbsent = await copy('case-binding-absent');
+  await fs.writeFile(path.join(bindingAbsent, 'device-local-frame.schema.json'), JSON.stringify({ $defs: {} }));
+  await assert.rejects(readPublishedDeviceProtocol(bindingAbsent), /设备帧契约缺少有效的 x-local-binding 版本/);
+  // Negative control: the untouched tree still reads, so every refusal above was about what was changed.
+  assert.deepEqual(await readPublishedDeviceProtocol(sdk), published);
+});
 
-  // The published reader cross-checks the manifest against that recomputed frame digest.
-  await fs.writeFile(path.join(sdk, 'manifest.json'), JSON.stringify({
-    protocol_version: 11, contract_digest: fromSchema.contractDigest,
-    local_ipc_version: 3, local_frame_digest: fromSchema.localFrameDigest }));
-  assert.deepEqual(await readPublishedDeviceProtocol(sdk), fromSchema);
+test('the identity comparison is two versions, named as every manifest names them, and a missing one is refused', () => {
+  assertSameProtocol(identity, identity, 'same');
+  assertSameLocalPairing(identity, identity, 'same');
+  // Another value on either version, with both sides named.
+  assert.throws(() => assertSameProtocol(nextProtocol, identity, '本机'), /本机（协议不一致：protocol_version 实际 \d+ 预期 \d+）/);
+  assert.throws(() => assertSameProtocol({ ...identity, local_ipc_version: identity.local_ipc_version + 1 }, identity, '本机'), /本机（协议不一致：local_ipc_version 实际 \d+ 预期 \d+）/);
+  // A missing version on either side is refused as incomplete, on whichever side it is missing.
+  assert.throws(() => assertSameProtocol({ protocol_version: identity.protocol_version }, identity, '本机'), /本机（协议身份不完整：实际缺 local_ipc_version；/);
+  assert.throws(() => assertSameProtocol(identity, { local_ipc_version: identity.local_ipc_version }, '本机'), /本机（协议身份不完整：预期缺 protocol_version；/);
+  assert.throws(() => assertSameProtocol(undefined, undefined, '本机'), /协议身份不完整：实际缺 protocol_version，实际缺 local_ipc_version，预期缺 protocol_version，预期缺 local_ipc_version/);
+  // A zero is not a version, even where both sides agree on it.
+  assert.throws(() => assertSameProtocol({ ...identity, local_ipc_version: 0 }, { ...identity, local_ipc_version: 0 }, '本机'), /协议身份不完整：实际缺 local_ipc_version，预期缺 local_ipc_version/);
+  // The comparison reads the names a manifest uses. A digest states no version, and the camel-case spelling an
+  // older reader used is not understood either: both are an identity without its versions, never a match.
+  assert.throws(() => assertSameProtocol({ contract_digest: 'a'.repeat(64), local_frame_digest: 'b'.repeat(64) }, identity, '本机'), /协议身份不完整：实际缺 protocol_version，实际缺 local_ipc_version/);
+  assert.throws(() => assertSameProtocol({ protocolVersion: identity.protocol_version, localIpcVersion: identity.local_ipc_version }, identity, '本机'), /协议身份不完整：实际缺 protocol_version，实际缺 local_ipc_version/);
+});
 
-  const published = { protocol_version: 11, contract_digest: fromSchema.contractDigest,
-    local_ipc_version: 3, local_frame_digest: fromSchema.localFrameDigest };
-
-  const contradictingVersion = path.join(directory, 'case-version');
-  await fs.cp(sdk, contradictingVersion, { recursive: true });
-  await fs.writeFile(path.join(contradictingVersion, 'manifest.json'), JSON.stringify({ ...published, local_ipc_version: 4 }));
-  await assert.rejects(readPublishedDeviceProtocol(contradictingVersion), /本机 IPC 版本或摘要与帧契约不一致/);
-
-  const contradictingDigest = path.join(directory, 'case-digest');
-  await fs.cp(sdk, contradictingDigest, { recursive: true });
-  await fs.writeFile(path.join(contradictingDigest, 'manifest.json'), JSON.stringify({ ...published, local_frame_digest: 'c'.repeat(64) }));
-  await assert.rejects(readPublishedDeviceProtocol(contradictingDigest), /本机 IPC 版本或摘要与帧契约不一致/);
-
-  const noPairingSwitch = path.join(directory, 'case-no-switch');
-  await fs.cp(sdk, noPairingSwitch, { recursive: true });
-  await fs.writeFile(path.join(noPairingSwitch, 'device-local-frame.schema.json'), JSON.stringify({ $defs: {} }));
-  await assert.rejects(readPublishedDeviceProtocol(noPairingSwitch), /x-local-binding\.ipc_version/);
+test('protocolIdentityOf reads the identity from either manifest shape, and refuses an incomplete one', () => {
+  // A native platform package states it under device_protocol, beside the digests of its executables.
+  assert.deepEqual(protocolIdentityOf({ schema_version: 1, platform: 'darwin', arch: 'arm64', engine: { sha256: 'a'.repeat(64) }, device_protocol: { ...identity } }), identity);
+  // The contracts package states it at the top level, and may count its operations beside it.
+  assert.deepEqual(protocolIdentityOf({ ...identity, operation_count: 25 }), identity);
+  // A digest field is what a build made before pairing was by version wrote instead. A manifest that still
+  // carries one is refused outright, whatever versions it also states — the same rule the packer and the
+  // engine apply — so an old package can never be read as if it were current.
+  assert.throws(() => protocolIdentityOf({ device_protocol: { ...identity, contract_digest: 'a'.repeat(64) } }), /协议清单仍带有 contract_digest/);
+  assert.throws(() => protocolIdentityOf({ ...identity, local_frame_digest: 'b'.repeat(64) }), /协议清单仍带有 local_frame_digest/);
+  // Incomplete: named.
+  assert.throws(() => protocolIdentityOf({ device_protocol: { protocol_version: identity.protocol_version } }), /协议清单缺少有效的 local_ipc_version/);
+  // Digests and no versions at all: it is an old package first, and that is what the refusal names.
+  assert.throws(() => protocolIdentityOf({ device_protocol: { contract_digest: 'a'.repeat(64) } }), /协议清单仍带有 contract_digest/);
+  assert.throws(() => protocolIdentityOf(undefined), /协议清单缺少有效的 protocol_version、local_ipc_version/);
 });
 
 test('a contract directory without the frame schema keeps working: remote archives never start a local Device', async t => {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'remote-contract-')));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  await fs.writeFile(path.join(directory, 'device-authorization.schema.json'), JSON.stringify({ type: 'object' }));
-  await fs.writeFile(path.join(directory, 'device-operations.schema.json'),
-    JSON.stringify({ $defs: { identity_handshake: { properties: { protocol_version: { const: 11 } } } } }));
-  await fs.writeFile(path.join(directory, 'deployment-identity.schema.json'), JSON.stringify({ type: 'object' }));
-  const protocol = await readDeviceProtocolContracts(directory);
-  assert.equal(protocol.localIpcVersion, undefined);
-  assert.equal(protocol.localFrameDigest, undefined);
-  // The two-field comparison the HTTP-only path uses still accepts it.
-  assertSameProtocol(protocol, { protocolVersion: 11, contractDigest: protocol.contractDigest }, 'http-only');
-  // The local pairing comparison refuses it, explicitly naming the missing fields.
-  assert.throws(() => assertSameLocalPairing(protocol, protocol, 'local'),
-    /本机 IPC 配对字段不完整：实际缺 localIpcVersion，实际缺 localFrameDigest/);
+  const published = { protocol_version: DEVICE_PROTOCOL_VERSION, local_ipc_version: 3 };
+  await writeContractTree(directory, { protocolVersion: DEVICE_PROTOCOL_VERSION, ipcVersion: 3, frame: false, manifest: published });
+  // With no frame schema to cross-check, the manifest is read as it is: both versions, since it states both.
+  assert.deepEqual(await readDeviceProtocolContracts(directory), published);
+  assertSameProtocol(await readDeviceProtocolContracts(directory), published, 'http-only');
+  // The frame schema is what is checked, when it is there to be checked: a manifest that disagrees with a frame
+  // schema it does not ship cannot be caught by that schema, so the manifest must be whole on its own.
+  const noFrameVersion = path.join(directory, 'no-frame-version');
+  await writeContractTree(noFrameVersion, { protocolVersion: DEVICE_PROTOCOL_VERSION, ipcVersion: 3, frame: false, manifest: { protocol_version: DEVICE_PROTOCOL_VERSION } });
+  await assert.rejects(readDeviceProtocolContracts(noFrameVersion), /协议清单缺少有效的 local_ipc_version/);
 });
 
-test('the App Device manifest must state the frame pairing; a two-field manifest is refused at packaging', async t => {
+test('the App Device manifest must state the frame pairing; a manifest without it is refused at packaging', async t => {
   const f = await newMacFixture(t);
-  // A manifest that carries only the public pair is what an older App-device build would ship.
-  await f.writeManifest({ ...f.manifest,
-    device_protocol: { protocol_version: 11, contract_digest: f.manifest.device_protocol.contract_digest } });
-  await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'arm64'), /缺少本机 IPC 版本/);
-  // Present but divergent from the source contract: refused with both sides named.
-  await f.writeManifest({ ...f.manifest,
-    device_protocol: { ...f.manifest.device_protocol, local_ipc_version: 4 } });
-  const source = { protocolVersion: 11, contractDigest: f.manifest.device_protocol.contract_digest,
-    localIpcVersion: 3, localFrameDigest: f.manifest.device_protocol.local_frame_digest };
+  // A manifest that states the protocol version alone is what an HTTP-only archive would ship: the App entry,
+  // which starts this Device as a local child, requires the frame version and refuses it by name.
+  for (const without of [{ protocol_version: f.protocol.protocol_version }, { ...f.protocol, local_ipc_version: undefined }]) {
+    await f.writeManifest({ ...f.manifest, device_protocol: without });
+    await assert.rejects(validateMacNativeArtifacts(f.manifestPath, 'arm64'), /缺少有效的本机 IPC 版本/);
+  }
+  // Whole, but another frame version than the one this build declares: read, and refused by the comparison,
+  // with both sides named. That is where it belongs: the reader states what the manifest says, the packaging
+  // entry compares it with what this build ships.
+  await f.writeManifest({ ...f.manifest, device_protocol: { ...f.protocol, local_ipc_version: 4 } });
   const native = await validateMacNativeArtifacts(f.manifestPath, 'arm64');
-  assert.throws(() => assertSameLocalPairing(native.expectedProtocol, source, '本机'),
-    /localIpcVersion 实际 4 预期 3/);
+  assert.deepEqual({ ...native.expectedProtocol }, { ...f.protocol, local_ipc_version: 4 });
+  assert.throws(() => assertSameLocalPairing(native.expectedProtocol, f.protocol, '本机'), /local_ipc_version 实际 4 预期 \d+/);
+  // Negative control: the manifest as the fixture wrote it pairs.
+  await f.writeManifest();
+  assertSameLocalPairing((await validateMacNativeArtifacts(f.manifestPath, 'arm64')).expectedProtocol, f.protocol, '本机');
 });
 
-test('the HTTP-only validation entry still accepts a two-field Rust artifact manifest', async t => {
+test('the HTTP-only validation entry accepts a manifest that states no frame version, and the App entry refuses it', async t => {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'remote-artifacts-')));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
   await fs.mkdir(bin);
-  const bytes = Buffer.alloc(128);
-  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]);
-  bytes.writeUInt16LE(3, 16); bytes.writeUInt16LE(62, 18); bytes.writeUInt32LE(1, 20);
-  bytes.writeBigUInt64LE(0x400078n, 24); bytes.writeBigUInt64LE(64n, 32);
-  bytes.writeUInt16LE(64, 52); bytes.writeUInt16LE(56, 54); bytes.writeUInt16LE(1, 56);
-  bytes.writeUInt32LE(1, 64); bytes.writeUInt32LE(5, 68);
-  bytes.writeBigUInt64LE(0x400000n, 80); bytes.writeBigUInt64LE(0x400000n, 88);
-  bytes.writeBigUInt64LE(128n, 96); bytes.writeBigUInt64LE(128n, 104); bytes.writeBigUInt64LE(4096n, 112);
-  bytes[127] = 1;
+  const bytes = elfExecutable();
   const file = path.join(bin, 'anywhere-device');
   await fs.writeFile(file, bytes, { mode: 0o755 });
+  const httpOnly = { protocol_version: DEVICE_PROTOCOL_VERSION };
   const manifest = { schema_version: 1, platform: 'linux', arch: 'x64',
     device: { path: 'bin/anywhere-device', version: '0.1.0', sha256: await sha256(file) },
-    device_protocol: { protocol_version: 11, contract_digest: 'a'.repeat(64) } };
+    device_protocol: { ...httpOnly } };
   await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
-  const result = await validateNativeEngineArtifacts(path.join(directory, 'manifest.json'),
-    { platform: 'linux', arch: 'x64', kinds: ['device'] });
-  assert.equal(result.expectedProtocol.localIpcVersion, undefined);
+  const manifestPath = path.join(directory, 'manifest.json');
+  // A remote archive never starts a local `local-ipc` child, so its manifest need not state the frame version.
+  const result = await validateNativeEngineArtifacts(manifestPath, { platform: 'linux', arch: 'x64', kinds: ['device'] });
+  assert.deepEqual({ ...result.expectedProtocol }, httpOnly);
+  assert.equal(Object.hasOwn(result.expectedProtocol, 'local_ipc_version'), false);
+  // The comparison requires a whole identity on both sides, so an identity without the frame version pairs
+  // with nothing, not even with itself: an HTTP-only artifact is never passed off as a local one.
+  assert.throws(() => assertSameProtocol(result.expectedProtocol, httpOnly, 'http-only'),
+    /协议身份不完整：实际缺 local_ipc_version，预期缺 local_ipc_version/);
+  assert.throws(() => assertSameLocalPairing(result.expectedProtocol, identity, '本机'), /协议身份不完整：实际缺 local_ipc_version/);
   // The App entry requires the pairing: the same manifest, read as a local device, is refused.
-  await assert.rejects(readNativeEngineArtifacts(path.join(directory, 'manifest.json'),
-    { platform: 'linux', arch: 'x64', kinds: ['device'], requireLocalPairing: true }), /缺少本机 IPC 版本/);
+  await assert.rejects(readNativeEngineArtifacts(manifestPath,
+    { platform: 'linux', arch: 'x64', kinds: ['device'], requireLocalPairing: true }), /缺少有效的本机 IPC 版本/);
+  // Stating the frame version makes it acceptable to the App entry, and yields the whole identity.
+  const paired = { ...httpOnly, local_ipc_version: 3 };
+  await fs.writeFile(manifestPath, JSON.stringify({ ...manifest, device_protocol: paired }));
+  assert.deepEqual({ ...(await readNativeEngineArtifacts(manifestPath,
+    { platform: 'linux', arch: 'x64', kinds: ['device'], requireLocalPairing: true })).expectedProtocol }, paired);
 });

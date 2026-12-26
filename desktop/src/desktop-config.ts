@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol";
 import { ensureLocalEngineIdentity, secureWindowsStorage } from "@anywhere-code/local-engine-identity";
 
 /** Host-owned stable sealing and transport keys; the shared owner persists one record for every launcher. */

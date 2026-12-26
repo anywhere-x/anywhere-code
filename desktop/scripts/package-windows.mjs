@@ -38,7 +38,7 @@ if (checkRustRuntimeOnly) {
     let rust;
     try { rust = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol }); }
     catch (error) { throw new Error(`${error.message}。请以 --rust-device-runtime-dir 指定已验证的目录`); }
-    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocolVersion}）`);
+    console.log(`Rust Device 安装包校验通过：${rustDeviceRuntimeInput}（device ${rust.deviceSha256}，协议 v${rust.protocol.protocol_version}，本机 IPC v${rust.protocol.local_ipc_version}）`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
@@ -155,7 +155,7 @@ try{
     if (staged.deviceSha256 !== rustDeviceSource.deviceSha256 || staged.digest !== rustDeviceSource.digest) {
       throw new Error('随包 Rust Device 资源与源包不一致：最终内容的 SHA-256 或归档摘要与源清单不同');
     }
-    console.log(`→ 随包 Rust Device 资源已核对（device ${staged.deviceSha256}，协议 v${staged.protocol.protocolVersion}）`);
+    console.log(`→ 随包 Rust Device 资源已核对（device ${staged.deviceSha256}，协议 v${staged.protocol.protocol_version}，本机 IPC v${staged.protocol.local_ipc_version}）`);
   }
   const executable=path.join(final,'Anywhere.exe');
   run(executable,[path.join(desktop,'scripts/check-windows-bundle.cjs'),final],root,{ELECTRON_RUN_AS_NODE:'1'});
@@ -169,7 +169,7 @@ try{
   const evidence={built_at:new Date().toISOString(),platform:'win32',arch:'x64',preview,unsigned:true,installer,sha256:await sha(installer),bytes:(await fs.stat(installer)).size,
     engine:{package:engineSource.engine.packageName,version:engineSource.engine.version,sha256:engineSource.engine.sha256},
     device:{package:engineSource.device.packageName,version:engineSource.device.version,sha256:engineSource.device.sha256},
-    protocol:{protocol_version:expectedProtocol.protocolVersion,contract_digest:expectedProtocol.contractDigest},
+    protocol:{protocol_version:expectedProtocol.protocol_version,local_ipc_version:expectedProtocol.local_ipc_version},
     product:{head:execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8',windowsHide:true}).trim()},packaged_smoke:'pass',electron_sha256:expectedElectronSha,
     native_engine_sha256:packagedNative.manifest.engine.sha256,native_device_sha256:packagedNative.manifest.device.sha256};
   await fs.writeFile(path.join(destination,'validation.json'),JSON.stringify(evidence,null,2)+'\n');

@@ -139,6 +139,13 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
     const packagedRequire = createRequire(path.join(root, 'backend/package.json'));
     const sdk = await import(pathToFileURL(packagedRequire.resolve('@anywhere-x/engine-sdk')).href);
     await import(pathToFileURL(packagedRequire.resolve('@anywhere-x/device-protocol')).href);
+    const { assertSameLocalPairing, readPublishedDeviceProtocol } = await import('./device-artifact-common.mjs');
+    // The protocol package the packaged SDK resolves: the authority the ready frame is measured against.
+    const sdkRequire = createRequire(packagedRequire.resolve('@anywhere-x/engine-sdk'));
+    const localProtocol = await readPublishedDeviceProtocol(path.dirname(await fs.realpath(
+      sdkRequire.resolve('@anywhere-x/device-protocol/contracts/manifest.json'))));
+    // It must be the protocol this App ships, on both versions, or nothing below proves anything.
+    assertSameLocalPairing(localProtocol, native.expectedProtocol, '已发布的 SDK 与内置引擎的设备协议不一致');
     const device = await sdk.connectLocalDevice({ executablePath: native.files.device,
       deviceId: 'package-check', root: data, authContext: {
         kind: 'direct_device', authorization_context_id: 'package-check-pty',
@@ -148,9 +155,9 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
       const ready = await device.localCapabilities();
       assert.equal(ready.runtime_version, native.manifest.device.version);
       assert.equal(ready.os, 'windows');
-      assert.equal(ready.contract_digest, native.expectedProtocol.contractDigest);
-      assert.equal(ready.ipc_version, native.expectedProtocol.localIpcVersion);
-      assert.equal(ready.local_frame_digest, native.expectedProtocol.localFrameDigest);
+      assert.equal(sdk.DEVICE_PROTOCOL_VERSION, native.expectedProtocol.protocol_version, '随包 SDK 声明的协议版本与随包引擎不一致');
+      assert.equal(ready.protocol_version, native.expectedProtocol.protocol_version, '随包 Rust Device 的协议版本与随包引擎不一致');
+      assert.equal(ready.ipc_version, native.expectedProtocol.local_ipc_version, '随包 Rust Device 的本机 IPC 版本不一致');
       const sample = 'package-check-device.txt';
       const bytes = Buffer.from('Anywhere Windows Device');
       await device.files.write(sample, bytes, { createNew: true });

@@ -123,20 +123,23 @@ authorityKeyIdentifier=keyid:always
   }
 }
 
+// `localProtocol` is the published protocol package's own manifest as resolved from inside the App: the
+// authority the ready frame is measured against. Pairing is stated by two versions, the private stdio
+// frame's and the HTTP protocol's; no digest of any contract takes part.
 function assertNativeDeviceReady(ready, manifest, localProtocol, deviceId) {
-  assert.ok(Number.isInteger(localProtocol?.local_ipc_version) && localProtocol.local_ipc_version > 0
-    && typeof localProtocol.local_frame_digest === 'string' && /^[a-f0-9]{64}$/.test(localProtocol.local_frame_digest),
-  '包内 Device 契约缺少本机 IPC 配对信息');
+  assert.ok(Number.isInteger(localProtocol?.protocol_version) && localProtocol.protocol_version > 0,
+    '包内 Device 协议清单缺少协议版本');
+  assert.ok(Number.isInteger(localProtocol?.local_ipc_version) && localProtocol.local_ipc_version > 0,
+    '包内 Device 协议清单缺少本机 IPC 配对信息');
   assert.equal(ready?.type, 'ready', '随包 Rust Device 未发布私有 IPC 就绪事实');
   assert.equal(ready.ipc_version, localProtocol.local_ipc_version, '随包 Rust Device 的本机 IPC 版本不一致');
-  assert.equal(ready.local_frame_digest, localProtocol.local_frame_digest, '随包 Rust Device 的本机 IPC 摘要不一致');
   assert.equal(ready.device_id, deviceId);
   assert.ok(typeof ready.runtime_instance_id === 'string' && ready.runtime_instance_id.length > 0);
   assert.equal(ready.runtime_version, manifest.device.version);
   assert.equal(ready.os, 'darwin');
   assert.equal(ready.arch, manifest.arch === 'arm64' ? 'aarch64' : 'x86_64');
-  assert.equal(ready.protocol_version, manifest.device_protocol.protocol_version);
-  assert.equal(ready.contract_digest, manifest.device_protocol.contract_digest);
+  assert.equal(ready.protocol_version, localProtocol.protocol_version, '随包 Rust Device 的协议版本与包内协议清单不一致');
+  assert.equal(ready.protocol_version, manifest.device_protocol.protocol_version, '随包 Rust Device 的协议版本与随包引擎清单不一致');
   assert.ok(typeof ready.shell === 'string' && ready.shell.length > 0, '随包 Rust Device 缺少 Shell 路径');
   assert.ok(typeof ready.shell_syntax === 'string' && ready.shell_syntax.length > 0, '随包 Rust Device 缺少 Shell 语法');
 }
@@ -352,7 +355,10 @@ async function checkMacBundle(appPath) {
     const staged = await readStagedRustDeviceArtifact(resources, { verify: true, expectedProtocol: native.expectedProtocol });
     assert.match(staged.deviceSha256, /^[a-f0-9]{64}$/);
     assert.match(staged.digest, /^[a-f0-9]{64}$/);
-    assert.equal(staged.protocol.protocolVersion, 11);
+    // `readStagedRustDeviceArtifact` was given the engine's identity and already refused a package that
+    // does not pair with it, so what comes back is the engine's own identity; this states that fact.
+    const { assertSameProtocol } = await import('./device-artifact-common.mjs');
+    assertSameProtocol(staged.protocol, native.expectedProtocol, '随包 Rust Device 资源与随包引擎的设备协议不一致');
   }
   await Promise.all([
     path.join(root, 'runtime'),
@@ -394,11 +400,15 @@ async function checkMacBundle(appPath) {
     };
     const sdkEntry = await installed('@anywhere-x/engine-sdk');
     const sdk = await import(pathToFileURL(sdkEntry).href);
-    assert.equal(sdk.DEVICE_CONTRACT_DIGEST, native.expectedProtocol.contractDigest);
+    assert.equal(sdk.DEVICE_PROTOCOL_VERSION, native.expectedProtocol.protocol_version, '随包 SDK 声明的协议版本与随包引擎不一致');
     const sdkRequire = createRequire(sdkEntry);
     const localProtocolPath = await fs.realpath(sdkRequire.resolve('@anywhere-x/device-protocol/contracts/manifest.json'));
     assert.ok(localProtocolPath.startsWith(root + path.sep), '本机 IPC 契约必须从包内 SDK 的依赖解析');
-    const localProtocol = JSON.parse(await fs.readFile(localProtocolPath, 'utf8'));
+    // Read through the shared reader, so the manifest is cross-checked against the schema documents beside
+    // it and the published SDK is proven to pair with the engine this App ships on both versions.
+    const { assertSameLocalPairing, readPublishedDeviceProtocol } = await import('./device-artifact-common.mjs');
+    const localProtocol = await readPublishedDeviceProtocol(path.dirname(localProtocolPath));
+    assertSameLocalPairing(localProtocol, native.expectedProtocol, '已发布的 SDK 与内置引擎的设备协议不一致');
     const backendPort = await randomFreePort();
     const productConfig = path.join(profile, 'product.yaml');
     // Nothing to configure: the product always starts its own engine.
