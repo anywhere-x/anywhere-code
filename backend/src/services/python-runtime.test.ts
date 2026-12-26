@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/engine-sdk";
 import { expect, it, vi } from "vitest";
 import { writeEngineConfig } from "../../../desktop/src/desktop-config";
 import { spawnEngine, terminate, waitEngine, type SpawnedChild } from "../../../desktop/src/lifecycle";
@@ -42,7 +41,7 @@ it("starts the installed Rust Engine and reads a file through its matching Devic
     configureProductLocalRuntimeScope({ operations: ["capabilities", "file.stat", "file.read"],
       read_roots: [workspace], write_roots: [], deny_roots: [], allow_unsandboxed: false });
     const device = await localProductDevice(workspace, { kind: "direct_device", authorization_context_id: "bundle-fixture" });
-    expect(await device.localCapabilities()).toMatchObject({ protocol_version: 11, contract_digest: DEVICE_CONTRACT_DIGEST });
+    expect(await device.localCapabilities()).toMatchObject({ protocol_version: 1 });
     expect(Buffer.from((await device.files.read("fixture.txt")).bytes).toString()).toBe("bundled device fixture\n");
     await closeLocalTerminalRuntime();
     await terminate(engine.proc);

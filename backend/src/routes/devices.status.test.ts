@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import request from 'supertest'
-import { DEVICE_CONTRACT_DIGEST, EngineError, TransportError, type V11Facts } from '@anywhere-x/engine-sdk'
+import { EngineError, TransportError, type DeviceFacts } from '@anywhere-x/engine-sdk'
 import { ScopedEngineClients } from '../services/engine/scoped-clients'
 import { unsupportedEngineIdentitySDK } from '../services/engine/identity'
 import { EngineContextResolver, type EngineConnectionRecord } from '../services/engine/context'
 const state = vi.hoisted(() => ({
   items: [] as Array<Record<string, unknown>>, calls: [] as string[], fail: new Set<string>(), agents: vi.fn(),
   beforeProbe: new Map<string, () => Promise<void>>(),
-  facts: new Map<string, V11Facts>(),
+  facts: new Map<string, DeviceFacts>(),
   connection: {
     connection_id: 'builtin-1', connection_revision: '1', kind: 'builtin_local', name: 'Embedded', state: 'active',
     credential_configured: true, configuration_sharing_allowed: false, local_device_allowed: true, endpoint: 'http://engine.test',
@@ -70,8 +70,8 @@ function app() {
 }
 function add(id: string, type = 'local', enabled = true) { state.items.push({ id, device_id: id, name: id, type, enabled }) }
 beforeEach(() => { state.items = []; state.calls = []; state.fail.clear(); state.beforeProbe.clear(); state.facts.clear(); state.agents.mockReset(); state.agents.mockResolvedValue({ agents: [] }); fetchMock.mockReset(); fetchMock.mockImplementation(async () => Response.json(engineDeclaration)) })
-const plainHttpFacts: V11Facts = {
-  protocol_version: 11, contract_digest: DEVICE_CONTRACT_DIGEST, device_id: 'physical-http-device',
+const plainHttpFacts: DeviceFacts = {
+  protocol_version: 1, device_id: 'physical-http-device',
   runtime_instance_id: 'fixture-instance', runtime_version: 'fixture-runtime',
   os: 'linux', arch: 'x64', shell: '/bin/sh', directories: { home: '/fixture' },
   directory_status: { home: 'available', tmp: 'missing', desktop: 'unsupported', downloads: 'unsupported',

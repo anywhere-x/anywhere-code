@@ -117,7 +117,7 @@ export function serializeDevice(row: Record<string, unknown>) {
     https_install_target_hash: _installTarget, https_install_decision: _installDecision, https_install_ssh: installSsh,
     https_runtime_mode: _runtimeMode, https_install_root: _installRoot, https_autostart: _autostart,
     https_runtime_implementation: _runtimeImplementation, https_runtime_artifact_digest: _runtimeArtifactDigest,
-    https_runtime_device_sha256: _runtimeDeviceSha256, https_runtime_contract_digest: _runtimeContractDigest,
+    https_runtime_device_sha256: _runtimeDeviceSha256, https_runtime_protocol_version: _runtimeProtocolVersion,
     ...publicConfig } = parsed;
   const httpConfigured = row.type === "http" && Object.keys(parseJson(headers, {})).length > 0;
   const installedHttps = row.type === "http" && row.managed_by !== "deployment" && isInstalledHttpsConfig(parsed);

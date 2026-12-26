@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isIPv6 } from "node:net";
 import { Router, type Request, type Response } from "express";
 import { EngineError, TransportError } from "@anywhere-x/engine-sdk";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import type { Client } from "ssh2";
 import type { HttpsDeviceCreateAccountResult, HttpsDeviceHostCheckResult, HttpsDeviceInstallResult } from "../../../contracts/device-catalog";
 import { resolveRequestUserId } from "../middleware/auth";
@@ -118,7 +118,7 @@ type Receipt = HttpsDeviceInstallResult;
 interface Installation { target: Target; targetHash: string; snapshot: string }
 interface InstalledRuntime extends RustManualHttpsInstallation {
   deviceSha256: string;
-  contractDigest: string;
+  protocolVersion: number;
 }
 interface Confirmation extends Installation {
   id: string;
@@ -350,7 +350,7 @@ async function beginInstallation(capture: Capture, confirmation: Confirmation, p
       if (installed?.deviceId !== deviceId || installed.artifactDigest !== artifact.digest) throw badReceipt();
       controller.abort();
       // The remote side is done. A retry only validates and saves the same receipt.
-      confirmation.installed = { ...installed, deviceSha256: artifact.deviceSha256, contractDigest: DEVICE_CONTRACT_DIGEST };
+      confirmation.installed = { ...installed, deviceSha256: artifact.deviceSha256, protocolVersion: DEVICE_PROTOCOL_VERSION };
       return await saveInstallation(capture, confirmation, confirmation.installed, token);
     } finally { release(); }
   } finally { controller.abort(); }
@@ -362,7 +362,7 @@ async function saveInstallation(capture: Capture, confirmation: Confirmation, in
   const guard = installGuard(capture, confirmation);
   await guard.fence();
   if (installed.deviceId !== deviceId) throw badReceipt();
-  const { root: resolvedRoot, autostart, artifactDigest, deviceSha256, contractDigest } = installed;
+  const { root: resolvedRoot, autostart, artifactDigest, deviceSha256, protocolVersion } = installed;
   if (!isHttpsInstallRoot(resolvedRoot) || !/^dc1_[A-Za-z0-9_-]{43}$/.test(token) || autostart !== false) throw badReceipt();
   let caPem: string;
   try { caPem = installedHttpsCa(installed.caPem, target.baseUrl, true).pem; }
@@ -377,7 +377,7 @@ async function saveInstallation(capture: Capture, confirmation: Confirmation, in
       https_install_connection_id: capture.connectionId, https_install_target_hash: confirmation.targetHash,
       https_runtime_mode: "manual", https_install_root: resolvedRoot, https_autostart: autostart,
       https_runtime_implementation: "rust", https_runtime_artifact_digest: artifactDigest,
-      https_runtime_device_sha256: deviceSha256, https_runtime_contract_digest: contractDigest,
+      https_runtime_device_sha256: deviceSha256, https_runtime_protocol_version: protocolVersion,
       https_install_ssh: { ...target.address, host_key_fingerprint: confirmation.fingerprint } });
     const ts = new Date().toISOString();
     db.prepare(`INSERT INTO devices (id, owner_user_id, device_id, name, type, base_url, headers, config, enabled, sandbox_enabled, created_at, updated_at)

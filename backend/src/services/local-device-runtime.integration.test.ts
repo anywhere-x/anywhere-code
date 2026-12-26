@@ -6,7 +6,7 @@ import express from 'express';
 import Database from 'better-sqlite3';
 import request from 'supertest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { DEVICE_OPERATION_GRANTS } from '@anywhere-x/device-protocol/v11';
+import { DEVICE_OPERATION_GRANTS } from '@anywhere-x/device-protocol';
 
 const fixture = vi.hoisted(() => ({ root: '', database: null as Database.Database | null }));
 vi.mock('../db', () => ({ getDb: () => fixture.database }));
@@ -65,7 +65,7 @@ it('reads from a scoped workspace and keeps stable identity across restart', asy
   });
   const device = await connect();
   const facts = await terminalDeviceFacts(device);
-  expect(facts).toMatchObject({ protocol_version: 11, request_dedupe: false, file_create_new: false });
+  expect(facts).toMatchObject({ protocol_version: 1, request_dedupe: false, file_create_new: false });
   expect(facts).not.toHaveProperty('operations');
   expect(Buffer.from((await device.files.read('fixture')).bytes)).toEqual(bytes);
   expect(Buffer.from((await device.files.read('fixture', { offset: 1, length: 3 })).bytes)).toEqual(bytes.subarray(1, 4));

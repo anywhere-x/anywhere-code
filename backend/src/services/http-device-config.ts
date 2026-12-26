@@ -33,7 +33,7 @@ export function isInstalledHttpsConfig(config: Record<string, unknown>): boolean
  */
 export const httpsRuntimeConfigFields = ["https_runtime_mode", "https_install_root", "https_autostart",
   "https_runtime_implementation", "https_runtime_artifact_digest", "https_runtime_device_sha256",
-  "https_runtime_contract_digest"] as const;
+  "https_runtime_protocol_version"] as const;
 
 /**
  * Which program manages an installed HTTPS Runtime. Omitted for every installation made before the Rust
@@ -45,22 +45,24 @@ export type HttpsRuntimeImplementation = "rust";
 export interface RustHttpsRuntimeConfig {
   implementation: "rust";
   artifactDigest: string;
-  /** Both values are recorded together by the installer. */
-  upgradeIdentity?: { deviceSha256: string; contractDigest: string };
+  /** Both values are recorded together by the installer. The protocol version is what a later
+   * upgrade must still match: a Runtime is paired by the protocol it speaks, not by a contract digest. */
+  upgradeIdentity?: { deviceSha256: string; protocolVersion: number };
 }
 
 /** Absence identifies a released Node row. A partial or malformed Rust declaration is damaged. */
 export function readRustHttpsRuntimeConfig(config: Record<string, unknown>): RustHttpsRuntimeConfig | null | undefined {
   const hasRuntime = ["https_runtime_implementation", "https_runtime_artifact_digest"].some(field => Object.hasOwn(config, field));
-  const hasUpgradeIdentity = ["https_runtime_device_sha256", "https_runtime_contract_digest"].some(field => Object.hasOwn(config, field));
+  const hasUpgradeIdentity = ["https_runtime_device_sha256", "https_runtime_protocol_version"].some(field => Object.hasOwn(config, field));
   if (!hasRuntime && !hasUpgradeIdentity) return undefined;
   const { https_runtime_implementation: implementation, https_runtime_artifact_digest: artifactDigest,
-    https_runtime_device_sha256: deviceSha256, https_runtime_contract_digest: contractDigest } = config;
+    https_runtime_device_sha256: deviceSha256, https_runtime_protocol_version: protocolVersion } = config;
   const digest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   if (implementation !== "rust" || !digest(artifactDigest)) return null;
   if (!hasUpgradeIdentity) return { implementation, artifactDigest };
-  if (!digest(deviceSha256) || !digest(contractDigest)) return null;
-  return { implementation, artifactDigest, upgradeIdentity: { deviceSha256, contractDigest } };
+  // A protocol version is a positive whole number; it is not a hash and is never formatted as one.
+  if (!digest(deviceSha256) || !Number.isInteger(protocolVersion) || (protocolVersion as number) < 1) return null;
+  return { implementation, artifactDigest, upgradeIdentity: { deviceSha256, protocolVersion: protocolVersion as number } };
 }
 
 /** The Anywhere installer issues exactly one self-signed CA per Runtime. */

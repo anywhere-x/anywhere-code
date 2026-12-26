@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST, generateKeyPair, registerProduct, type V11Facts } from "@anywhere-x/engine-sdk";
+import { DEVICE_PROTOCOL_VERSION, generateKeyPair, registerProduct, type DeviceFacts } from "@anywhere-x/engine-sdk";
 import { startEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
 import Database from "better-sqlite3";
 import express from "express";
@@ -104,8 +104,8 @@ const wsShare = { ...common, type: "ws", root_path: "/device", device_token: tok
 const wsKeys = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" },
   publicKeyEncoding: { type: "spki", format: "pem" } });
 const wsKeyRevision = `sha256-spki-der:${createHash("sha256").update(createPublicKey(wsKeys.publicKey).export({ format: "der", type: "spki" })).digest("hex")}`;
-const wsFacts: V11Facts = {
-  protocol_version: 11, contract_digest: DEVICE_CONTRACT_DIGEST, device_id: "ws-physical-fixture", runtime_instance_id: "ws-instance-fixture",
+const wsFacts: DeviceFacts = {
+  protocol_version: DEVICE_PROTOCOL_VERSION, device_id: "ws-physical-fixture", runtime_instance_id: "ws-instance-fixture",
   runtime_version: "fixture", os: "linux", arch: "x64", shell: "/bin/sh", directories: { home: "/device" },
   directory_status: { home: "available", tmp: "missing", desktop: "unsupported", downloads: "unsupported", documents: "missing",
     pictures: "unknown", music: "error", movies: "unsupported" },
@@ -116,7 +116,7 @@ const wsFacts: V11Facts = {
     sample_expires_at: "2026-01-01T00:05:00.000Z", precision_ms: 1, max_rate_error_ppm: 1000,
     default_admission_horizon_ms: 30000, max_admission_horizon_ms: 300000 },
 };
-const wsProbeReply = () => Response.json({ reachable: true, root: wsShare.root_path, protocol_version: 11, capabilities: wsFacts });
+const wsProbeReply = () => Response.json({ reachable: true, root: wsShare.root_path, protocol_version: DEVICE_PROTOCOL_VERSION, capabilities: wsFacts });
 function wsFixture(dropFirstCreate = false) {
   const probe = vi.fn(async (_init: RequestInit) => wsProbeReply());
   const list = vi.fn(async (_init: RequestInit) => Response.json({ results: [{ path: wsShare.root_path, ok: true,
@@ -211,8 +211,8 @@ describe("import WS device through its authorized Engine", () => {
   it("demands compatible facts, redacts reachability errors, and checks principal and connection again after probe", async () => {
     const { importShare, connection, probe, services } = wsFixture();
     const selected = connection("source");
-    probe.mockResolvedValueOnce(Response.json({ reachable: true, root: wsShare.root_path, protocol_version: 11,
-      capabilities: { ...wsFacts, contract_digest: "0".repeat(64) } }));
+    probe.mockResolvedValueOnce(Response.json({ reachable: true, root: wsShare.root_path, protocol_version: DEVICE_PROTOCOL_VERSION,
+      capabilities: { ...wsFacts, protocol_version: DEVICE_PROTOCOL_VERSION - 1 } }));
     const incompatible = await importShare(wsShare, selected).expect(409);
     expect(incompatible.body.code).toBe("DEVICE_PROTOCOL_INCOMPATIBLE");
     probe.mockResolvedValueOnce(Response.json({ reachable: false, error: token, detail: "fixture-secret-response" }));
@@ -478,7 +478,7 @@ describe("import HTTPS device through a real Engine and TLS Runtime", () => {
     expect(listing.body.devices.find((device: { id: string }) => device.id === stored.id).config).toEqual({ root_path: root });
     await post("/api/devices/test", { id: stored.id, connection_id: selected }).expect(200);
     await expect((await connectProductDevice(stored.device_id, "alice", root, { authorizationContextId: "direct" })).capabilities())
-      .resolves.toMatchObject({ protocol_version: 11, contract_digest: DEVICE_CONTRACT_DIGEST, device_id: stableId });
+      .resolves.toMatchObject({ protocol_version: DEVICE_PROTOCOL_VERSION, device_id: stableId });
     const bob = await connection("bob");
     const bobResult = await importShare(share(), bob, "bob").expect(200);
     expect(bobResult.body).toMatchObject({ created: true });

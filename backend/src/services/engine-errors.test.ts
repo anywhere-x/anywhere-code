@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EngineError, DeviceV11HttpError } from '@anywhere-x/engine-sdk';
+import { EngineError, DeviceHttpError } from '@anywhere-x/engine-sdk';
 import { engineErrorResponse } from './engine-errors';
 
 describe('resource authentication errors cannot sign out the product user', () => {
@@ -23,7 +23,7 @@ describe('resource authentication errors cannot sign out the product user', () =
     expect(engineErrorResponse(hosted)).toEqual(expected);
   });
   it('does not turn device credential errors into product user authentication challenges', () => {
-    expect(engineErrorResponse(new DeviceV11HttpError(401))).toMatchObject({ status: 502, body: { code: 'CREDENTIAL_INVALID', retryable: false } });
+    expect(engineErrorResponse(new DeviceHttpError(401))).toMatchObject({ status: 502, body: { code: 'CREDENTIAL_INVALID', retryable: false } });
     expect(engineErrorResponse(Object.assign(new Error('Device rejected credential'), { code: 'CREDENTIAL_INVALID', status: 401 })).status).toBe(502);
     expect(engineErrorResponse(Object.assign(new Error('Device authority revoked'), { code: 'AUTHORIZATION_REVOKED', status: 401 })).status).toBe(403);
     expect(engineErrorResponse(Object.assign(new Error('User login required'), { code: 'UNAUTHORIZED', status: 401 })).status).toBe(401);

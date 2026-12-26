@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { DEVICE_OPERATION_GRANTS } from '@anywhere-x/device-protocol/v11';
+import { DEVICE_OPERATION_GRANTS } from '@anywhere-x/device-protocol';
 import type { TerminalStreamEvent } from '@anywhere-x/engine-sdk';
 import { SCHEMA_SQL } from '../db/schema';
 

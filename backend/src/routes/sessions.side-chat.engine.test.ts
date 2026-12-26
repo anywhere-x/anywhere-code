@@ -128,13 +128,20 @@ it("uses current engine creation for independent chat and reports a real cascade
   const sideContext = await client.context(binding.engine_session_id, rootId);
   expect(sideContext.background_messages).toContainEqual(expect.objectContaining({ role: "user", content: "Independent question" }));
   expect(state.db.prepare("SELECT forked_from_session_id FROM sessions WHERE id=?").get(first.body.id)).toEqual({ forked_from_session_id: null });
-  // The existing official fixture intentionally disables premature archive deletion. Its
-  // refusal is authoritative: do not report the source fully archived or hide the retry state.
+  // Archiving and permanently deleting are two operations, and the engine treats them differently.
+  // The fixture keeps `allow_archive_delete` off, so against the real engine:
   const archived = await request(app).post("/api/sessions/update").send({ id: "product-source", archived: true });
-  expect(archived.status).not.toBe(200);
-  expect(archived.body.code).toBe("ARCHIVE_DELETE_DISABLED");
-  expect(state.db.prepare("SELECT archived FROM sessions WHERE id='product-source'").get()).toEqual({ archived: 0 });
-  expect(state.db.prepare("SELECT phase FROM session_resource_closures WHERE session_id='product-source'").get()).toEqual({ phase: "archive_confirmed" });
+  // archiving is always allowed: it succeeds, and the source is marked archived in the product;
+  expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+  expect(archived.body).toMatchObject({ id: "product-source", archived: true, engine_archived: true });
+  expect(state.db.prepare("SELECT archived FROM sessions WHERE id='product-source'").get()).toEqual({ archived: 1 });
+  // permanently deleting what was archived is what the deployment refused — and the refusal is
+  // authoritative: the product reports the engine's own code and keeps the product record.
+  const deleted = await request(app).post("/api/sessions/delete").send({ id: "product-source" });
+  expect(deleted.status).toBe(403);
+  expect(deleted.body.code).toBe("ARCHIVE_DELETE_DISABLED");
+  expect(state.db.prepare("SELECT archived FROM sessions WHERE id='product-source'").get()).toEqual({ archived: 1 });
+  // The side chat's own record is untouched by either operation on its source.
   expect(state.db.prepare("SELECT state FROM session_side_chats WHERE side_session_id=?").get(first.body.id)).toEqual({ state: "active" });
 }, 25_000);
 

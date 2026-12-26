@@ -4,7 +4,7 @@
  * from the executable `resolveEngineExecutable` names, under the shared host identity of the
  * canonical product root. The desktop shell only starts the backend.
  */
-import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol";
 import { EngineStartupError, upgradeEngineDatabase, startEngine, stopEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
 import path from "node:path";
 

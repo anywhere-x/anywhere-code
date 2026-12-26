@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { DeviceExecResult } from "@anywhere-x/engine-sdk";
+import type { DeviceExecOutcome } from "@anywhere-x/engine-sdk";
 
 // The working directory is passed separately through Device.exec. Only fixed,
 // repository-relative paths become shell arguments.
@@ -37,7 +37,7 @@ const RESOURCE_PATH = /^(?:AGENTS\.md|\.agents\/(?:mcp\.json|rules\/[^/\\]+\.mdc
 const SNAPSHOT_TIMEOUT_MS = 2_000;
 
 export async function readProjectResourceSnapshot(
-  device: { exec(command: string, options: { cwd: string; timeoutMs: number }): Promise<DeviceExecResult> },
+  device: { exec(command: string, options: { cwd: string; timeoutMs: number }): Promise<DeviceExecOutcome> },
   root: string,
 ) {
   try {

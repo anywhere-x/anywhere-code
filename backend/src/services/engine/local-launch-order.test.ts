@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ root: '', upgrade: vi.fn(), start: vi.fn(), st
 vi.mock('@anywhere-x/engine-runtime', () => ({ upgradeEngineDatabase: state.upgrade, startEngine: state.start, stopEngine: state.stop }));
 // Which executable is started is resolved elsewhere; here only the identity it is started with matters.
 vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }));
-vi.mock('@anywhere-x/device-protocol/v11', () => ({ DEVICE_OPERATION_GRANTS: ['mcp.open', 'terminal.resize'] }));
+vi.mock('@anywhere-x/device-protocol', () => ({ DEVICE_OPERATION_GRANTS: ['mcp.open', 'terminal.resize'] }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: state.setUrl }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
 import { followAddress } from './runtime.test-support';

@@ -5,7 +5,7 @@ import { rootCertificates } from "node:tls";
 import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
-import { DeviceV11HttpError, deviceFileUri } from "@anywhere-x/engine-sdk";
+import { DeviceHttpError, deviceFileUri } from "@anywhere-x/engine-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
 import type { EngineRequestScope } from "../services/engine/request-context";
@@ -187,7 +187,7 @@ describe("new-session no-project working location", () => {
   });
 
   it("reports device authentication rejection without challenging the product login", async () => {
-    state.mkdir.mockRejectedValueOnce(new DeviceV11HttpError(401));
+    state.mkdir.mockRejectedValueOnce(new DeviceHttpError(401));
     const result = await create().expect(502);
     expect(result.body).toMatchObject({ code: "CREDENTIAL_INVALID", retryable: false });
     expect(result.headers["www-authenticate"]).toBeUndefined();

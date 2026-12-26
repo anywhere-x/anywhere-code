@@ -1,5 +1,5 @@
 import { posix, win32 } from 'node:path';
-import { normalizeDevicePolicy } from '@anywhere-x/device-protocol/v11';
+import { normalizeDevicePolicy } from '@anywhere-x/device-protocol';
 import type { DeviceExecOptions, LocalDevice, OwnerScope } from '@anywhere-x/engine-sdk';
 import { absoluteWindowsDevicePath, containsWindowsDevicePath, validWindowsDeviceRoot } from './local-device-windows-path';
 

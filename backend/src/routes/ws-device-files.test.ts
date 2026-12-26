@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol";
 import { createHostedDevice, deviceConnectUrl, startDevice } from "@anywhere-x/device";
 import { registerProduct, signProductJwt, type ReverseDeviceBridge } from "@anywhere-x/engine-sdk";
 import { startRustFixtureEngine } from "../../test-fixtures/rust-backend";

@@ -1,8 +1,8 @@
 /** On-demand health uses the Device interface for direct devices and the authorized Engine for hosted devices.
  * The send/accept path never waits on these live probes. */
 
-import { assertDeviceFactsV11, DeviceContractError, EngineError, ProtocolError, TransportError, signProductJwt,
-  fetchProductIdentity, newRequestId, type ProbeResponse, type V11Facts } from "@anywhere-x/engine-sdk";
+import { assertDeviceFacts, DeviceContractError, EngineError, ProtocolError, TransportError, signProductJwt,
+  fetchProductIdentity, newRequestId, type ProbeResponse, type DeviceFacts } from "@anywhere-x/engine-sdk";
 import type { LocalDeviceCapability, LocalCapabilityFailureCode } from "../../../contracts/device-status";
 export type { LocalDeviceCapability } from "../../../contracts/device-status";
 import { prepareHttpDeviceDefinition, toWorkspaceDefinition } from "./device-definition";
@@ -67,9 +67,9 @@ export function isDeviceProtocolMismatch(code: unknown): boolean {
 }
 
 /** Check Engine observations against the SDK contract used for direct file operations. */
-export function requireDeviceProbeFacts(result: ProbeResponse): V11Facts {
+export function requireDeviceProbeFacts(result: ProbeResponse): DeviceFacts {
   const facts: unknown = result.capabilities;
-  assertDeviceFactsV11(facts);
+  assertDeviceFacts(facts);
   if (result.protocol_version !== facts.protocol_version) {
     throw new DeviceContractError("DEVICE_PROTOCOL_INCOMPATIBLE", "The Device probe returned an incompatible protocol version");
   }
@@ -163,7 +163,7 @@ async function warmPlainHttpDevice(detail: DeviceDetail, facts: unknown): Promis
   if (!context || detail.type !== "http" || !baseUrl || !/^http:\/\//i.test(baseUrl) || checkDeviceBaseUrl(baseUrl)) return;
   try {
     assertEngineConfigurationSharing();
-    assertDeviceFactsV11(facts);
+    assertDeviceFacts(facts);
     if (!isHttpsRuntimeDeviceId(facts.device_id)) return;
     await request.assertPrincipalCurrent?.();
     request.clients.assert(context);

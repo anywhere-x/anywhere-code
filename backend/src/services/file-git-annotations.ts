@@ -10,7 +10,7 @@
  * exec or a timeout only omits the annotations and never fails the file listing itself.
  */
 
-import type { DeviceExecResult } from '@anywhere-x/engine-sdk'
+import type { DeviceExecOutcome } from '@anywhere-x/engine-sdk'
 
 import { GIT_REPOSITORY_ENV, NO_REPOSITORY, NO_REPOSITORY_AT_MOUNT, STOPPED_AT_MOUNT } from '../routes/gitFactsScript'
 
@@ -177,7 +177,7 @@ exit $LASTEXITCODE
  * Parse the porcelain output into a snapshot keyed by repo-relative path.
  * A truncated or timed-out run is unreadable, never clean (null).
  */
-export function parseGitSnapshot(result: DeviceExecResult): { state: 'repo'; snapshot: GitSnapshot } | { state: 'not_repo' } | { state: 'unavailable' } {
+export function parseGitSnapshot(result: DeviceExecOutcome): { state: 'repo'; snapshot: GitSnapshot } | { state: 'not_repo' } | { state: 'unavailable' } {
   const output = typeof result.output === 'string' ? result.output : ''
   const marker = result.exit_code === 0 && !result.timed_out && !result.truncated ? output.trim() : ''
   if (marker === '__GIT_MISSING__' || marker === '__GIT_NOT_REPO__') return { state: 'not_repo' }
@@ -210,7 +210,7 @@ export function parseGitSnapshot(result: DeviceExecResult): { state: 'repo'; sna
 
 /** Minimal device surface the annotation read needs (both Device and EngineWsDevice satisfy it). */
 export interface GitAnnotationDevice {
-  exec(command: string, options?: { cwd?: string; timeoutMs?: number; maxOutputBytes?: number; apply_sandbox?: boolean }): Promise<DeviceExecResult>
+  exec(command: string, options?: { cwd?: string; timeoutMs?: number; maxOutputBytes?: number; apply_sandbox?: boolean }): Promise<DeviceExecOutcome>
 }
 
 /** OS facts needed to select the fixed program. */

@@ -1,7 +1,7 @@
 /** Git facts on the selected device. The device OS selects the fixed script, and cwd is passed separately. */
 
 import { Router } from 'express'
-import type { DeviceExecResult } from '@anywhere-x/engine-sdk'
+import type { DeviceExecOutcome } from '@anywhere-x/engine-sdk'
 
 import { invalidArgument, sendEngineError } from '../services/engine-errors'
 import { resolveRequestUserId } from '../middleware/auth'
@@ -165,7 +165,7 @@ function trackingCounts(raw: string | undefined): { ahead: number; behind: numbe
 }
 
 /** Project the device's command result into repository facts for the badge. */
-export function parseGitFacts(result: DeviceExecResult): WorkspaceGitFacts {
+export function parseGitFacts(result: DeviceExecOutcome): WorkspaceGitFacts {
   const output = typeof result.output === 'string' ? result.output : ''
   const marker = result.exit_code === 0 && !result.timed_out && !result.truncated ? output.trim() : ''
   if (marker === '__GIT_MISSING__') {
@@ -226,7 +226,7 @@ router.get('/status', async (req, res) => {
     if (path.includes('\0') || (!posixPath && !windowsPath)) throw invalidArgument('path must be an absolute path on the device')
 
     const detail = requireDeviceForEngine(deviceId, userId)
-    let result: DeviceExecResult
+    let result: DeviceExecOutcome
     try {
       const device = await connectDeviceOperations(req, userId, detail, path, EXEC_TIMEOUT_MS)
       const facts = device instanceof ProductLocalDevice ? await device.localCapabilities() : await device.capabilities()

@@ -19,7 +19,7 @@ import { createDesktopLoopbackGuard } from "./middleware/desktop-loopback";
 import { embeddedEngineStatus, startEmbeddedEngine, stopEmbeddedEngine } from "./services/engine/runtime";
 import { configureProductLocalRuntimeScope, closeLocalTerminalRuntime, localProductDevice, preparedLocalDeviceExecutable } from "./services/local-device-runtime";
 import { closeSshDeviceHost, configureSshDeviceHost } from "./services/ssh-device-host";
-import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol";
 import authRoutes from "./routes/auth";
 import permissionPresetRoutes from "./routes/permission-presets";
 import sessionRoutes from "./routes/sessions";

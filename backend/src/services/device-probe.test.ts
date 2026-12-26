@@ -32,10 +32,10 @@ vi.mock('./device-runtime-client', () => ({
       return { device_id: detail.device_id, os: 'linux' }
     }
     return {
-      localCapabilities: async () => ({ ...await probe(), protocol_version: 11, operations: ['file.read'] }),
+      localCapabilities: async () => ({ ...await probe(), protocol_version: 1, operations: ['file.read'] }),
       capabilities: async () => {
         if (detail.type === 'local') throw new Error('Local IPC does not advertise complete v11 capabilities')
-        return { ...await probe(), protocol_version: 11, kind: 'run', ...state.shellFacts }
+        return { ...await probe(), protocol_version: 1, kind: 'run', ...state.shellFacts }
       },
     }
   },

@@ -5,7 +5,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { createServer as createHttpsServer, request as httpsRequest, type Server as HttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { AnywhereClient, registerProduct } from "@anywhere-x/engine-sdk";
 import Database from "better-sqlite3";
 import express from "express";
@@ -134,7 +134,7 @@ beforeAll(async () => {
   const archive = "linux-x64-glibc.tar.gz", bytes = Buffer.from("installation fixture archive");
   fs.writeFileSync(path.join(temp, archive), bytes);
   fs.writeFileSync(path.join(temp, "linux-x64-glibc.json"), JSON.stringify({ schemaVersion: 1, bridgeVersion: 1, profile: "device-runtime", target: "linux-x64-glibc",
-    protocolVersion: 11, contractDigest: DEVICE_CONTRACT_DIGEST, archive,
+    protocolVersion: DEVICE_PROTOCOL_VERSION, archive,
     sha256: createHash("sha256").update(bytes).digest("hex"), minimumGlibc: "2.28", nodePath: "bin/node", entrypoint: "node_modules/@anywhere-x/device-runtime/dist/cli.js" }));
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "pkcs1", format: "pem" } });
   const parsed = utils.parseKey(privateKey);
@@ -271,17 +271,17 @@ function install(body: ReturnType<typeof setup>, id: string, server = app, login
 }
 /** What a Rust installation must record about its package: the real executable digest and the Device contract. */
 const recordedRustPackage = () => ({ https_runtime_implementation: "rust", https_runtime_artifact_digest: rust.digest,
-  https_runtime_device_sha256: rustDeviceSha256, https_runtime_contract_digest: DEVICE_CONTRACT_DIGEST });
+  https_runtime_device_sha256: rustDeviceSha256, https_runtime_protocol_version: DEVICE_PROTOCOL_VERSION });
 /** Management-only facts about the package never reach the catalogue, as fields or as values. */
 function expectPackageFactsRedacted(response: { text: string; body: Record<string, unknown> }, item: Record<string, unknown>) {
   expect(item.config).toEqual({ root_path: deviceRoot });
-  for (const field of ["https_runtime_implementation", "https_runtime_artifact_digest", "https_runtime_device_sha256", "https_runtime_contract_digest"]) {
+  for (const field of ["https_runtime_implementation", "https_runtime_artifact_digest", "https_runtime_device_sha256", "https_runtime_protocol_version"]) {
     expect(item).not.toHaveProperty(field);
     expect(response.text).not.toContain(field);
   }
   expect(response.text).not.toContain(rust.digest);
   expect(response.text).not.toContain(rustDeviceSha256);
-  expect(response.text).not.toContain(DEVICE_CONTRACT_DIGEST);
+  expect(response.text).not.toContain(rustDeviceSha256);
 }
 function rows() {
   return state.db.prepare("SELECT * FROM devices").all() as { id: string; owner_user_id: string; device_id: string; type: string; name: string; base_url: string; headers: string; config: string }[];
@@ -482,7 +482,7 @@ describe("HTTPS Device installation", () => {
     expect(saved).not.toHaveProperty("token");
     expect(JSON.stringify(saved)).not.toContain(rust.digest);
     expect(JSON.stringify(saved)).not.toContain(rustDeviceSha256);
-    expect(JSON.stringify(saved)).not.toContain(DEVICE_CONTRACT_DIGEST);
+    expect(JSON.stringify(saved)).not.toContain(rustDeviceSha256);
     const catalogue = await request(app).get("/api/devices").set("Authorization", `Bearer ${authToken}`).expect(200);
     expectPackageFactsRedacted(catalogue, catalogue.body.items.find((item: { id: string }) => item.id === row.id));
     expect(catalogue.text).not.toContain(issuedToken!);
@@ -550,7 +550,7 @@ describe("HTTPS Device installation", () => {
         .send({ id: imported.body.id, connection_id: bobConnectionId }).expect(200);
       expect(probe.body.ok).toBe(true);
       expect(probe.body.capabilities.device_id).toBe(runtimeId);
-      expect(probe.body.capabilities.protocol_version).toBe(11);
+      expect(probe.body.capabilities.protocol_version).toBe(DEVICE_PROTOCOL_VERSION);
       expect(observer.requests.slice(probesBeforeExport).some(hit => hit.hasAuthorization)).toBe(true);
       const status = await request(app).post("/api/devices/status").set("Authorization", bobAuthorization)
         .send({ connection_id: bobConnectionId }).expect(200);

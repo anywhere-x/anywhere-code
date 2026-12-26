@@ -13,7 +13,7 @@
  */
 
 import type { Response } from "express";
-import { EngineError, ProtocolError, TransportError, DeviceV11HttpError } from "@anywhere-x/engine-sdk";
+import { EngineError, ProtocolError, TransportError, DeviceHttpError } from "@anywhere-x/engine-sdk";
 
 import { EngineNotRegisteredError } from "./engine/errors";
 import { engineErrorHttpStatus } from "./engine/http-timeout";
@@ -48,7 +48,7 @@ export function engineErrorResponse(err: unknown): { status: number; body: Engin
       body: { error: err.detail || err.code, code: err.code, retryable: err.retryable },
     };
   }
-  if ((err as { status?: number } | null)?.status === 401 && err instanceof DeviceV11HttpError) {
+  if ((err as { status?: number } | null)?.status === 401 && err instanceof DeviceHttpError) {
     return { status: 502, body: { error: "Device rejected its connection credential", code: "CREDENTIAL_INVALID", retryable: false } };
   }
   if (err instanceof TransportError) {

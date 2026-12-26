@@ -71,7 +71,7 @@ function setup() {
     signProductJwt: vi.fn(({ productId }: { productId: string }) => `fixture-engine-jwt-${productId}`),
   };
   const probe = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
-    reachable: true, protocol_version: 11, capabilities: { os: "linux" },
+    reachable: true, protocol_version: 1, capabilities: { os: "linux" },
     system_info: { os: "windows", arch: "x86_64", shell: "powershell.exe" },
   }));
   const fetchStub = vi.fn<typeof fetch>(async (input, init) => {

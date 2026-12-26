@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { connectDevice, DeviceContractError, DeviceV11HttpError, EngineError, TransportError, type ProbeResponse, type WorkspaceDefinition } from "@anywhere-x/engine-sdk";
+import { connectDevice, DeviceContractError, DeviceHttpError, EngineError, TransportError, type ProbeResponse, type WorkspaceDefinition } from "@anywhere-x/engine-sdk";
 import type { RequestHandler, Response } from "express";
 import type { DeviceShareConfiguration, DeviceShareImportResult } from "../../../contracts/device-catalog";
 import { productConfig } from "../config";
@@ -176,7 +176,7 @@ function matchingDevice(db: DeviceDb, owner: string, share: DeviceShareConfigura
 }
 
 function httpsRootFailure(error: unknown): never {
-  if (error instanceof DeviceV11HttpError && error.status === 401) return reject("CREDENTIAL_INVALID");
+  if (error instanceof DeviceHttpError && error.status === 401) return reject("CREDENTIAL_INVALID");
   if (error instanceof DeviceContractError) {
     if (isDeviceProtocolMismatch(error.code)) return reject("DEVICE_PROTOCOL_INCOMPATIBLE");
     switch (error.code) {

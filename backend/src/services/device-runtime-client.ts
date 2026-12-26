@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { connectDevice, type AuthAuthContext, type Device, type DeviceClient, type DeviceFacts, type LocalDeviceReady } from '@anywhere-x/engine-sdk';
+import { connectDevice, type AuthAuthContext, type Device, type DeviceCapabilities, type DeviceClient, type DeviceFacts, type LocalDeviceReady } from '@anywhere-x/engine-sdk';
 import { assertHttpDeviceCurrent, httpCredentialForDevice } from './http-device-config';
 import { normalizeDeviceTlsCa } from './device-tls-config';
 import { requireDeviceForEngine, type DeviceDetail } from './device-resolver';
@@ -28,8 +28,14 @@ function verifiedCapabilities(device: Device): DeviceClient['verifiedCapabilitie
   return (device as Device & Pick<DeviceClient, 'verifiedCapabilities'>).verifiedCapabilities;
 }
 
-/** Read the facts the transport actually verified, including the partial Local IPC declaration. */
-export async function terminalDeviceFacts(device: Device, options?: { probeSandbox?: boolean }): Promise<DeviceFacts | LocalDeviceReady> {
+/**
+ * What the transport will vouch for about this Device. Three shapes come back, and callers narrow with `in`:
+ * the verified `DeviceFacts` of a paired transport, the Local IPC `LocalDeviceReady` (partial, by design), or —
+ * when nothing was verified yet — the friendly `DeviceCapabilities` the Device declares on its own, whose
+ * `runtime_instance_id` is optional. A caller that needs the instance id checks for it; one that only reads
+ * `device_id` or `os` may read either.
+ */
+export async function terminalDeviceFacts(device: Device, options?: { probeSandbox?: boolean }): Promise<DeviceFacts | DeviceCapabilities | LocalDeviceReady> {
   if (device instanceof ProductLocalDevice) return device.localCapabilities(options);
   return verifiedCapabilities(device) ?? device.capabilities();
 }
