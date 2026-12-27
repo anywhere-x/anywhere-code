@@ -158,13 +158,28 @@ export async function readPublishedDeviceProtocol(directory) {
  *
  * Returns the directory the tarball was unpacked into, under `into`, which the caller owns and removes.
  */
-export async function fetchLockedPlatformPackage({ product, name, into }) {
+export async function fetchLockedPlatformPackage({ product, name, into, fetch: fetchImpl = fetch, pause = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const lock = JSON.parse(await fs.readFile(path.join(product, 'backend', 'package-lock.json'), 'utf8'));
   const entry = lock.packages?.[`node_modules/${name}`];
   if (!entry?.resolved || !entry.integrity?.startsWith('sha512-')) {
     throw new Error(`${name} 在 backend/package-lock.json 里没有带完整性摘要的锁定条目；请先在 backend 下 npm install @anywhere-x/device 以更新锁文件。`);
   }
-  const response = await fetch(entry.resolved, { redirect: 'error' });
+  // A build host reaches the registry over a long distance, and the same URL answers at once and then times
+  // out twice in a row. A connection that fails or a server that answers 5xx is tried again, with a pause
+  // that grows; a 404 is the lockfile naming something the registry does not have, and is not retried.
+  const attempts = 5;
+  let response;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      response = await fetchImpl(entry.resolved, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+    } catch (error) {
+      if (attempt === attempts) throw new Error(`${name}: 下载 ${entry.resolved} 失败（连续 ${attempt} 次）：${error.cause?.code ?? error.message}。`);
+      await pause(500 * 2 ** (attempt - 1));
+      continue;
+    }
+    if (response.ok || response.status < 500 || attempt === attempts) break;
+    await pause(500 * 2 ** (attempt - 1));
+  }
   if (!response.ok) throw new Error(`${name}: 下载 ${entry.resolved} 失败（HTTP ${response.status}）。`);
   const bytes = Buffer.from(await response.arrayBuffer());
   const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
