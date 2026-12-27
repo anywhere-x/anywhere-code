@@ -51,7 +51,6 @@ npm --prefix desktop ci
 | `shared/local-engine-identity/` | 前后端共用的内嵌引擎身份包 | `npm --prefix shared/local-engine-identity test` |
 | `contracts/` | 前后端共用的模型策略夹具（类型声明与 JSON 夹具） | 随各包测试 |
 | `tools/` | 开发启动协调：`dev.mjs` 等后端就绪再起前端，`find-cargo.mjs` 定位 Cargo | `backend/src/dev-launcher.test.ts` |
-| `browser-env/` | 浏览器回归的固定环境（见 `browser-env/README.md`） | 无脚本 |
 | `docs/` | 架构说明、使用指南、参考 | — |
 | `engine/REVISION` | 正式 Windows 打包要求的引擎提交，由 `scripts/check-engine-pin.mjs` 校验 | — |
 
@@ -130,11 +129,9 @@ git diff --check
 
 ### 浏览器与 Electron 回归
 
-浏览器专项不在默认测试里，要显式运行，例如 `npm --prefix frontend run test:browser`。它们有三条前置条件：
+浏览器专项不在默认测试里，从仓库根目录用一条命令显式运行：`npm --prefix frontend run test:browser`。它没有前提条件：Playwright runner 自己起一个隔离的源码服务器（`frontend/tests/browserSourceServer.mjs`，固定端口 19002），跑完即关闭，所以不需要先开着 dev 服务器，`CHAT_TEST_URL` 也不再被读取。Playwright 与 `@playwright/test` 是 `frontend` 的 devDependency，`npm ci` 就会安装；Chromium 二进制每台机器首次用 `npx --prefix frontend playwright install chromium` 安装，测试运行本身不下载浏览器。单独跑一个套件：`npx --prefix frontend playwright test tests/<name>.spec.mjs`。
 
-1. **显式设置 `CHAT_TEST_URL`**，使用本轮独立的 Vite 端口。不要运行会停掉既有服务的命令，不要终止用户进程，不要操作真实会话、profile、保险箱或数据库。
-2. **显式设置 `PLAYWRIGHT_MODULE`**，使用已安装且与本机 Chromium 缓存匹配的 Playwright。测试运行不下载浏览器；缓存缺少声明版本时允许用声明版本的 `playwright/cli.js install chromium` 一次性预装。环境选择顺序见 [browser-env](browser-env/README.zh.md)。
-3. 只有真实布局、动画、滚动几何或 Electron 隔离发生相关改动时，才运行对应的运行时回归；明确要求“所有现存测试入口”时才跑全部专项。
+浏览器测试只保留行为测试：每个测试断言的都是用户能观察到的结果，锁实现细节的套件已删除。浏览器测试不锁 DOM 层级、CSS 类名或源码文本。测试使用隔离夹具，不碰真实会话、profile、保险箱或数据库；不要运行会停掉既有服务的命令，不要终止用户进程。日常改动跑覆盖所改范围的那个套件；明确要求“所有现存测试入口”时才跑全部。
 
 真实 Electron 入口（`npm --prefix desktop run test:app`、`test:workbench-layout`、`test:terminal-surface`）要串行执行，避免多个原生窗口抢焦点影响 trusted 输入。
 
@@ -150,7 +147,7 @@ node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --writ
 npm run check:i18n
 ```
 
-范围在 `translation-pairing.manifest.json` 里声明：根目录 `README.md`、`CONTRIBUTING.md`、`docs/` 下的全部内容和 `browser-env/README.md`。`AGENTS.md` 给智能体读，只用仓库语言维护，不在配对范围。规则见 [bilingual-docs](.agents/skills/bilingual-docs/SKILL.zh.md)，术语以[术语表](.agents/skills/bilingual-docs/references/terminology.md)为准。
+范围在 `translation-pairing.manifest.json` 里声明：根目录 `README.md`、`CONTRIBUTING.md` 和 `docs/` 下的全部内容。`AGENTS.md` 给智能体读，只用仓库语言维护，不在配对范围。规则见 [bilingual-docs](.agents/skills/bilingual-docs/SKILL.zh.md)，术语以[术语表](.agents/skills/bilingual-docs/references/terminology.md)为准。
 
 <a id="a-few-rules-to-know"></a>
 

@@ -18,15 +18,15 @@
 
 - 测试前先读 [验证说明](docs/reference/verification.md)，按其中现成入口执行；不要重新探索、临时拼装 Python 环境或修改测试代码适配本机路径。
 - Rust 引擎验收先在同级引擎运行 `npm run test:env` 和引擎测试。需要实际引擎的后端和桌面验收使用本轮构建、与 SDK 匹配的 Rust 产物及隔离的数据根。导入时的 Python 验证入口只作行为对照。
-- 产品浏览器测试使用已安装且匹配浏览器缓存的 Playwright，通过 `PLAYWRIGHT_MODULE` 指定。先验证一次可启动；路径失效时只检查已声明环境，不借引擎旧版本、不改 `chromium.launch()`、不自动下载浏览器。环境选择的标准策略见 `browser-env/README.md`：优先声明组合（playwright 1.56.1 + Chromium 1194）；本机缺 1194 时用仓内固定替代组合——`cd browser-env && npm install` 后 `export PLAYWRIGHT_MODULE="$(node browser-env/resolve-browser-env.mjs)"`（playwright 1.61.0 + 缓存 Chromium 1228，不下载浏览器），并在验证报告中如实标注。缓存缺少声明版本时，允许用该声明版本的 `playwright/cli.js install chromium` 一次性预装到本机缓存；测试运行本身不得自动下载浏览器。
-- 浏览器回归必须显式设置 `CHAT_TEST_URL`，使用本轮独立 Vite 端口；不能运行会停止既有服务的 `start.sh`，不能终止用户开发进程或操作真实会话、profile、保险箱与数据库。
+- 产品浏览器测试用 `@playwright/test` 运行：`npm --prefix frontend run test:browser` 跑全部，单个套件用 `npx --prefix frontend playwright test tests/<name>.spec.mjs`。Playwright 与 `@playwright/test` 是 `frontend` 的 devDependency，`npm ci` 即有，不读 `PLAYWRIGHT_MODULE`；浏览器二进制首次用 `npx --prefix frontend playwright install chromium` 安装，测试运行本身不得自动下载浏览器。runner 自己起隔离的源码服务器（`frontend/tests/browserSourceServer.mjs`，固定端口 19002），不需要外部 dev 服务器，不读 `CHAT_TEST_URL`，不连接 9001／9002。保留的浏览器测试都是行为测试，不锁 DOM 层级、CSS 类名或实现细节；不借引擎旧版本、不改 `chromium.launch()`。
+- 浏览器回归不访问真实会话、profile、保险箱与数据库；不能运行会停止既有服务的 `start.sh`，不能终止用户开发进程。
 - 引擎 `npm test` 会删除并重建共享 SDK `dist`。先完成引擎构建/验证，再运行产品构建及依赖 SDK 的测试；两者不得并行。产品最终验证期间也不修改源码或夹具，不让多轮构建互相覆盖产物。
 
 ## 验证范围与完成标准
 
 - 日常改动先运行影响范围内测试；用户要求“产品全绿”或整仓交付时，默认完整执行后端、前端、桌面 Node 测试/构建、前后端 lint。验证以计算逻辑、状态机和协议为主，不新增 Playwright 依赖作为默认前置条件。
 - 对话区域优先用纯函数/归约器测试覆盖事件合并、分组、稳定身份、流式转持久化、分页、审批、恢复及滚动目标计算。真实布局/动画/滚动几何/原生 Electron 隔离有相关改动时，再运行对应的现有浏览器回归；明确要求“所有现存测试入口”时才执行全部浏览器专项。报告时区分默认验证与额外运行时回归。
-- `frontend` 的 `test:browser` 不是全部浏览器测试；需要完整浏览器验收时按验证说明补齐专项入口及未登记文件。新增可独立运行的测试必须同步登记入口和文档；只导出检查函数的辅助文件必须由实际入口调用，空执行不算覆盖。
+- `frontend` 的 `test:browser` 就是全部前端浏览器测试：`frontend/tests/*.spec.mjs` 每个文件是一个 Playwright 测试，不另有未登记的浏览器入口。新增浏览器测试即新增 `*.spec.mjs` 并同步文档；只导出检查函数的辅助文件必须由实际入口调用，空执行不算覆盖。
 - 以真实退出码为准，不用 `command | tail` 掩盖失败。全绿要求本轮全部必需检查退出 0，无失败或未执行项；单文件复跑通过不能代替修复后的完整所属套件。lint 警告与构建提示如实说明，不能宣称零警告。
 - 失败先区分环境、测试夹具和产品逻辑，修复根因。夹具使用当前协议与共享构造器，不为旧夹具放宽生产守卫；旧功能明确退役时，测试现行退役契约并记录原因，不复制退役实现到测试中自证。
 - 禁止 skip、吞异常、删除仍有效的业务断言或任意增加超时来制造全绿；并发/租约测试应固定时间前提，动画测试按实际生命周期等待。测试不通过或环境缺失必须明确报告，不能先宣称完成再补证据。

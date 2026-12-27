@@ -45,7 +45,6 @@ The repository is not an npm workspace; it is several packages that each carry t
 | `shared/local-engine-identity/` | The embedded-engine identity package shared by front end and back end | `npm --prefix shared/local-engine-identity test` |
 | `contracts/` | Model-policy fixtures shared by front end and back end (type declarations and JSON fixtures) | With each package's tests |
 | `tools/` | Development start-up coordination: `dev.mjs` waits for the back end and then starts the front end; `find-cargo.mjs` locates Cargo | `backend/src/dev-launcher.test.ts` |
-| `browser-env/` | The pinned environment for browser regressions (see `browser-env/README.md`) | No scripts |
 | `docs/` | Architecture, guides, reference | — |
 | `engine/REVISION` | The engine commit that formal Windows packaging requires, validated by `scripts/check-engine-pin.mjs` | — |
 
@@ -106,11 +105,9 @@ When the request is "the whole product is green" or a whole-repository delivery,
 
 ### Browser and Electron regressions
 
-The browser suites are not part of the default tests and are run explicitly, for example `npm --prefix frontend run test:browser`. They have three preconditions:
+The browser suites are not part of the default tests and are run explicitly with one command, `npm --prefix frontend run test:browser`, from the repository root. It has no preconditions: the Playwright runner starts its own isolated source server (`frontend/tests/browserSourceServer.mjs`, fixed port 19002) and closes it when the run ends, so no dev server has to be running and `CHAT_TEST_URL` is no longer read. Playwright and `@playwright/test` are `frontend` devDependencies that `npm ci` installs; the Chromium binary is installed once per machine with `npx --prefix frontend playwright install chromium`, and a test run itself never downloads a browser. To run one suite on its own: `npx --prefix frontend playwright test tests/<name>.spec.mjs`.
 
-1. **Set `CHAT_TEST_URL` explicitly**, to this round's own Vite port. Do not run a command that stops an existing service, do not terminate the user's processes, and do not touch real sessions, profiles, the vault or databases.
-2. **Set `PLAYWRIGHT_MODULE` explicitly**, to an installed Playwright that matches the local Chromium cache. The test run does not download a browser; when the cache lacks the declared version, a one-off `playwright/cli.js install chromium` with that declared version is allowed. The selection order is in [browser-env](browser-env/README.md).
-3. Run the corresponding runtime regression only when real layout, animation, scroll geometry or Electron isolation actually changed; run every suite only when "all existing test entry points" is explicitly requested.
+The browser tests are kept as behaviour tests only: every one asserts what a user can observe, and the suites that pinned implementation details are deleted. A browser test does not lock DOM hierarchy, CSS class names or source text. The tests use isolated fixtures and never touch real sessions, profiles, the vault or databases; do not run a command that stops an existing service and do not terminate the user's processes. For an everyday change run the suite that covers the area you touched; run all of them when "all existing test entry points" is explicitly requested.
 
 The real Electron entry points (`npm --prefix desktop run test:app`, `test:workbench-layout`, `test:terminal-surface`) run one after another, so that several native windows do not fight for focus and disturb trusted input.
 
@@ -124,7 +121,7 @@ node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --writ
 npm run check:i18n
 ```
 
-The scope is declared in `translation-pairing.manifest.json`: the root `README.md`, `CONTRIBUTING.md`, everything under `docs/` and `browser-env/README.md`. `AGENTS.md` is for agents, is maintained in the repository language only, and is not in the pairing scope. The rules are in [bilingual-docs](.agents/skills/bilingual-docs/SKILL.md); the [terminology table](.agents/skills/bilingual-docs/references/terminology.md) is the source of translations.
+The scope is declared in `translation-pairing.manifest.json`: the root `README.md`, `CONTRIBUTING.md` and everything under `docs/`. `AGENTS.md` is for agents, is maintained in the repository language only, and is not in the pairing scope. The rules are in [bilingual-docs](.agents/skills/bilingual-docs/SKILL.md); the [terminology table](.agents/skills/bilingual-docs/references/terminology.md) is the source of translations.
 
 ## A few rules to know
 

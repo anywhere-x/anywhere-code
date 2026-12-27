@@ -42,7 +42,7 @@ The gate's limit, stated plainly: **a green gate means the pair was confirmed co
 
 ## Scope and exclusions
 
-**Scope** is declared in [translation-pairing.manifest.json](../scripts/translation-pairing.manifest.json): the root `README.md`, `CONTRIBUTING.md`, everything under `docs/`, and `browser-env/README.md`.
+**Scope** is declared in [translation-pairing.manifest.json](../scripts/translation-pairing.manifest.json): the root `README.md`, `CONTRIBUTING.md` and everything under `docs/`.
 
 **Not in scope:**
 

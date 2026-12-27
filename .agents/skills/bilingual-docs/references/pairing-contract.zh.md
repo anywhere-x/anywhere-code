@@ -48,7 +48,7 @@ npm run test:i18n                                               # the gate's own
 
 ## 范围与排除
 
-**范围**在 [translation-pairing.manifest.json](../scripts/translation-pairing.manifest.json) 里声明：根目录 `README.md`、`CONTRIBUTING.md`、`docs/` 下的全部内容，以及 `browser-env/README.md`。
+**范围**在 [translation-pairing.manifest.json](../scripts/translation-pairing.manifest.json) 里声明：根目录 `README.md`、`CONTRIBUTING.md` 和 `docs/` 下的全部内容。
 
 **不在范围内：**
 

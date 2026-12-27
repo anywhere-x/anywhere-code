@@ -72,7 +72,7 @@ npm --prefix backend test -- src/db/index.test.ts src/services/engine/runtime.te
 
 ### 同代首发、回执恢复和子任务选模
 
-后端 `npm --prefix backend test` 收集 `engine-session-context`、`sessions.rollback.engine`、`sessions.next-config-fidelity.engine`、`sessions.subagent-fidelity`、`sessions.subagent-wire.engine` 和 `sessions.subagent-product-path.engine`。真实引擎用例启动已安装的配对，按产品同样的方式解析，引擎经 `@anywhere-x/engine`、Device 经 `@anywhere-x/device`，在临时数据目录中核对回退后丢回执只观察、产品 `/chat` 派遣的实际出站模型请求、模型级与档位级参数、子 Run 持久结案，以及父代理只读入一次子任务结果。`npm --prefix frontend test` 覆盖首页导航和按原编号查询的发送意图。按下文独立浏览器环境运行 `node frontend/tests/sendIntent.browser.mjs`，验证首页丢回执后仍进入已创建的会话，普通会话通过 SSE 将原输入从队列移入时间线，期间不弹重发确认框、不发生第二次提交。该用例同时覆盖编辑回退。
+后端 `npm --prefix backend test` 收集 `engine-session-context`、`sessions.rollback.engine`、`sessions.next-config-fidelity.engine`、`sessions.subagent-fidelity`、`sessions.subagent-wire.engine` 和 `sessions.subagent-product-path.engine`。真实引擎用例启动已安装的配对，按产品同样的方式解析，引擎经 `@anywhere-x/engine`、Device 经 `@anywhere-x/device`，在临时数据目录中核对回退后丢回执只观察、产品 `/chat` 派遣的实际出站模型请求、模型级与档位级参数、子 Run 持久结案，以及父代理只读入一次子任务结果。`npm --prefix frontend test` 覆盖首页导航和按原编号查询的发送意图。
 
 macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时安装，运行 `./package-mac.sh --check-app`。它检查包内运行时、真实窗口和正常退出。正式发布包和其他平台分别按各自入口验收。
 
@@ -110,7 +110,7 @@ macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时�
 
 本机用例验证健康、默认用户登录态和内置产品凭据，再经产品 API 创建会话、向仓内 Responses Mock 发送消息，读取已提交的时间线和上下文，并在同 profile 重启后重读。只读宿主用例通过临时可信宿主入口接入单独的 Rust 引擎，核对认证身份声明中的 Local 策略许可、实际绑定和可用性。按 CF-13，显式配置的 LocalRuntime 在当前平台无法建立时，引擎启动失败。远端用例验证错签拒绝、只读身份探针、独立配置下发授权及 Local 禁用状态。在隔离 profile 合成未知版本或结构不符的库并以正式 `backend/src/index.ts` 启动，验证启动在 `product_database` 阶段退出 1 且不生成 WAL／SHM／备份／引擎目录、旧库字节与权限保持不变且锁已释放，移开旧库后正式启动可初始化全新 v1 基线库并收紧权限。引擎与 Device 是本轮已安装的配对，各来自自己的平台包、经各自的入口包 `@anywhere-x/engine` 与 `@anywhere-x/device` 解析；两者一起安装，因此测试不会把二者混成不同的构建。
 
-普通流水定向联测沿用同一源码 smoke 入口。在隔离 profile 中启动真实产品后端和 Rust SQLite 引擎，通过双账号、产品会话绑定和 SDK 验证同一份流水 JSON 的动态 MCP 工具声明、完整参数定义、输入配置和归属边界。历史记录由夹具写入临时库。`contextPanel.browser.mjs` 通过 API 夹具验证两种行均由通用载荷原文查看器展示。
+普通流水定向联测沿用同一源码 smoke 入口。在隔离 profile 中启动真实产品后端和 Rust SQLite 引擎，通过双账号、产品会话绑定和 SDK 验证同一份流水 JSON 的动态 MCP 工具声明、完整参数定义、输入配置和归属边界。历史记录由夹具写入临时库。
 
 ```sh
 (cd backend && node --import tsx --test --test-name-pattern 'product reads the historical tool list and redacted config' scripts/rust-engine-smoke.mjs)
@@ -144,7 +144,7 @@ npm --prefix backend test -- src/routes/terminals.local.integration.test.ts src/
 npm --prefix backend test -- src/routes/devices.ssh.test.ts src/services/ssh-device-host.test.ts
 ```
 
-设置页回归使用隔离 API 夹具。`deviceDirectories.browser.mjs` 经 `sshDeviceSettingsChecks.browser.mjs` 验证旧 SSH 记录标为不支持，用户自有旧行仅提供删除操作。`devicesDataRoot.browser.mjs` 验证普通 Rust HTTPS 安装的六字段主机预检、安装回执重试、防重复创建，以及启动、停止和升级。安装收到旧决策响应时显示回执错误。启动报告安装缺失时显示诊断，界面无重装入口。
+设置页上，旧 SSH 记录标为不支持，用户自有旧行仅提供删除操作。普通 Rust HTTPS 安装执行六字段主机预检、安装回执重试和防重复创建，并支持启动、停止和升级。安装收到旧决策响应时显示回执错误。启动报告安装缺失时显示诊断，界面无重装入口。
 
 桌面打包测试覆盖 Rust Device 安装归档的清单、字节完整性、协议配对和包内资源。使用 `npm --prefix desktop run test:package` 运行本机夹具。Linux x64 上的原生执行由下文的归档 smoke 在 Linux 来宾上验证。
 
@@ -190,7 +190,7 @@ ANYWHERE_DEVICE_LINUX_STAGING=/absolute/path/to/staging \
 
 ## HTTPS 设备安装和验证
 
-SSH 安装、设备管理、连接信息分享和手工配置 CA 见 [HTTPS 设备](../guide/https-devices.zh.md)。`https-device-install.test.ts` 核对固定主机指纹、仅安装、安装回执与重复提交。`https-device-start.test.ts` 核对真实 HTTPS Device 的证书与实例身份、产品配置的数据目录、已保存的 SSH 主机指纹，以及启停和升级权限。`devices.https.test.ts` 核对连接信息的认证、归属、版本校验和敏感字段排除。WSS 本机分享按就绪连接导出。隔离的 `devicesDataRoot.browser.mjs` 覆盖设备管理和分享，包括粘贴 JSON 后确认填表与提交。
+SSH 安装、设备管理、连接信息分享和手工配置 CA 见 [HTTPS 设备](../guide/https-devices.zh.md)。`https-device-install.test.ts` 核对固定主机指纹、仅安装、安装回执与重复提交。`https-device-start.test.ts` 核对真实 HTTPS Device 的证书与实例身份、产品配置的数据目录、已保存的 SSH 主机指纹，以及启停和升级权限。`devices.https.test.ts` 核对连接信息的认证、归属、版本校验和敏感字段排除。WSS 本机分享按就绪连接导出。
 
 `device-url-guard.test.ts` 覆盖局域网地址、回环地址与禁止用作设备服务地址的特殊地址。设备接口用例核对局域网 SSH 预检、已保存的主机指纹，以及手工添加和编辑 HTTPS 设备。
 
@@ -270,7 +270,7 @@ node frontend/tests/run.mjs workbenchPanels.test.ts workbenchBrowserCreation.tes
 
 覆盖账号／连接／会话隔离、真实 New tab 与无输入框入口、单例复用、独立 FileViewer 内层文件页、目录快照与即时恢复、树手动／拖窄／几何折叠、拖拽／命名与 Storage、浏览器惰性元信息及选中恢复、标签 ARIA／键盘／中键关闭、稳定挂载、异步读取／创建／关闭竞态、未保存草稿确认，以及项目工作目录选择、PTY 精确归属和失败重试。实例文件草稿覆盖导航卸载后恢复，不承诺应用退出后恢复。
 
-子代理详情恢复由默认 `subagentView.test.ts`、`workbenchPanels.test.ts` 和 `dynamicPanelComponents.test.ts` 覆盖：轻量定位的新旧记录解析、按会话／连接隔离、列表选择／返回列表写回、A→B→A 及卸载重挂、同身份目录持续更新，以及子代理自身 `agent`／`pending` 对头像、等待标记、标题和停止能力的权威性。真实浏览器回归由现有 `currentToolCards.browser.mjs` 入口执行，包含 `dispatchStreamingChecks` 和详情恢复检查；使用下文匹配的 Playwright 环境与独立 `CHAT_TEST_URL`，所有业务 API/SSE 均为 fixture。
+子代理详情恢复由默认 `subagentView.test.ts`、`workbenchPanels.test.ts` 和 `dynamicPanelComponents.test.ts` 覆盖：轻量定位的新旧记录解析、按会话／连接隔离、列表选择／返回列表写回、A→B→A 及卸载重挂、同身份目录持续更新，以及子代理自身 `agent`／`pending` 对头像、等待标记、标题和停止能力的权威性。
 
 Markdown 的 HTTP(S) 与本地 HTML 链接共用显式打开流程：创建真实浏览器标签成功后展开右侧并精确选中，创建期间的会话／账号切换及后续工作台操作会使迟到聚焦失效，连续点击以最新请求为准。`markdownLinks.test.ts` 执行真实委托点击函数，覆盖 URL／HTML 片段透传、修饰键、禁用与非桌面回退；`workbenchLifecycle.test.ts` 执行真实 ChatView 编排与 Vue watcher，覆盖异步创建和聚焦边界；`browserFocus.test.ts` 保留被动状态不展开的契约；`sideChatPanel.test.ts` 验证侧聊独立事件总线将有效链接转到所属工作台。定向入口：
 
@@ -280,11 +280,8 @@ node frontend/tests/run.mjs markdownLinks.test.ts workbenchLifecycle.test.ts bro
 
 会话和文件预览的 Markdown 目录链接交给所属文件面板。以 `.html` 结尾且类型未确认的本机链接先读取 Device 的 `stat`。树内定位展开祖先及目标，选中目标并滚入视口，保留根标题、兄弟节点、活动文件与未保存草稿。当前项目的其他工作区使用各自的树，无所属工作区的外部目录切换浏览根，路径文字相似也按目录边界判定。后续操作、账号或会话切换会使旧定位失效。
 
-`workspaceDirectoryLinks.browser.mjs` 通过真实 ChatView 和 WorkspacePanel 分别点击对话目录链接与文件预览中的相对目录链接。入口自行启动和回收指定空闲回环端口上的隔离 Vite，业务 API 和 SSE 使用夹具。按后文设置与 Chromium 匹配的 Playwright 环境。
-
 ```sh
 node frontend/tests/run.mjs fileTreeLifecycle.test.ts fileViewerMetadata.test.ts dynamicPanelComponents.test.ts
-CHAT_TEST_URL=http://127.0.0.1:19192 npm --prefix frontend run test:browser:workspace-directory-links
 ```
 
 主树在 macOS arm64 的目录定向为 73/73，目录树与工作台扩展为 238/238，链接类型竞态为 35/35，覆盖迟到读取、有效授权和新意图承接。会话状态合并为 21/21，浏览器夹具等待同一旧轮询中的另一会话版本生效，再核对 SSE 版本。浏览器入口已通过语法检查。匹配缓存缺少 Chromium 1194 headless shell，实际 DOM 聚焦、滚动及轮询联动待实测。
@@ -316,16 +313,15 @@ npm --prefix desktop run test:terminal-surface
 
 图文标注新增默认测试 `browserAnnotations.test.ts`、`browserAnnotationImage.test.ts` 和网页图标投影测试 `browserGuestFaviconState.test.ts`，由 `frontend test` 自动发现。标注以稳定 UUID 关联 Tag 与截图；发送准备完成后对实际解码字节计算 SHA-256，并将 `<digest>.png/.jpg` basename、附件序号、评论和页面来源写入用户正文，与引擎 `[Image file: .../<digest>.<ext>]` 明确对应。此契约基于当前引擎按原始字节落盘，不能改为对 Base64 字符串计算；metadata 只负责产品还原，不是模型可见关联。覆盖多 Tag、同字节重复图、普通图片混发、删除、草稿、历史／编辑／撤回以及重试请求冻结。
 
-真实 Tag／历史 hover 的独立源码回归会自行启动并回收指定端口的隔离测试服务，运行前确认端口空闲：
+真实 Tag／历史 hover 与高 DPI Canvas 画框的浏览器回归属于 `test:browser`；它自己启动隔离的源码服务器，不需要事先准备端口，也不访问 9001／9002 上的服务：
 
 ```sh
-# 先按“浏览器环境和服务”设置匹配的 Playwright
-CHAT_TEST_URL=http://127.0.0.1:19181 node frontend/tests/browserAnnotations.browser.mjs
+npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/browserAnnotationImage.spec.mjs
 ```
 
-该入口只使用合成截图与 API，验证真实输入框 Tag、评论／框选图 hover、关联图不重复进 gallery、编辑恢复、删除和缺图拒发；不连接 9001／9002。右侧实际评论组件与高 DPI Canvas 画框的额外入口分别为 `browserPanelAnnotation.browser.mjs`、`browserAnnotationImage.browser.mjs`，同样要求显式独立 `CHAT_TEST_URL` 与上述匹配的浏览器环境。
+`browserAnnotations` 只使用合成截图与 API，验证真实输入框 Tag、评论／框选图 hover、关联图不重复进 gallery、编辑恢复、删除和缺图拒发。`browserAnnotationImage` 覆盖右侧评论组件的高 DPI Canvas 画框。
 
-现存 `browserPanelLayout.browser.mjs`、`browserMcpSessionLink.browser.mjs`、`browserSessionLifetime.browser.mjs` 仍需下文匹配的 Playwright 环境和本轮独立 Vite，环境缺失时必须单列未执行，不能以其他回归代替。
+`browserMcpSessionLink` 同样属于 `test:browser`：验证被动 guest intent/state 不展开侧栏，明确的 `tab-focus` 请求仅在所属产品会话处于前台时展开并定位真实标签；后台、禁用及过期请求不得在切会话后重放。两项 renderer 夹具的 Chromium `webview` 是 inert 元素，不会自行发出 Electron 原生通知：主进程 intent/state 推送之后，还必须为真实 Surface 提供 `did-navigate` 与 `page-title-updated`，使其本地 URL／标题观察与夹具快照一致；否则 Surface 初始化时发布空标题，隐藏或稳定性上报、真实标签回退为 URL，等待 `Fixture …`／`Lifetime …` 标题随之超时。此类失败应补全夹具的原生通知来修复，保持精确的标题和生命周期断言。切回会话不重放后台焦点的检查，还必须在离开目标会话前显式保存其折叠偏好；当前会话的折叠状态不能覆盖另一会话已保存的展开状态。
 
 <a id="side-chat-and-workbench-cleanup-on-archive"></a>
 
@@ -346,13 +342,9 @@ npm --prefix backend test -- src/services/side-chat.test.ts src/routes/sessions.
 
 桌面默认 Node 测试覆盖 browser suspend/restore 与永久 retire 的区别：归档清空页面、Worker 和旧 generation，恢复只允许新资源；真正删除不能 restore。新增 helper 的真实 HTTP 回归通过上面的后端入口执行。
 
-真实布局与滚动专项使用后文声明的匹配 Playwright 和本轮独立源码服务，所有 API/SSE 均为隔离 fixture：
+侧聊由真实 ChatView 的首发创建，之后拥有自己独立的主时间线。主对话里 Fork 标记默认可见；侧聊里显式隐藏。定位来源会展开目标自身的块或分组并平滑滚动到它，同时画一条连线：不占布局、不可交互的小 SVG 覆盖区域，内含主题色三次贝塞尔虚线，两端是外淡内实的双层圆点。连线读取两端的实际矩形，监听双方祖先滚动、窗口和面板 resize，按 RAF 合并重算。任一端点离屏时不显示；切换 tab、隐藏工作台或目标断开都会立即使旧定位失效。关闭面板和归档会话都会清理侧聊持有的资源。
 
-```sh
-CHAT_TEST_URL=http://127.0.0.1:19002 npm --prefix frontend run test:browser:side-chat
-```
-
-该入口验证实际 ChatView 首发、侧聊自身主时间线、主对话 Fork 默认可见且侧聊显式隐藏、来源按钮/折叠工具定位、三次贝塞尔与双层端点、双方滚动/resize 后的几何和裁剪、回退失效、关闭与归档清理。`forkSession.test.ts` 通过真实 SFC 编译产物和 Vue prop 解析验证 Fork 开关的省略／显式关闭／显式开启，`sideChatPanel.test.ts` 验证侧聊传入 `false`；默认包级测试不要求 Playwright。本轮涉及实际几何变更时补跑此专项，并与默认验证分别报告。
+`forkSession.test.ts` 通过真实 SFC 编译产物和 Vue prop 解析验证 Fork 开关的省略／显式关闭／显式开启，`sideChatPanel.test.ts` 验证侧聊传入 `false`；默认包级测试不要求 Playwright。
 
 <a id="browser-script-manual-and-thumbnail-retirement-regression"></a>
 
@@ -396,11 +388,11 @@ CHAT_TEST_URL=http://127.0.0.1:19002 npm --prefix frontend run test:browser:side
 node frontend/tests/run.mjs runtimeSettingsState.test.ts runtimeSettings.test.ts runtimeAutosave.test.ts
 ```
 
-现有 `runtimeRetries.browser.mjs` 经真实设置页和隔离 API 夹具验证上述交互、刷新和键盘说明；工具模式中文为“固定值 / 百分比”，标题、模式切换和编辑区分层。几何检查覆盖中英文与 360/480/768/1280px、固定 token 输入和百分比 1/2/5 的显示/保存一致性、模式切换与数值/滑块间距，以及三个限制开关的不限/数字状态、共享边框、无重叠/溢出。沿用下文浏览器环境，在引擎契约与 SDK 产物同步完成后再执行后端及浏览器回归：
+`runtimeRetries.spec.mjs` 经真实设置页和隔离 API 夹具验证上述交互、刷新和键盘说明；工具模式中文为“固定值 / 百分比”，标题、模式切换和编辑区分层。几何检查覆盖中英文与 360/480/768/1280px、固定 token 输入和百分比 1/2/5 的显示/保存一致性、模式切换与数值/滑块间距，以及三个限制开关的不限/数字状态、共享边框、无重叠/溢出。在引擎契约与 SDK 产物同步完成后再执行后端回归和浏览器套件：
 
 ```sh
 npm --prefix backend test -- src/services/runtime-policy.test.ts src/routes/sessions.config.test.ts
-node frontend/tests/runtimeRetries.browser.mjs
+npx --prefix frontend playwright test tests/runtimeRetries.spec.mjs
 ```
 
 <a id="session-archive-restore-and-early-deletion-regression"></a>
@@ -413,7 +405,7 @@ node frontend/tests/runtimeRetries.browser.mjs
 
 后端默认 Vitest 套件的 `src/routes/sessions.batch.test.ts` 保留真实 Route → 会话上下文中间件 → SDK facade → 隔离 SDK stub，检查单会话 `id`、跨连接与用户隔离、失败不更新目录，以及引擎成功后产品提交失败的安全重试；请求闸门覆盖归档期间的迟到状态、提示词兜底与事件流。`sessions.scanroot.test.ts` 覆盖终端/删除锁，`local-launch-order.test.ts` 检查产品唯一的启动方式（它自己启动引擎）启用提前删除。
 
-前端默认入口自动发现 `sessionArchiveActions.test.ts`，覆盖真实归档组件与侧栏处理器；`batchResults.test.ts`、`engineSessionRouting.test.ts`、`routeSessionOwnership.test.ts`、`sessionMetadataVisibility.test.ts`、`sessionStatusMerge.test.ts` 覆盖成功回执、部分失败、归档内容不可路由和状态隔离。已有 `archivedSessions.browser.mjs` 和 `sessionStatus.browser.mjs`（调用 `sidebarSessionActionsChecks`）覆盖归档页恢复/永久删除及侧栏归档成功后的离开行为，不新增独立浏览器入口。浏览器专项仍使用下文声明的独立 Vite 与 `PLAYWRIGHT_MODULE`，不访问真实 profile。`engineConnections.fixture-server.mjs` 的 API 夹具只服务本轮构建页面，可供内置浏览器隔离检查，不代理生产后端；`engineFixtureServer.test.mjs` 验证夹具回执与失败不改状态。此类人工运行时检查与自动 Playwright 回归分别报告。
+前端默认入口自动发现 `sessionArchiveActions.test.ts`，覆盖真实归档组件与侧栏处理器；`batchResults.test.ts`、`engineSessionRouting.test.ts`、`routeSessionOwnership.test.ts`、`sessionMetadataVisibility.test.ts`、`sessionStatusMerge.test.ts` 覆盖成功回执、部分失败、归档内容不可路由和状态隔离。`engineConnections.fixture-server.mjs` 的 API 夹具只服务本轮构建页面，可供内置浏览器隔离检查，不代理生产后端；`engineFixtureServer.test.mjs` 验证夹具回执与失败不改状态。此类人工运行时检查与自动 Playwright 回归分别报告。
 
 <a id="single-pass-scrolling-of-sidebar-session-titles"></a>
 
@@ -427,19 +419,9 @@ node frontend/tests/runtimeRetries.browser.mjs
 node frontend/tests/run.mjs sessionTitleScroll.test.ts sidebarSessionRow.test.ts
 ```
 
-`sessionStatus.browser.mjs` 检查会话标题前的小图标与外圈留白、普通状态下的淡中性色圆环、未读时的主题色圆环，以及运行时沿外圈转动的高光。减少动态效果时显示完整静态圆环。图标悬浮提示按会话绑定显示引擎身份，覆盖本机、远程、连接记录缺失、未归属历史、窄窗口和键盘操作。
+每个会话标题前有一个带外圈的小图标：普通状态为淡中性色圆环，未读时为主题色圆环，运行时沿外圈转动高光。减少动态效果时显示完整静态圆环。图标悬浮提示按会话绑定显示引擎身份，覆盖本机、远程、连接记录缺失、未归属历史、窄窗口和键盘操作。
 
 侧栏以会话里还有没有工作、需不需要用户处理来显示状态。主代理或子代理仍在执行时显示「运行中」，包括 `WaitMailbox` 等待子代理回报、AI 审批和自动处理。引擎声明有人需要答复提问或审批时，侧栏显示对应的待处理状态。答复后仍有工作时恢复「运行中」。浏览器回归覆盖这两类等待，前端定向用例覆盖子代理单独变化和迟到轮询。实时更新按会话观察快照的版本接收，因此只有子代理变化时也能更新侧栏。
-
-`sidebarTitleScrollChecks.browser.mjs` 由 `sidebarSessionActionsChecks` 调用，随 `sessionStatus.browser.mjs` 执行。它用 `reducedMotion: 'no-preference'` 的独立页面挂载真实会话行，验证 800ms 延迟、40px/s、单次停留、200/280/420px × 明暗主题下的末字 Range 与按钮／18px 渐变边界、hover/focus 无重排、轮询与重命名、reduced-motion 和卸载。原 actions fixture 仍默认 reduce。使用已声明且可启动的 Playwright 缓存和独立源码服务。
-
-```sh
-CHAT_TEST_URL=http://127.0.0.1:19186 npm --prefix frontend run test:browser:serve -- --port 19186
-# 另一 shell：按“浏览器环境和服务”显式设置匹配 PLAYWRIGHT_MODULE / PLAYWRIGHT_BROWSERS_PATH
-CHAT_TEST_URL=http://127.0.0.1:19186 node frontend/tests/sessionStatus.browser.mjs
-```
-
-浏览器启动缺缓存时必须报告此专项未验证，不通过下载、替换 launch 参数或其他渲染环境绕过。
 
 <a id="local-launch-identity-sharing-regression"></a>
 
@@ -546,18 +528,7 @@ npm --prefix backend test -- src/db/session-catalog.test.ts
 
 共享浏览器会话读面由 `frontend/tests/fixtures/sessionCatalog.mjs` 提供，现有共享 server 与分散 mock 均以真实请求路径调用它，提供严格单会话 404、connection/legacy 筛选、分页 total 和不受已读游标影响的版本。已登记的 `sessionCatalogPolling.test.ts` 与 `engineFixtureServer.test.mjs` 检查该构造器与实际隔离 HTTP 读面。
 
-构建稳定后，按后文浏览器环境设置 `PLAYWRIGHT_MODULE`、`CHAT_TEST_URL`，重点执行：
-
-按后文配置匹配 Playwright 和独立源码 Vite。两个入口均使用本轮构建的 `frontend/dist`。示例中的 19002 是已启动的独立 Vite，19193 由引擎专项用作空闲回环端口。
-
-```sh
-CHAT_TEST_URL=http://127.0.0.1:19002 node frontend/tests/firstScreenLoading.browser.mjs
-CHAT_TEST_URL=http://127.0.0.1:19193 npm --prefix frontend run test:browser:engines
-```
-
-`firstScreenLoading` 检查侧栏目录首批被阻塞时，单会话归属及聊天首屏仍完成。`test:browser:engines` 核对浅深主题下「添加引擎」弹窗的鼠标与键盘焦点、1px 内描边与字段校验。隔离 API 对带片段的地址返回 `ENGINE_ENDPOINT_INVALID`，弹窗只高亮地址并保留草稿。带端口和路径前缀的合法地址在保存后完整保留。请求审计脱敏，凭据编辑器关闭后截图。
-
-引擎专项核对首页紧凑配置栏、按账号记忆、已选连接的电脑或云朵图标、失败保留原值、旧回执隔离和历史导航按固定绑定打开。侧栏按项目汇总账号的会话。引擎设置卡片用于管理连接和图标颜色，添加后仍停留设置页并保留首页偏好。创建显式提交 `connection_id`，已在途的 A 创建与首发沿用原归属，即使首页改选 B。
+首页显示紧凑配置栏，并按账号记住所选连接；已选连接以电脑或云朵图标标示。选择失败时保留原值，旧选择的迟到回执被隔离，打开历史条目时按其固定绑定导航。侧栏按项目汇总账号的会话。引擎设置卡片用于管理连接和图标颜色，添加后仍停留设置页并保留首页偏好。创建显式提交 `connection_id`，已在途的 A 创建与首发沿用原归属，即使首页改选 B。
 
 添加、编辑和停用覆盖独立的配置下发与本机接入授权。等价地址或改名保留授权。规范地址变化先复验目标，恢复配置下发需用户明确确认或在首页显式选择。设备设置按内置视角显示绑定其他连接的 WS 归属。引擎设置页验证按连接观察、本机开关、失败后人工重试以及窄屏布局。`POST /api/engine-connections/device-host/selection` 是只读状态流，关闭它仅释放观察。
 
@@ -566,7 +537,7 @@ node frontend/tests/run.mjs engineConnectionForm.test.ts engineConnectionEditor.
 npm --prefix backend test -- src/routes/engine-connections.test.ts src/db/engine-connections.test.ts src/routes/local-device-registration.test.ts
 ```
 
-`src/routes/local-device-registration.test.ts` 以临时凭据库核对注册前只读行为、owner、新旧内置连接边界、授权撤销和免登录 HTTP。浏览器场景使用隔离 API、状态流和 HTTP 工作区夹具，实际 Chromium 1194 验收待执行。
+`src/routes/local-device-registration.test.ts` 以临时凭据库核对注册前只读行为、owner、新旧内置连接边界、授权撤销和免登录 HTTP。这些场景针对构建产物的真实浏览器验收尚无记录，不得报告为已完成。
 
 `engineConnections` 的终端读面断言必须具备真实实例恢复前提：新建平铺终端页尚无自身 PTY，展示工作目录选择时不请求 `/api/terminals/*`；不能仅因进入聊天页就要求发生 `/api/terminals/list`。该入口先经真实 UI 创建终端页，再为它的稳定实例 ID 写入隔离的失效 PTY locator，刷新后保留正向列表断言，严格检查请求使用所属产品会话 ID。服务端返回空目录后必须清除旧 locator、回到工作目录选择，不创建、观察或终止 PTY。不能删除列表覆盖、直接 fetch 冒充组件行为或放宽生产实例归属守卫。
 
@@ -579,13 +550,6 @@ npm --prefix backend test -- src/routes/sessions.status.test.ts src/routes/engin
 检查 owner 目录 revision 随元数据事务提交、回滚不递增、绑定／归档／标题更新和用户隔离。已读游标保持目录版本，列表绑定查询数保持固定。metadata 路由只读取授权目录数据。目录版本的 SQLite 触发器在新库初始化时创建。首次读取全量目录，后续仅在 owner 版本变化时分页重取。可见窗口每 5 秒检查版本，恢复可见或获得焦点时立即检查。引擎状态独立轮询，混合健康状态只在失败分组报告不可用。
 
 [启动升级](#product-database-startup-upgrade)覆盖未知库拒绝和原库保护。`reverse-device-vault.test.ts` 使用绕过正常启动的缺表夹具，确认缺 `engine_reverse_devices` 时握手前返回 `PRODUCT_DB_SCHEMA_MISMATCH`，且保持原 schema。`deviceHostRetry.test.ts` 核对错误提示与人工重试边界。
-
-`archivedSessions.browser.mjs` 覆盖明暗主题、owner 聚合、按引擎筛选、绑定图标、键盘菜单、勾选范围及恢复和删除回执。目录尚未读完时可展示首批数据，完整目录读完后才允许全选、恢复和永久删除。`workspaceSelection.browser.mjs` 核对首页紧凑配置栏、目录选择和项目编辑，以及已有会话按固定连接读取和提交目录。两者已登记在 `frontend test:browser`。定向运行时使用同一个空闲回环端口上的隔离源码 Vite。
-
-```sh
-node frontend/tests/archivedSessions.browser.mjs
-node frontend/tests/workspaceSelection.browser.mjs
-```
 
 <a id="no-project-work-location-for-a-new-session"></a>
 
@@ -637,10 +601,10 @@ Rust 集成夹具为后端进程配置临时 profile、隔离的 home 与回环�
 
 前端 `workspaceBinding.test.ts`、`workspaceBindingStore.test.ts`、`workspaceSelection.test.ts` 和 `fileTreeLifecycle.test.ts` 由默认 `test` 自动发现。工作区必须使用引擎明确声明的设备和目录；有效 inventory 为空时不再用上一设备拼接新的 cwd。与 `projectAgent` 既有读取边界一致，没有 workspace identity 表示尚无位置声明，保留已授权 metadata 和 pending，不能仅凭匹配 requestId 将它当作位置确认。有 identity 但缺可用设备的显式 unknown 才进入现有仲裁：未匹配提交 ACK 时保留用户尚未确认的完整选择，包括尚未进入 inventory 的手填目录；无 pending 或匹配 ACK 后应用空绑定，清空当前目录，文件树和 Git 不得向猜测的设备发起读取。旧目录的迟到结果不得恢复文件树；同会话显式打开的文件标签继续保留自身 device/path、dirty 内容和保存位置。
 
-真实页面跨首页、创建、首发、跳转/刷新和续聊的回归使用隔离 API 夹具，不连接真实 profile。`chatPermission.browser.mjs` 调用的 `modelWorkspaceChecks` 同时严格断言未知工作区不产生文件/Git 请求。按后文浏览器环境设置 `PLAYWRIGHT_MODULE` 和本轮独立 Vite 的 `CHAT_TEST_URL` 后执行：
+`standaloneWorkspace.spec.mjs` 用隔离 API 夹具覆盖真实页面跨首页、创建、首发、跳转/刷新和续聊的回归，不连接真实 profile，未知工作区不产生文件/Git 请求。它属于 `test:browser`；单独运行：
 
 ```sh
-npm --prefix frontend run test:browser:standalone-workspace
+npx --prefix frontend playwright test tests/standaloneWorkspace.spec.mjs
 ```
 
 <a id="user-message-and-run-footer-timestamps"></a>
@@ -651,7 +615,7 @@ npm --prefix frontend run test:browser:standalone-workspace
 
 消息时间来自引擎持久化的首次入箱时间：inbox `received_at` → `InboxItemView.receivedAt` → pending `sentAt`，消费后 `messages[].timestamp` 保留同一时间。`arrival` 是排序序号，不能当时间；缺失、零值和非法时间不回退到浏览器时钟或 run 消费时间。已有历史记录没有可靠时间时保持未知。
 
-`messageTime.test.ts` 已由默认前端 test 自动发现，覆盖本地日历层级、中英文、非法值和 pending→历史时间/身份一致性；`userBubble.browser.mjs` 调用 `messageTimeChecks` 验证实际组件的日期、悬停与键盘焦点、ISO datetime 和跨午夜重显。
+`messageTime.test.ts` 已由默认前端 test 自动发现，覆盖本地日历层级、中英文、非法值和 pending→历史时间/身份一致性。
 
 <a id="compaction-request-message-regression"></a>
 
@@ -663,11 +627,11 @@ npm --prefix frontend run test:browser:standalone-workspace
 node frontend/tests/run.mjs compactionMessage.test.ts pendingUser.test.ts timelineProjection.test.ts
 ```
 
-现有 `userBubble.browser.mjs` 补充经真实 renderer 的未消费/历史压缩操作行、标签与说明同一行、正常字号、专属颜色、标签无背景边框及普通正文不冒充压缩类型检查；同时验证通用 Markdown 引用、代码示例、明暗主题、悬停与键盘导航。带分隔线和长代码行的消息在 320px 与 900px 对话区内折叠、展开和再次折叠时，气泡不越界，展开后长行可在代码块内横向滚动。由已有 `test:browser` 入口运行，或在后文隔离 Vite 环境中执行 `node frontend/tests/userBubble.browser.mjs`。
+未消费或历史的压缩请求渲染为一个操作行：标签与说明同一行，正常字号，专属颜色，标签无背景边框，普通正文不冒充压缩类型。通用 Markdown 引用与代码示例在明暗主题、悬停与键盘导航下遵守同样规则。带分隔线和长代码行的消息在 320px 与 900px 对话区内折叠、展开和再次折叠时，气泡不越界，展开后长行可在代码块内横向滚动。
 
 引用技能点击与设置页共用 `ResourcePreviewDialog`，内部直接复用 `FileBrowserPanel`/`useFileTree`；所有技能预览只读。`skillReferencePreview.test.ts` 覆盖真实目录元数据、只读策略、成功解析后才打开、错误 toast、账号/引擎/设备/工作目录切换及过期请求隔离；`resourcePreviewDialog.test.ts` 覆盖关闭/loading/error 时不挂文件面板及通用初始文件参数；`fileTreeLifecycle.test.ts` 覆盖打开后目录变更、关闭停轮询与重开读取最新目录。这些入口由前端默认 `test` 自动发现，可定向执行 `node frontend/tests/run.mjs skillReferencePreview.test.ts resourcePreviewDialog.test.ts fileTreeLifecycle.test.ts`。后端 `src/routes/skills.project.test.ts` 验证候选保留服务端真实 location/权限、同名优先级与扫描失败。
 
-引用语法见 [输入引用语法](../guide/input-reference-syntax.zh.md)。`editorParser.test.ts` 覆盖内容中的括号、引号、反斜杠及换行往返、引用重叠和截断输入；`skillCandidatesDevices.browser.mjs` 验证快捷列表图标对齐、标签正常字号/无背景边框、代码区域保留字面语法，以及输入框/Markdown 技能点击与键盘操作共用只读资源弹窗、服务端真实设备目录、缺失资源 toast、目录动态刷新和关闭停轮询。`userBubble.browser.mjs` 调用 `popoverLifetimeChecks` 验证源标签删除、文字/引用数据改变、迟到异步结果及滚动/resize/Escape 关闭后的浮层 DOM 与监听释放。`sendIntent.browser.mjs` 调用 `editResend` 与 `attachmentRoundtrip` 辅助检查，验证压缩命令和远端图片/文件在发送、再编辑与再次发送之间保留语义及展示，包含读取原图片失败时阻止丢图发送和重试。附件恢复纯逻辑由默认 `test` 自动发现的 `inlineAttachment.test.ts` 与 `contentAdapter.test.ts` 覆盖。
+引用语法见 [输入引用语法](../guide/input-reference-syntax.zh.md)。`editorParser.test.ts` 覆盖内容中的括号、引号、反斜杠及换行往返、引用重叠和截断输入。快捷列表中图标对齐，标签为正常字号、无背景边框，代码区域保留字面语法；在输入框或 Markdown 中点击技能（鼠标或键盘）打开同一个只读资源弹窗，它读取服务端真实设备目录，资源缺失时显示 toast，目录变化时刷新，关闭时停止轮询。源标签删除、文字/引用数据改变、迟到异步结果以及通过滚动/resize/Escape 关闭时，浮层 DOM 及其监听被释放。压缩命令和远端图片/文件在发送、再编辑与再次发送之间保留语义及展示；因读取原图片失败而会丢图的发送被阻止并可重试。附件恢复纯逻辑由默认 `test` 自动发现的 `inlineAttachment.test.ts` 与 `contentAdapter.test.ts` 覆盖。
 
 <a id="-file-and-directory-references-in-the-composer"></a>
 
@@ -682,9 +646,9 @@ node frontend/tests/run.mjs fileMention.test.ts fileMentionEditor.test.ts engine
 
 后端覆盖 Route → 授权 Device 的显式目录、权限与错误、canonical 别名、POSIX/Windows/UNC、恶意目录项、symlink/噪声过滤、长度诊断、限额、超时、断开及迟到结果隔离。目录 stat/list 前后检查只检测可观察变化，不证明并发替换时的原子隔离。前端覆盖触发范围、单一折叠选择及 IME/disabled、键盘决策、空查询即时读取、非空防抖、重试，以及账号/引擎/会话/设备/目录切换和卸载的异步隔离。路径回归通过共享编码、原子提取、消息投影和真实 Markdown Parser 核对打开定位字段，检查 Windows 标记消费、POSIX/legacy 兼容、长标签和 href 上限。`fileMention.test.ts` 使用真实引擎目录工厂检查同 ID 的连接记录/认证/密钥版本、选择代次及目录实例变化对已加载候选和迟到 success/error/finally 的隔离；选择代次直接投影既有 capture 契约。`fileMentionEditor.test.ts` 编译真实编辑器 setup，检查重试前的范围/上下文/可写校验、先恢复焦点再进入 loading，以及面板关闭后的编辑焦点；该函数级验证不替代实际浏览器的键盘与布局验收。
 
-持久浏览器入口为 `npm --prefix frontend run test:browser:file-mentions`（`frontend/tests/fileMentions.browser.mjs`），沿用前文匹配的 `PLAYWRIGHT_MODULE` 并要求显式 `CHAT_TEST_URL`；没有匹配环境时保留入口并标记未运行。空 `@` 先展示“添加 → 文件和文件夹”，选中后才读取空查询目录；直接输入 `@query` 进入文件搜索。该入口覆盖类别的 Enter/Tab/点击、无提前文件请求、单行名称与右侧淡色相对路径、长名称截断、移除关闭按钮后的键盘重试与 Escape/外部点击关闭。类别状态继续由既有会话、账号、连接、设备与目录身份隔离。
+`fileMentions.spec.mjs` 属于 `test:browser`。空 `@` 先展示“添加 → 文件和文件夹”，选中后才读取空查询目录；直接输入 `@query` 进入文件搜索。该入口覆盖类别的 Enter/Tab/点击、无提前文件请求、单行名称与右侧淡色相对路径、长名称截断、移除关闭按钮后的键盘重试与 Escape/外部点击关闭。类别状态继续由既有会话、账号、连接、设备与目录身份隔离。
 
-通用 `ChatInput` 不提供顶部配置栏或槽位。主对话和侧聊输入以及子代理状态栏都只保留框内控件，无底部性能指标行及其占位。首页独立渲染卡片外上方的紧凑配置栏（引擎和项目），首页编辑区最小高度为 64px。历史编辑的「取消编辑」与「正在重新发送…」共用卡片外下方的操作行；输入卡片内没有顶部横栏和分隔线。上下文圆环仍在卡片内。`sendIntent.browser.mjs` 检查 idle/running 的空态、单行、清空和发送后 shell/footer 上边界及高度稳定。发送按钮为 28px，停止按钮为 24px，停止按钮四周各留 2px 以保持相同布局占位。`userBubble.browser.mjs` 调用的 `composerPlacementChecks` 检查输入卡片边界及 DPR 1／2 下无底部指标占位、首页配置行布局。`sendIntent.browser.mjs`（经 `editResend`）检查实际历史编辑的取消和重发提示在卡片下方；`sideChat.browser.mjs` 检查实际主侧输入位置、侧聊编辑操作及侧聊几何。
+通用 `ChatInput` 不提供顶部配置栏或槽位。主对话和侧聊输入以及子代理状态栏都只保留框内控件，无底部性能指标行及其占位。首页独立渲染卡片外上方的紧凑配置栏（引擎和项目），首页编辑区最小高度为 64px。历史编辑的「取消编辑」与「正在重新发送…」共用卡片外下方的操作行；输入卡片内没有顶部横栏和分隔线。上下文圆环仍在卡片内。输入框在 idle 和 running 时显示空态，保持单行，发送后清空，发送后 shell/footer 上边界及高度保持稳定。发送按钮为 28px，停止按钮为 24px，停止按钮四周各留 2px 以保持相同布局占位。输入卡片在 DPR 1／2 下没有底部指标占位；首页单独布局其配置行。历史编辑的取消和重发提示位于卡片下方。
 
 实际浏览器验收使用本轮独立 Vite、隔离 API fixture 和真实 `ChatEditor`：分别以首页空目录、项目目录、已有会话目录挂载；核对仅替换查询、一次撤销、上下/Enter/Tab/Esc/Shift+Enter、组合输入、外部点击、重试、迟到响应和上下文切换，另检查 slash、粘贴与拖拽原链路。窄屏及明暗主题应检查面板不溢出、上/下定位及高亮滚入视口。此项是运行时验收，不用纯函数通过替代。若本机缺匹配浏览器或官方 Python runtime，须明确报告环境缺口；不启动真实产品 profile，不安装或借用未声明环境。
 
@@ -698,7 +662,7 @@ node frontend/tests/run.mjs fileMention.test.ts fileMentionEditor.test.ts engine
 npm --prefix backend test -- src/routes/terminals.https.integration.test.ts src/routes/terminals.stream.test.ts src/services/device-runtime-client.test.ts
 ```
 
-`terminalChannel.test.ts` 覆盖首键立即发送、积压按序合并、粘贴拆批、错误后的输入暂停与显式恢复。正式浏览器入口 `npm --prefix frontend run test:browser:terminal` 使用独立 Vite 和真实 xterm 验证文本、Enter 和 Ctrl+C 的发送。`npm --prefix desktop run test:terminal-surface` 验证 Electron 终端表面以及输入、调整尺寸和生命周期。
+`terminalChannel.test.ts` 覆盖首键立即发送、积压按序合并、粘贴拆批、错误后的输入暂停与显式恢复。`npm --prefix desktop run test:terminal-surface` 验证 Electron 终端表面以及输入、调整尺寸和生命周期。
 
 <a id="background-process-log-regression"></a>
 
@@ -726,7 +690,7 @@ npm --prefix backend test -- src/routes/sessions.processes.identity.test.ts src/
 
 `streamProtocol.test.ts` 验证同一订阅跨越多个凭证周期、网络中断后按游标续读、401/403 错误正文中断、撤权与存储错误提示。该用例用合成响应检查产品续订行为。JWT 签发和引擎撤权仍由后端和引擎专项验证。`timelineReadPath.test.ts` 和 `timelineSession.test.ts` 验证会话与代理身份、首屏替换、分页与 Run 详情的并发隔离、详情版本和已读位置。`skeletonTimelineSource.test.ts` 从渲染源验证同一代理只开一条订阅、按需读 Run 详情和恢复后移除旧视图。
 
-撤回回执决定是否恢复草稿，未读状态来自事件流。`inboxWithdrawal.browser.mjs` 验证撤回成功和失败都保留原连接，回执先到时禁止重复提交，原连接继续推送未读消息移除、待生效配置回退和后续消息。在回执与推送之间发生网络中断时，SDK 按已确认的游标续传，补齐未读状态和配置。`withdrawalRecovery.browser.mjs` 验证推送先于回执到达时，仍能把已捕获的正文和附件恢复为独立草稿。
+撤回回执决定是否恢复草稿，未读状态来自事件流。撤回成功和失败都保留原连接。回执先到时禁止重复提交，原连接继续推送未读消息移除、待生效配置回退和后续消息。在回执与推送之间发生网络中断时，SDK 按已确认的游标续传，补齐未读状态和配置。推送先于回执到达时，仍能把已捕获的正文和附件恢复为独立草稿。
 
 共享 SDK 由引擎构建并完成验证后，再按顺序执行；协议状态变更不要求 Playwright：
 
@@ -739,44 +703,39 @@ node frontend/tests/run.mjs streamProtocol.test.ts timelineReadPath.test.ts time
 
 ## 目录选择交互回归
 
-`projectDialog.test.ts` 由默认前端入口发现，编译真实项目编辑组件，覆盖紧凑目录列表的名称输入及单层细聚焦边框、悬停／键盘聚焦的更换目录图标和设主星标、逐行设备名称与真实状态及删除叉号。配置了目录的项目始终标记唯一主目录，有多个目录才可改设。编辑已有项目允许删除最后一个目录并保存空列表，创建仍须至少一个目录。点击设为主目录只改变星标，保存时把主目录写到工作区 `sort_order` 首项。无别名的目录名称用实际 basename 初始化。保存编排检查部分成功和丢失回执后的对账、移除／改路径后的新增记录清理、失败保留草稿、账号／弹窗／卸载代次隔离。`homeProjectMemory.test.ts`、`deviceWorkspaceBar.test.ts` 与 `sessionArchiveActions.test.ts` 覆盖首页项目选择，以及保存后主目录的应用时机。实际名称输入聚焦、设为主目录、路径更换和重开由 `workspaceSelection.browser.mjs` 验证。
+`projectDialog.test.ts` 由默认前端入口发现，编译真实项目编辑组件，覆盖紧凑目录列表的名称输入及单层细聚焦边框、悬停／键盘聚焦的更换目录图标和设主星标、逐行设备名称与真实状态及删除叉号。配置了目录的项目始终标记唯一主目录，有多个目录才可改设。编辑已有项目允许删除最后一个目录并保存空列表，创建仍须至少一个目录。点击设为主目录只改变星标，保存时把主目录写到工作区 `sort_order` 首项。无别名的目录名称用实际 basename 初始化。保存编排检查部分成功和丢失回执后的对账、移除／改路径后的新增记录清理、失败保留草稿、账号／弹窗／卸载代次隔离。`homeProjectMemory.test.ts`、`deviceWorkspaceBar.test.ts` 与 `sessionArchiveActions.test.ts` 覆盖首页项目选择，以及保存后主目录的应用时机。
 
 `filePicker.test.ts` 覆盖真实选择器的单击进入、空目录确认、草稿与失败保护、右键目标隔离、旧请求及设备切换，以及目录双击不误确认新出现的目录。`deviceWorkspaceBar.test.ts` 验证真实首页项目入口、设备类型图标与状态 Tag，以及独立设备的选择。`workspaceGit.test.ts` 覆盖保留已确认分支的后台刷新、暂停恢复、账号／连接／设备／路径围栏、不可用和有效非仓库结果、并发去重及卸载清理。可定向执行 `node frontend/tests/run.mjs filePicker.test.ts`。
 
 项目编辑以持久化目录排序首项表示唯一主目录。首页发起对话只选择项目，已有项目会话发送前也读取最新的项目目录。下一条新消息使用主目录作为活动工作区和项目级资源扫描起点，提交当前连接兼容的目录清单。主目录不可用或项目没有目录时保留草稿并提示，次要目录不会替代主目录。保存项目只更新项目配置，正在执行的工作区由引擎继续管理。`workspaceBinding.test.ts`、`workspaceBindingStore.test.ts` 与 `deviceWorkspaceBar.test.ts` 覆盖绑定、设备兼容性、缺失目录和确认信号。
 
-主对话、子代理和侧聊的输入区不提供工作目录切换和 Git 徽标。主对话页头和侧栏项目名支持悬停和键盘聚焦，共用项目详情浮层。浮层逐目录显示设备状态、主目录图标、Git 分支和计数，并区分非仓库和状态不可用。侧栏入口的浮层有单行标题，左侧为项目名，右侧为会话数。`workspaceSelection.browser.mjs` 核对首页只选项目、页头项目目录与 Git、项目编辑更换主目录后旧会话的下一次发送、以及目录不可用时的提示；项目编辑仍覆盖键盘、分栏、目录选择和中英文文案。`deviceDirectories.browser.mjs` 验证目录选择与设备授权边界，`sendIntent.browser.mjs` 调用 `editResend.browser.mjs` 验证附件文件选择和迟到回执隔离。运行使用下文隔离浏览器环境。
+主对话、子代理和侧聊的输入区不提供工作目录切换和 Git 徽标。主对话页头和侧栏项目名支持悬停和键盘聚焦，共用项目详情浮层。浮层逐目录显示设备状态、主目录图标、Git 分支和计数，并区分非仓库和状态不可用。侧栏入口的浮层有单行标题，左侧为项目名，右侧为会话数。首页只选项目；页头显示项目目录与 Git；项目编辑更换主目录后，旧会话的下一次发送使用新主目录；目录不可用时显示提示。项目编辑支持键盘、分栏、目录选择和中英文文案。目录选择遵守设备授权边界，附件文件选择与迟到回执隔离。
 
 <a id="browser-environment-and-services"></a>
 
 ## 浏览器环境和服务
 
-浏览器测试通过 `PLAYWRIGHT_MODULE` 与 `PLAYWRIGHT_BROWSERS_PATH` 显式选择匹配的包和缓存。完整的 Anywhere 引擎树声明 Playwright 1.56.1，使用私有缓存中的 Chromium 1194。隔离副本只有冻结输入时，显式指向该轮已准备好的匹配环境。先验证默认 Chromium 可启动。本机缺 1194 时，使用仓内固定替代组合（`browser-env/`，playwright 1.61.0 + 机器缓存 Chromium 1228）：
+浏览器测试运行在 `@playwright/test` runner 上。Playwright 与 `@playwright/test` 是 `frontend` 的 devDependency，`npm --prefix frontend ci` 就会安装，不需要用环境变量选择 Playwright 包。Chromium 二进制每台机器安装一次；测试运行本身不下载浏览器：
 
 ```sh
-export PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$(node "$PWD/browser-env/resolve-browser-env.mjs")}"
-node -e 'const {chromium}=require(process.env.PLAYWRIGHT_MODULE); (async()=>{const b=await chromium.launch({headless:true}); console.log(b.version()); await b.close()})().catch(e=>{console.error(e);process.exitCode=1})'
+npx --prefix frontend playwright install chromium
 ```
 
-解析脚本按「声明组合优先、仓内垫片次之」自动挑选并打印路径；建立方式与选择顺序见 `browser-env/README.md`。
+`npm --prefix frontend run test:browser` 自己启动源码服务器（`frontend/tests/browserSourceServer.mjs`，固定回环端口 19002），跑完 `frontend/tests/*.spec.mjs` 的全部测试，结束时关闭服务器。不需要先开着 dev 服务器，`CHAT_TEST_URL` 不再被读取，也不会访问 9002 上的开发服务器。19002 被占用时运行直接失败，不会静默换端口；请腾出端口，不要停掉不属于你的服务。
 
-正式 `browser:prepare` 和 `browser:check` 由完整引擎树提供。缓存缺少对应 headless shell 时，记录环境阻塞，保留现有 launch 参数。
-
-源码浏览器回归使用正式的隔离测试服务，而非产品开发后端。示例端口为 19002，若被占用另选空闲端口，不停止占用者；服务始终 strictPort，不静默换端口：
+手动调试夹具时，可以单独启动同一个服务器：
 
 ```sh
-CHAT_TEST_URL=http://127.0.0.1:19002 npm --prefix frontend run test:browser:serve -- --port 19002
+npm --prefix frontend run test:browser:serve
 ```
 
 该服务一次性加载 Vite 配置，使用私有临时优化缓存，显式预构建测试所需的 Vue、Pinia 和 Element Plus 默认插件，并兼容既有夹具的依赖 URL。应用源码仍使用官方按需组件入口，不为了测试重新打入全量 UI installer。业务 API/SSE 必须由页面夹具拦截；漏拦截请求被明确拒绝并记账，不代理真实后端、不伪造成功。服务关闭时核对未处理请求、释放端口并回收自己的缓存。默认 `frontend test` 包含 `browserSourceServer.test.mjs` 的真实启动、拒绝、端口占用和退出清理回归。
-
-在运行测试的 shell 中设置上述两个 Playwright 变量。使用源码 Vite 的入口再设置同一回环地址。
 
 <a id="real-rust-background-process-settlement-to-the-browser"></a>
 
 ### 真实 Rust 后台进程结案到浏览器
 
-在 macOS 用同轮已安装的平台包、已构建的 `frontend/dist` 和前文已预检的 Playwright 运行独立用例。它在临时 profile 启动真实产品后端和嵌入式 Rust Engine，通过回环端口提供产品页面与 API。两条独立会话分别准备 136 和 1136 条冷历史。固定模型夹具调用 Rust Device 在产品工作区启动 Bash。浏览器核对相同的两页历史，每页 64 项，并从首屏游标发出目录订阅。测试经产品文件接口放行设备，分别等待同一次启动的产品 SSE 和界面显示结案。日志记录实际响应字节和观察耗时，测试核对两档的历史内容、下一页字节和按固定身份与时间值比较的单项增量字节一致。
+在 macOS 用同轮已安装的平台包和已构建的 `frontend/dist` 运行独立用例。它在临时 profile 启动真实产品后端和嵌入式 Rust Engine，通过回环端口提供产品页面与 API。两条独立会话分别准备 136 和 1136 条冷历史。固定模型夹具调用 Rust Device 在产品工作区启动 Bash。浏览器核对相同的两页历史，每页 64 项，并从首屏游标发出目录订阅。测试经产品文件接口放行设备，分别等待同一次启动的产品 SSE 和界面显示结案。日志记录实际响应字节和观察耗时，测试核对两档的历史内容、下一页字节和按固定身份与时间值比较的单项增量字节一致。
 
 ```sh
 (
@@ -787,16 +746,6 @@ CHAT_TEST_URL=http://127.0.0.1:19002 npm --prefix frontend run test:browser:serv
 )
 ```
 
-<a id="source-browser-test-address"></a>
-
-### 源码浏览器测试地址
-
-```sh
-export CHAT_TEST_URL=http://127.0.0.1:19002
-```
-
-`workspaceDirectoryLinks` 和 `aiApproval` 各自启动隔离 Vite。`engineConnections` 使用 `CHAT_TEST_URL` 指定的空闲地址自建 fixture server。`firstScreenLoading` 自建读取构建产物的 fixture server，并从 `CHAT_TEST_URL` 对应的独立源码 Vite 读取组件模块。前两类独立服务使用各自空闲端口。读取 `frontend/dist` 的入口需要本轮构建。桌面 Chromium／Electron 自建本地夹具。`fixtures/browserPage.mjs` 的 `closeFixturePage` 由主入口调用，先在夹具路由仍有效时离开业务文档，再关闭页面。
-
 <a id="on-demand-loading-regression-for-charts-and-the-editor"></a>
 
 ## 图表与编辑器按需加载回归
@@ -804,12 +753,6 @@ export CHAT_TEST_URL=http://127.0.0.1:19002
 普通 Markdown 不等待图表库；完整 Mermaid/ECharts 围栏进入预览时才加载相应模块。ECharts 使用官方 core、chart、component、feature 和 renderer 入口安装完整能力，未按图型或 option 白名单裁剪。CodeMirror 保留原有语言别名；编辑器通过 compartment 应用迟到的语言扩展，不重建文档、撤销历史或选区。Web 语言仍是 composer 本身所需的同步依赖，其余语言按需加载。
 
 模块下载失败与渲染业务错误分开处理。前者保留原始围栏或可编辑的纯文本，明确显示需要重新载入应用；只有用户主动点击并确认未保存内容风险后才重新载入。取消、关闭、组件失效或账号切换不得刷新页面。不能把清空 Promise 缓存误认为能清除浏览器失败的 ESM URL 缓存，也不能自动刷新丢失用户编辑。业务渲染错误仍保留独立的源码回退与重试路径。
-
-`lazyRendering.browser.mjs` 使用真实 Markdown、Mermaid、ECharts、CodeEditor 和生产 UI 注册入口，覆盖多种图型、SVG/Canvas、dataset/transform、语言延迟与编辑状态保留、模块失败后的确认/取消/重新载入，以及实际弹层 zIndex。入口已单独登记，不由只导出函数的辅助文件冒充覆盖：
-
-```sh
-npm --prefix frontend run test:browser:lazy-rendering
-```
 
 UI 组件使用官方无全量 installer 的公开入口；模板组件显式按名称注册，程序式消息、确认框和 loading 服务仍安装官方插件并保留 app context。默认 Element Plus 插件的外部消费契约保持不变。`elementPlusRegistration.test.ts` 用真实 Vue app 验证组件、指令、服务、zIndex 和 locale，不以源码字符串检查代替注册。
 
@@ -821,17 +764,11 @@ UI 组件使用官方无全量 installer 的公开入口；模板组件显式按
 
 未保存或无法识别的主题、语言偏好均按“跟随系统”处理，不在启动时写入偏好。主题跟随系统深浅并实时更新；语言按系统首选顺序匹配简体中文（`zh` 及地区变体）或英文（`en` 及地区变体），都不匹配时使用英文。已保存的显式主题和语言优先。桌面启动页使用同一优先级。
 
-`appearancePreferences.browser.mjs` 使用上述隔离环境验证 Web 和模拟桌面存储的首次启动、损坏偏好、语言匹配顺序与英文兜底、系统变化、显式选择及刷新恢复；桌面默认测试中的 `branding.test.ts` 验证实际启动页 HTML 的主题与语言解析。
+桌面默认测试中的 `branding.test.ts` 验证实际启动页 HTML 的主题与语言解析。
 
 <a id="top-title-bar-geometry-regression-for-sessions"></a>
 
 ## 会话顶部标题栏几何回归
-
-`chatStatusbarLayoutChecks.browser.mjs` 是 helper，由已有 `appearancePreferences.browser.mjs` 实际调用，亦随 `frontend test:browser` 执行；不新增独立脚本。使用上述匹配 Playwright 环境与本轮独立源码 Vite，显式设置 `CHAT_TEST_URL` 后可定向运行：
-
-```sh
-node frontend/tests/appearancePreferences.browser.mjs
-```
 
 该 helper 直接挂载真实 `ChatStatusbar.vue`、产品主题／公共样式、i18n 与拖拽指令，不覆盖组件布局、不访问业务 API。覆盖中英文、浅深主题、控制区展开／折叠、200/260/320/420/680/1280px 容器，短文本、长会话、超长项目、两者均长、无项目及未命名会话。额外覆盖 macOS `data-window-env="darwin"` 折叠控制区的 320px 容器（真实公共样式左侧 190px 保留区），以及 Windows 320px 容器配合 `--tb-right:140px` 的窗口按钮保留区。
 
@@ -843,13 +780,13 @@ node frontend/tests/appearancePreferences.browser.mjs
 
 ## 工具标题回归
 
-工具卡和「工作过程」统一使用每次调用携带的展示标题，在投影时按当前语言翻译。文件编辑类调用（`apply_patch`、`Write`、`Edit`）在「工作过程」里归为同一个类别「文件编辑 / File edit」，不按创建、修改、删除、移动或参数是否完整再分；一次补丁改动的每个文件在时间线上各是一个工具条目，与分多次调用没有区别：因此一轮里只有一次补丁、它改了两个及以上文件时，这一轮结束后同样折进「工作过程」，个数就是文件数；单个文件在补丁里的位置是它的身份，流式输出时后续文件出现不会让已出现的行重建。每个条目带自己的结局，批量补丁中失败或跳过的文件各自显示失败或跳过。展开后的每一行仍写明具体动作和文件名。`toolDisplayName.test.ts` 与 `workSummaryToolLabel.test.ts` 由前端默认测试发现，覆盖参数流式输出、历史卡片、中英文切换、审批意图、外部工具的原文，以及补丁混用多种操作、参数不完整时的类别与计数。使用本页声明的隔离浏览器环境运行现有 `currentToolCards.browser.mjs`，可验证真实工具组件从流式到结束各阶段的标题，包括 `Write` 覆盖文件时卡片行仍显示引擎声明的工具名称；`fileTabsSave.browser.mjs` 中的 `markdownWorkspaceChecks` 在真实对话视图里核对「工作过程」的类别与行数。
+工具卡和「工作过程」统一使用每次调用携带的展示标题，在投影时按当前语言翻译。文件编辑类调用（`apply_patch`、`Write`、`Edit`）在「工作过程」里归为同一个类别「文件编辑 / File edit」，不按创建、修改、删除、移动或参数是否完整再分；一次补丁改动的每个文件在时间线上各是一个工具条目，与分多次调用没有区别：因此一轮里只有一次补丁、它改了两个及以上文件时，这一轮结束后同样折进「工作过程」，个数就是文件数；单个文件在补丁里的位置是它的身份，流式输出时后续文件出现不会让已出现的行重建。每个条目带自己的结局，批量补丁中失败或跳过的文件各自显示失败或跳过。展开后的每一行仍写明具体动作和文件名。`toolDisplayName.test.ts` 与 `workSummaryToolLabel.test.ts` 由前端默认测试发现，覆盖参数流式输出、历史卡片、中英文切换、审批意图、外部工具的原文，以及补丁混用多种操作、参数不完整时的类别与计数。真实工具组件从流式到结束各阶段都显示标题，`Write` 覆盖文件时卡片行仍显示引擎声明的工具名称。`fileTabsSave.spec.mjs` 调用的 `markdownWorkspaceChecks` 辅助文件在真实对话视图里核对「工作过程」的类别与行数。
 
 `skeletonMerge.test.ts`、`skeletonFlatModel.test.ts` 和 `currentToolProjection.test.ts` 覆盖连续子代理交互按类型折叠、思考随相邻类型归组、进行中条目保留单行和原卡片内容保留。可使用 `node frontend/tests/run.mjs skeletonMerge.test.ts skeletonFlatModel.test.ts currentToolProjection.test.ts` 定向执行。
 
-子代理折叠组按定义名称汇总参与者，例如「协作过程 · 和 2 个 [头像] 执行者、[头像] 调查员进行了 6 次交互」。每类保留一个头像，仅在同类有多名参与者时在头像前显示人数。参与者按编号去重，交互次数按交互条目统计。`workSummaryToolLabel.test.ts` 核对回执、续发目标及汇报发送者的身份合并，`inlineSubagentAvatar.test.ts` 渲染真实组头并检查中英文、头像顺序与结果卡的发送者翻译。`forkChat.browser.mjs` 的历史子代理用例检查折叠组头和展开后的原始卡片。
+子代理折叠组按定义名称汇总参与者，例如「协作过程 · 和 2 个 [头像] 执行者、[头像] 调查员进行了 6 次交互」。每类保留一个头像，仅在同类有多名参与者时在头像前显示人数。参与者按编号去重，交互次数按交互条目统计。`workSummaryToolLabel.test.ts` 核对回执、续发目标及汇报发送者的身份合并，`inlineSubagentAvatar.test.ts` 渲染真实组头并检查中英文、头像顺序与结果卡的发送者翻译。历史子代理显示同样的折叠组头，展开后为原始卡片。
 
-续发消息卡与创建代理卡都通过整行点击打开子代理详情。分叉历史中的续发卡使用来源会话的原子代理入口。`inlineSubagentAvatar.test.ts` 覆盖详情入口的可用条件，`currentToolCards.browser.mjs` 和 `forkChat.browser.mjs` 覆盖点击及目标身份。
+续发消息卡与创建代理卡都通过整行点击打开子代理详情。分叉历史中的续发卡使用来源会话的原子代理入口。`inlineSubagentAvatar.test.ts` 覆盖详情入口的可用条件。
 
 <a id="icon-color-and-copy-of-the-create-agent-row"></a>
 
@@ -865,19 +802,13 @@ node frontend/tests/appearancePreferences.browser.mjs
 node frontend/tests/run.mjs dispatchRowIdentity.test.ts toolCallView.test.ts
 ```
 
-它以 SSR 渲染真实的 `DispatchSummaryRow.vue` 与真实图标模块，覆盖：素材 path 指纹与 viewBox、归一后的墨迹尺寸与四边留白、注册表映射（派遣→魔杖，两张消息行→气泡，身份入口的 `agent` 不受影响）、行内魔杖与 `is-dispatch-identity` 类、共享行样式中身份类取 `--color-subagent` 而消息行仍为 `#f4b63f`、准备中扫光的 `sweeping` 透传（真时动作词扫光，默认与落定后不扫，且整行只有动作词一个扫光元素）、减弱动效下扫光动画停止且静止光带不压在文字上，以及中英文文案。真实布局与明暗主题下的颜色关系由现有 `cardColourHierarchy.browser.mjs`（调度行与收件行同色、消息行保持金色、`dispatch-subagent` 类名存在且气泡缺席）和 `currentToolCards.browser.mjs`（魔杖与动作词、头像、名称、任务共线，行文案为「创建代理」）验证，使用下文声明的匹配浏览器环境；环境缺失时须单列未执行。
+它以 SSR 渲染真实的 `DispatchSummaryRow.vue` 与真实图标模块，覆盖：素材 path 指纹与 viewBox、归一后的墨迹尺寸与四边留白、注册表映射（派遣→魔杖，两张消息行→气泡，身份入口的 `agent` 不受影响）、行内魔杖与 `is-dispatch-identity` 类、共享行样式中身份类取 `--color-subagent` 而消息行仍为 `#f4b63f`、准备中扫光的 `sweeping` 透传（真时动作词扫光，默认与落定后不扫，且整行只有动作词一个扫光元素）、减弱动效下扫光动画停止且静止光带不压在文字上，以及中英文文案。真实布局与明暗主题下，调度行与收件行同色，消息行保持金色，`dispatch-subagent` 类名存在且气泡缺席；魔杖与动作词、头像、名称、任务共线，行文案为「创建代理」。
 
-「创建代理」行在模型流式输出工具参数期间（`preparing`）对动作词扫光，工具发出后停止，与其它工具行和「发送消息」行使用同一条 `v-scan` 规则；扫光是纯文字叠加层，不改变行高。`dispatchStreamingChecks.browser.mjs` 的 `assertQuiet` 按阶段断言：流式阶段恰有 1 个扫光元素与 1 个运行中的动画（且只落在动作词上），其余阶段仍为 0；无状态徽标、无耗时、无活动行的既有保障不变。减弱动效（`prefers-reduced-motion: reduce`）下所有扫光（单段与整行两种模式）停止动画。
+「创建代理」行在模型流式输出工具参数期间（`preparing`）对动作词扫光，工具发出后停止，与其它工具行和「发送消息」行使用同一条 `v-scan` 规则；扫光是纯文字叠加层，不改变行高。流式阶段恰有 1 个扫光元素与 1 个运行中的动画，且只落在动作词上；其余各阶段均为 0。该行没有状态徽标、没有耗时，也不是活动行。减弱动效（`prefers-reduced-motion: reduce`）下所有扫光（单段与整行两种模式）停止动画。
 
 <a id="thinking-body-expansion-regression"></a>
 
 ## 思考正文展开回归
-
-`frontend` 的 `test:browser` 已包含 `thinkingExpansion.browser.mjs`。也可在上述隔离 Vite 和浏览器环境中定向执行：
-
-```sh
-node frontend/tests/thinkingExpansion.browser.mjs
-```
 
 该入口经真实 `renderContentItem` 先渲染离屏 host、再插入页面，验证 160 段流式思考展开后尾部文字可见、折叠期间追加后重新展开、流式结束后重开，以及富文本依赖异步加载期间卸载不得恢复渲染。它覆盖 Markdown 包装层的组件生命周期，不能用直接挂载到已连接节点的示例替代。
 
@@ -885,66 +816,25 @@ node frontend/tests/thinkingExpansion.browser.mjs
 
 ## 全部浏览器及 Electron 回归
 
-在已设置上述变量的 shell 中执行。自建服务的目录定位和引擎专项各使用空闲回环端口。
-
 ```sh
 npm --prefix frontend run test:browser
-npm --prefix frontend run test:browser:file-read-errors
-CHAT_TEST_URL=http://127.0.0.1:19192 npm --prefix frontend run test:browser:workspace-directory-links
-npm --prefix frontend run test:browser:system-resources
-npm --prefix frontend run test:browser:run-file-changes
-CHAT_TEST_URL=http://127.0.0.1:19193 npm --prefix frontend run test:browser:patch-fold
-npm --prefix frontend run test:browser:ai-approval
-npm --prefix frontend run test:browser:pending-requests
-npm --prefix frontend run test:browser:processes
-npm --prefix frontend run test:browser:terminal
-npm --prefix frontend run test:browser:device-env
-CHAT_TEST_URL=http://127.0.0.1:19193 npm --prefix frontend run test:browser:engines
-npm --prefix frontend run test:browser:standalone-workspace
-npm --prefix frontend run test:browser:lazy-rendering
-npm --prefix frontend run test:browser:file-mentions
 npm --prefix desktop run test:browser
 npm --prefix desktop run test:app
 ```
 
-`test:browser:file-read-errors` 使用隔离文件 API 和真实文件面板，覆盖删除文件、读取期间删除、无权限与类型错误的中英文提示，恢复标签的失败占位及重试、图片/二进制不伪造加载成功，以及工作空间外文件可正常打开。提示只依据生产错误码，不根据英文报错文字猜测原因。
+`npm --prefix frontend run test:browser` 就是前端浏览器测试的全部：不需要任何环境变量，自己启动 19002 上的源码服务器（见[浏览器环境和服务](#browser-environment-and-services)）。两个桌面入口与它相互独立，彼此串行运行。`desktop test:app` 已包含 titlebar 和必要前端构建，不另跑同一入口。它使用临时 profile 和 mock keychain，覆盖真实 Electron 隔离；不能替代真实部署、真实登录或 DMG 打包验收。
 
-`desktop test:app` 已包含 titlebar 和必要前端构建，不另跑同一入口。它使用临时 profile 和 mock keychain，覆盖真实 Electron 隔离；不能替代真实部署、真实登录或 DMG 打包验收。
+每个浏览器测试断言的都是用户可见行为。测试不锁 DOM 层级、CSS 类名、像素值、控制台文本或源码模块的 import 路径；这样锁的套件已删除。只改外观、不改行为的布局调整，不需要跟着改任何浏览器测试。
 
-目前另有未单独登记在 package scripts 的独立前端浏览器入口。需要完整浏览器验收时，补充执行：
+下列辅助文件只导出函数，单独执行不算覆盖；每个都由表中的 spec 调用：
 
-```sh
-for name in browserMcpSessionLink browserPanelLayout browserSessionLifetime markdownTables sessionDeviceEnv skillCandidatesDevices; do
-  node "frontend/tests/$name.browser.mjs" || exit "$?"
-done
-```
-
-`browserMcpSessionLink` 验证被动 guest intent/state 不展开侧栏，明确的 `tab-focus` 请求仅在所属产品会话处于前台时展开并定位真实标签；后台、禁用及过期请求不得在切会话后重放。测试继续检查产品会话隔离、guest 复用以及设置页不存在旧的通用“自动聚焦”偏好。`browserSessionLifetime` 验证新平铺标签下的 guest 生命周期、视口和租约；对话缩略图与 ready 后自动预览采帧已退役，显式截图和租约契约继续保留。
-
-两项 renderer 夹具的 Chromium `webview` 是 inert 元素，不会自行发出 Electron 原生通知。主进程 intent/state 推送之后，还必须为真实 Surface 提供 `did-navigate` 与 `page-title-updated`，使其本地 URL/title 观察与夹具快照一致；否则 Surface 在初始化、隐藏或稳定性报告时发布空标题，真实标签会回退为 URL，等待 `Fixture …` / `Lifetime …` 标题便会超时。这类失败应补齐夹具原生通知，保留精确标题及生命周期断言。切回会话不重放后台 focus 的检查，还须在离开目标会话前明确保存其收起偏好；当前会话的收起不能覆盖另一会话已保存的展开状态。
-
-`markdownTables` 同时覆盖表格工具栏和文件链接的真实折行布局：表格/普通正文在 90–480px、明暗主题、13/18px 字号下，图标与首行文件名始终同行，短文件名保持完整，长路径及无分隔符文件名可在文字内部折行，且不溢出容器；交互、plain 静态及设备未知链接使用同一排版规则。
-
-下列辅助文件只导出函数，单独 `node` 执行不算覆盖；它们由已列出的主套件实际调用：
-
-| 辅助检查 | 实际入口 |
+| 辅助文件 | 调用方 |
 |---|---|
-| `dispatchStreamingChecks` | `currentToolCards.browser.mjs`（参数逐段流入、各阶段保持单行与高度稳定、行尾无状态和耗时、静态行内头像、真实子代理身份与详情恢复） |
-| `avatarIsolationChecks` | `currentToolCards.browser.mjs`（独立挂载根的 SVG 引用唯一、运行头像动画、收发头像静止及单个代理完成不影响其他头像） |
-| `sidebarSessionActionsChecks` | `sessionStatus.browser.mjs`（会话行 hover/Tab 操作、明暗与窄侧栏几何、真实 pin/rename/archive API、归档成功离开当前会话及失败恢复） |
-| `resourceDiscoveryLayoutChecks` | `systemResourceI18n.browser.mjs`（四类资源来源分组与明暗/小屏几何） |
-| `subagentStatusbarLayoutChecks` | `cardColourHierarchy.browser.mjs`（真实 ChatInput 与子状态栏同宽对照，200–760px、明暗主题和字号，框内控件、无框外指标占位、底部 padding 及回底和停止事件） |
-| `chatStatusbarLayoutChecks` | `appearancePreferences.browser.mjs`（真实 ChatStatusbar 的项目／会话标题优先级，中英×明暗×控制区展开／折叠，200–1280px 容器、macOS 左偏移与 Windows 右侧按钮保留区，真实裁剪／无溢出／编辑按钮命中与键盘事件） |
-| `editResend`、`attachmentRoundtrip` | `sendIntent.browser.mjs` |
-| `popoverLifetimeChecks`、`composerEntryAlignmentChecks`、`composerPlacementChecks`、`messageTimeChecks` | `userBubble.browser.mjs`（浮层生命周期，入口图标/数字对齐，输入卡片在 DPR 1/2、明暗主题和不同字号下无底部指标占位，目录文字与图标对齐，以及用户消息与 Run Footer 的中英日期层级、悬停/focus 显示和跨午夜更新） |
-| `historyReadRecovery`、`inheritedSubagents` | `forkChat.browser.mjs`（真实 A→B→C 分叉、静态继承卡/分组、点击解析来源、源 child focus/刷新、失败与 owner guard 保留草稿） |
-| `fileResourceChecks`、`markdownWorkspaceChecks` | `fileTabsSave.browser.mjs` |
-| `historyCoverageChecks` | `chatAssembly.browser.mjs` |
-| `modelWorkspaceChecks`、`permissionSourceChecks`、`modelPickerViewportChecks` | `chatPermission.browser.mjs` |
-| `privateDraftBoundary` | `userBoundary.browser.mjs` |
-| `sshDeviceSettingsChecks` | `deviceDirectories.browser.mjs`（旧 SSH 记录仅可删除，普通 SSH 安装入口仍可用） |
+| `fileResourceChecks.helper.mjs`、`markdownWorkspaceChecks.helper.mjs` | `fileTabsSave.spec.mjs` |
+| `resourceDiscoveryLayoutChecks.helper.mjs` | `systemResourceI18n.spec.mjs` |
+| `privateDraftBoundary.helper.mjs` | `userBoundary.spec.mjs` |
 
-新增测试时同步维护入口和此清单，不能把本轮文件数量写成永远有效的完成标准。浏览器请求必须使用当前连接 DTO、产品身份和 bound session 夹具；共享目录 DTO 从 `frontend/tests/fixtures/engineContext.mjs` 构造，不重复维护过期协议。
+新增测试即新增一个 `*.spec.mjs`，不需要另外登记：runner 收集 `frontend/tests/*.spec.mjs` 的全部文件。辅助文件必须由某个 spec 调用，空执行不算覆盖。不能把本轮文件数量写成永远有效的完成标准。浏览器请求必须使用当前连接 DTO、产品身份和 bound session 夹具；共享目录 DTO 从 `frontend/tests/fixtures/engineContext.mjs` 构造，不重复保留过期协议。
 
 <a id="fixed-source-model-catalog"></a>
 
@@ -958,7 +848,7 @@ done
 npm --prefix backend test -- src/services/model-catalog.test.ts src/services/provider-models.test.ts src/routes/providers.test.ts src/routes/sessions.model.test.ts
 ```
 
-`providerModels.browser.mjs` 覆盖两个入口的冲突来源选择、未选来源禁止提交、下拉不存在默认配置选项、未匹配项和规则获取失败项不可批量选择、手动配置与零模型入口、切协议/刷新清理过期来源，以及单源窗口和完整定义保存；`modelEditor.browser.mjs` 覆盖重新应用单一供应商配置和无唯一推荐时不覆盖草稿。旧的 canonical 注册表自动归并与 OpenCode 供应商跨源思考回填已退役，原传播断言由完整单源和显式冲突选择场景替代。
+两个入口都显式选择冲突来源，未选来源时不提交；下拉中没有默认配置选项；未匹配项和规则获取失败项不可批量选择；提供手动配置与零模型入口；切协议/刷新时清理过期来源；单源窗口保存完整定义。单一供应商配置可以重新应用，无唯一推荐时不覆盖草稿。旧的 canonical 注册表自动归并与 OpenCode 供应商跨源思考回填已退役，原传播断言由完整单源和显式冲突选择场景替代。
 
 <a id="provider-creation-wizard"></a>
 
@@ -971,13 +861,6 @@ node frontend/tests/run.mjs providerCreateWizard.test.ts
 ```
 
 覆盖名称与现有协议选择、可选地址和密钥、本地 HTTP 地址、无效地址草稿保留、确认页密钥脱敏、显式显示密钥后返回仍默认隐藏、重复提交防护、保存失败后继续修改、未保存关闭确认及中英文切换；并覆盖 Element Plus“选择接口 → 填写连接 → 选择模型 → 确认添加”四步、确认前不触发提交、返回保留模型草稿、模型插槽 active、无效选择拦截，以及保存确认后固定确认页仅重试刷新。此测试不建立真实供应商连接。向导不创建请求通道；网络保存与缓存刷新由 `ModelsSettings` 编排。
-
-`providerModels.browser.mjs` 验证确认前预览与取消不落库、最终一次创建供应商和模型、已有供应商“获取模型”使用独立弹窗、底层页面保留、发现失败后同弹窗手动选择、保存与导入确认后的刷新重试不重复写入，以及保存期间关闭与路由保护、迟到响应隔离、窄屏、明暗主题几何和文本输入细边框聚焦。它还使用三个不同的完整模型定义验证预览→多选→协议切换→确认→保存→逐个编辑回显的窗口、图片、请求与思考配置；两条入口均检查目录不可用时不能按空规则选择模型，真实失败状态的重新获取操作，以及无匹配时明确引导用户手动配置。后端 `src/services/provider-models.test.ts` 对 `chat` / `responses` 比较同端点、目录快照下两条链路的持久化定义和实际运行配置，并覆盖 unavailable→恢复及重复导入不覆盖既有配置。`modelEditor.browser.mjs` 验证独立模型编辑弹窗、完整定义保存及窄屏底部按钮。沿用前文隔离 Vite 和浏览器环境，定向执行：
-
-```sh
-node frontend/tests/providerModels.browser.mjs
-node frontend/tests/modelEditor.browser.mjs
-```
 
 <a id="business-icon-assets"></a>
 
@@ -992,7 +875,7 @@ node frontend/tests/run.mjs fileIcon.test.ts markdownLinks.test.ts
 node frontend/tests/materialIconsAssets.test.mjs
 ```
 
-`fileIcon.ts` 保持纯函数固定 URL `/assets/icons/file-types/图标名.svg`，遵守现有 harness 对产品模块资源基准 URL 的约束。既有 `vite.config.ts` 的单用途插件从唯一源目录白名单提供开发 SVG，拒绝目录遍历、非 SVG 和不存在文件；生产构建按同一路径输出独立 SVG，不在 public 维护副本、不内联 SVG 正文。完整前端构建后还应核对最终 `dist/assets/icons/file-types` 保留全部文件类型 SVG，生产 JavaScript 没有文件类型 SVG 的 data URI 或退役公开目录 URL。现有 `test:browser:run-file-changes` 按真实 resolver 比较图片 URL 并调用 `decode()`，验证实际文件图标可加载；相关 UI mask、设备图标及登录图标沿用所属浏览器回归。
+`fileIcon.ts` 保持纯函数固定 URL `/assets/icons/file-types/图标名.svg`，遵守现有 harness 对产品模块资源基准 URL 的约束。既有 `vite.config.ts` 的单用途插件从唯一源目录白名单提供开发 SVG，拒绝目录遍历、非 SVG 和不存在文件；生产构建按同一路径输出独立 SVG，不在 public 维护副本、不内联 SVG 正文。完整前端构建后还应核对最终 `dist/assets/icons/file-types` 保留全部文件类型 SVG，生产 JavaScript 没有文件类型 SVG 的 data URI 或退役公开目录 URL。
 
 <a id="mirror-dependency-regression-for-desktop-packaging"></a>
 

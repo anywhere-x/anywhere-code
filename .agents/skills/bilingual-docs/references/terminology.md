@@ -48,7 +48,6 @@
 | `desktop/` | `desktop/` | Electron 主进程 / preload、子进程监督、内置浏览器与凭据保险箱。 |
 | `tools/` | `tools/` | 开发启动协调入口。 |
 | `contracts/` | `contracts/` | 前后端共用的模型策略夹具。 |
-| `browser-env/` | `browser-env/` | 固定版本的浏览器测试环境。 |
 
 ## 构建与验证 / Build and verification
 
@@ -89,7 +88,7 @@
 
 ## 不翻译的代码值 / Code values that are never translated
 
-`ANYWHERE_ENGINE_URL`、`ANYWHERE_PRODUCT_DATA_ROOT`、`ANYWHERE_PRODUCT_CONFIG`、`ANYWHERE_LOCAL_DATA_ROOT`、`ANYWHERE_DEFAULT_USER_ID`、`ANYWHERE_DESKTOP_BROWSER_*`、`PLAYWRIGHT_MODULE`、`ANYWHERE_TEST_ENGINE_BIN`、`ANYWHERE_TEST_DEVICE_BIN`、`CHAT_TEST_URL`、`VITE_BACKEND_URL`、`PORT`、`FRONTEND_PORT`、`NODE_ENV`、`product.db`、`product.yaml`、`local-identity.json`、`anywhere-engine`、`anywhere-device`、`@anywhere-x/*`、`com.anywhere.code`，以及全部 npm 脚本名（`test:browser`、`test:app`、`rebuild:native` 等）。
+`ANYWHERE_ENGINE_URL`、`ANYWHERE_PRODUCT_DATA_ROOT`、`ANYWHERE_PRODUCT_CONFIG`、`ANYWHERE_LOCAL_DATA_ROOT`、`ANYWHERE_DEFAULT_USER_ID`、`ANYWHERE_DESKTOP_BROWSER_*`、`ANYWHERE_TEST_ENGINE_BIN`、`ANYWHERE_TEST_DEVICE_BIN`、`VITE_BACKEND_URL`、`PORT`、`FRONTEND_PORT`、`NODE_ENV`、`ANYWHERE_SMOKE_PROCESS_BROWSER`、`engine.db`、`product.db`、`product.yaml`、`local-identity.json`、`anywhere-engine`、`anywhere-device`、`@anywhere-x/*`、`com.anywhere.code`，以及全部 npm 脚本名（`test:browser`、`test:app`、`rebuild:native` 等）。
 
 ## 旧产品专名 / Retired product names
 

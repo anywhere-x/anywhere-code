@@ -21,23 +21,23 @@
   en: c5e54e20231e0b96
   zh: 72665954d2376ce5
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/same-generation-first-send-receipt-recovery-and-subtask-model-selection:
-  en: bd4b9aafe53cbb65
-  zh: a6f7af9ca75ffa74
+  en: 721bc6c55e121dd9
+  zh: 75b1ba13f258a782
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/source-backend-and-rust-engine-smoke-tests:
-  en: a3f3d9415637fd6a
-  zh: 692fda2a3f7f5414
+  en: c9fa9e5297eb5de2
+  zh: e5e3ea98d00f0d1d
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/local-rust-terminal:
   en: ddfa8098200e381c
   zh: c85ab485801ca3ba
 /product-verification-guide/desktop-ssh-devices:
-  en: 3c425349765c286f
-  zh: 040e48a9ae009d93
+  en: ec2e59db911c2b72
+  zh: a7cb607cb8286b42
 /product-verification-guide/desktop-ssh-devices/linux-installer-for-the-rust-device:
   en: 70114bd2f4d952f3
   zh: 5071a029299ba6a9
 /product-verification-guide/https-device-installation-and-verification:
-  en: 98cfce68be911a29
-  zh: 41fbd40ef049eca2
+  en: 6a6cdb754a829b68
+  zh: 55dfcc487975bb1b
 /product-verification-guide/https-device-installation-and-verification/rust-verification-of-device-share-import:
   en: 79f1a4d02aac57fc
   zh: 82d37a197291d01f
@@ -48,23 +48,23 @@
   en: f5195176742405e6
   zh: e9213776e651439e
 /product-verification-guide/dynamic-work-panel-and-multi-page-browser-regression:
-  en: 7a63a41336190df0
-  zh: e51db48acbb1364b
+  en: f5fe58d35eff92ef
+  zh: f12ff198b89eba8f
 /product-verification-guide/side-chat-and-workbench-cleanup-on-archive:
-  en: 8a352774464c5ef4
-  zh: deb3185e063cce64
+  en: 56b0ea05630aa8e7
+  zh: 2b134f239185bb9e
 /product-verification-guide/browser-script-manual-and-thumbnail-retirement-regression:
   en: 4d7e8c50a1f38a74
   zh: fce7eeb2563274f5
 /product-verification-guide/model-runtime-parameter-regression:
-  en: ba08a5d120e9f1a7
-  zh: c30279b1522ad230
+  en: a38f8c937c181086
+  zh: 809bd72ed86a2283
 /product-verification-guide/session-archive-restore-and-early-deletion-regression:
-  en: 723534299a583411
-  zh: 49baf61d2fe152b1
+  en: 898273cc981486f5
+  zh: 73f00b89f663a424
 /product-verification-guide/single-pass-scrolling-of-sidebar-session-titles:
-  en: 897d9085b83ad836
-  zh: d34e46d7c4f10a01
+  en: a4294c1778b55200
+  zh: d7a02924538cd8f5
 /product-verification-guide/local-launch-identity-sharing-regression:
   en: 77632a5ecd5f1329
   zh: b1f721736179bc08
@@ -75,74 +75,71 @@
   en: 1cdf2e0181b81776
   zh: 6ed516f162fe0f5b
 /product-verification-guide/session-catalog-startup-and-refresh-regression:
-  en: 90f5dd0d1f8e1ba4
-  zh: 89031a3bb0d14588
+  en: 229324be3581f65a
+  zh: 9f9c6ad2c06c0619
 /product-verification-guide/no-project-work-location-for-a-new-session:
   en: 182cdb8f7aa93a42
   zh: 7f45463008c48d11
 /product-verification-guide/no-project-work-location-for-a-new-session/local-channels-legacy-direct-ssh-and-pinned-http-mcp:
-  en: e3dc1bc0df2462f8
-  zh: 9b3dc378808d4f23
+  en: a548f0da81ae1687
+  zh: 7dc127f5f8b0ac63
 /product-verification-guide/user-message-and-run-footer-timestamps:
-  en: 77a7a5bd0007e576
-  zh: 1d8e60bc4fd87ba5
+  en: 3def489ec0f09f46
+  zh: 04689c301cf7ab2c
 /product-verification-guide/compaction-request-message-regression:
-  en: 09763812785e8d6c
-  zh: 0d0614c04ba5624d
+  en: ce56d6dee1b553c1
+  zh: ea1031ee23331c82
 /product-verification-guide/-file-and-directory-references-in-the-composer:
-  en: dc2801aa08c53452
-  zh: 99fc689db4a9e159
+  en: 10ee8f0adf7b0feb
+  zh: fd58919e5d9ca0f9
 /product-verification-guide/https-input-and-echo-for-the-interactive-terminal:
-  en: a131e006a84c14fc
-  zh: 465e192fb8dbefad
+  en: 99afcb9c1371296c
+  zh: 2d5b42117e082296
 /product-verification-guide/background-process-log-regression:
   en: 112e933478627f77
   zh: fccf67968ccf2411
 /product-verification-guide/session-observation-protocol-regression:
-  en: 3419827812c542b6
-  zh: 70b6f73a52da998a
+  en: feca639f3a8f33f7
+  zh: a8993ccafddc201b
 /product-verification-guide/directory-selection-interaction-regression:
-  en: bea967a1ea613592
-  zh: fa2e6c81bcfc6d1e
+  en: de16a28ab3a03353
+  zh: fcbb30804ad43530
 /product-verification-guide/browser-environment-and-services:
-  en: 40016e6c3e371eaf
-  zh: d7c1c40974645b28
+  en: 0f700c13dd68ca89
+  zh: 7657c8a5065b949b
 /product-verification-guide/browser-environment-and-services/real-rust-background-process-settlement-to-the-browser:
-  en: 902c8189f02474f1
-  zh: e299f5bda5b100f0
-/product-verification-guide/browser-environment-and-services/source-browser-test-address:
-  en: 1827ca2dc01d6771
-  zh: 590ae75757a92f95
+  en: 3e89c0a654383002
+  zh: 84721311f25d7934
 /product-verification-guide/on-demand-loading-regression-for-charts-and-the-editor:
-  en: a245ed8b2f436f8d
-  zh: b0a78a9f8d5eca28
+  en: 5438d695da2e21bc
+  zh: d022e26a9dd3fd57
 /product-verification-guide/appearance-default-preference-regression:
-  en: 21ced069f5373c22
-  zh: 66d2ff6a5d91a1b7
+  en: bc1b38505b0086e3
+  zh: b6773b63f588f407
 /product-verification-guide/top-title-bar-geometry-regression-for-sessions:
-  en: 31795ed9fb13b8c5
-  zh: eb511d5d0045a571
+  en: eaa3612a0cdb3e99
+  zh: 3d1c67c06743e9c5
 /product-verification-guide/tool-title-regression:
-  en: 233a2c375452c9a3
-  zh: 88042855c20218c7
+  en: a9650d788a753e90
+  zh: 16438b5e124fbe79
 /product-verification-guide/tool-title-regression/icon-color-and-copy-of-the-create-agent-row:
-  en: 76df15d5ca5bd938
-  zh: a992d0e40ab3c609
+  en: d05664f35e2bd6d3
+  zh: 4447b3e8111e0075
 /product-verification-guide/thinking-body-expansion-regression:
-  en: 411fc11269487ffb
-  zh: 3c548b7340fa261d
+  en: 52f6590d5caacd9a
+  zh: 70be3d4e59c17321
 /product-verification-guide/all-browser-and-electron-regressions:
-  en: 179390963798da56
-  zh: 1534190a7a741096
+  en: 22bf84184df51272
+  zh: 7a27fb9ad3c9a9fa
 /product-verification-guide/fixed-source-model-catalog:
-  en: 6df17466a2838e1b
-  zh: 4b8d757c713e9f5e
+  en: 2644cf4e3f05cc48
+  zh: bd8e59d84f06ab22
 /product-verification-guide/provider-creation-wizard:
-  en: fbb7d6beffe3360f
-  zh: f6dde0c3671082bc
+  en: 71591440f89b7e94
+  zh: 214f0bf8b4c05e99
 /product-verification-guide/business-icon-assets:
-  en: 578fa7818a05255d
-  zh: 1a3dbbd4126e0a83
+  en: 693ec247334ab89e
+  zh: 9b630a24f45efe51
 /product-verification-guide/mirror-dependency-regression-for-desktop-packaging:
   en: bcc993afd99dc0b6
   zh: 7556cd2b20aaaadf

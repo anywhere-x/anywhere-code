@@ -4,7 +4,6 @@
     "CONTRIBUTING.md",
     "docs/README.md",
     "docs/",
-    "browser-env/README.md",
     ".agents/skills/bilingual-docs/"
   ],
   "excluded": [
