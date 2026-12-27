@@ -1,7 +1,7 @@
 /**
  * Which embedded browser IPC failures should not raise a top-level error.
  *
- * The same substrings as the desktop side `app/desktop/src/browser/teardown.ts`: the object was
+ * The same substrings as the desktop side `desktop/src/browser/teardown.ts`: the object was
  * already destroyed on close, and the navigation was aborted. A URL that cannot be opened and a
  * sandbox rejection still need to be reported.
  */

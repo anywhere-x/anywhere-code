@@ -104,17 +104,6 @@ function roleMeta(role: string | null | undefined): RoleMeta {
     : { label: key || t("chat.role.unknown"), tone: "unknown" };
 }
 
-/**Entry display metadata: unknown roles pass through as-is. */
-export function itemRoleMeta(item: { role?: unknown }): RoleMeta {
-  return roleMeta(typeof item.role === "string" ? item.role : "");
-}
-
-/**Machine-delivered messages (reminder / compaction summary): on the wire these are not plain user text. */
-export function isReminderItem(item: { role?: unknown }): boolean {
-  const role = String(item.role || "");
-  return role === "system-reminder" || role === "summary-info";
-}
-
 /** Reminder entry sub-kind (engine machine word) -> message key; unknown values fall back to the raw value. */
 const REMINDER_KIND_LABELS: Record<string, string> = {
   model_init: "chat.reminderKind.modelInit",

@@ -26,6 +26,7 @@ import { useAuthStore } from "../stores/auth";
 import { ElMessage } from "element-plus/es/components/index.mjs";
 import { t } from "../composables/useLocale";
 import { installEngineNavigationGuards } from "./engineNavigation";
+import { createLoginGateGuard } from "./authGuard";
 import { userScopeVersion } from "../utils/userScope";
 import * as engineRuntime from "../services/engineSelection";
 
@@ -93,21 +94,8 @@ installEngineNavigationGuards(router, {
   notifySessionOpenFailed: () => ElMessage.error({ message: t("chat.sessionOpenFailed"), grouping: true }),
 });
 
-// Login-gate guard: on the first navigation, wait for the startup verdict (GET /api/auth/me; with
-// authentication off it returns the server's current local user → enabled=false passes straight through,
-// so the frontend is unaware of the auth switch). Authentication on and not signed in → the reserved login
-// page (no login logic yet); signed in but visiting the login page → home.
-router.beforeEach(async (to) => {
-  const auth = useAuthStore();
-  await auth.ensureLoaded();
-  if (to.name === "login") {
-    return auth.isLoggedIn ? { name: "home" } : true;
-  }
-  if (auth.authEnabled && !auth.isLoggedIn) {
-    return { name: "login" };
-  }
-  return true;
-});
+// The login gate itself lives in ./authGuard (the logic is unit-tested there against the real store).
+router.beforeEach(createLoginGateGuard(useAuthStore));
 
 /**Settings sub-page identifier (menu key). */
 export type SettingsTab =

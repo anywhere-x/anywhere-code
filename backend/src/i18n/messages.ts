@@ -54,30 +54,10 @@ export const ERROR_MESSAGES: Record<string, { en: string; "zh-CN": string }> = {
     "zh-CN": "title 必须是字符串或 null",
   },
 
-  // 产品注册
-  ENGINE_URL_INVALID: {
-    en: "engine_url is not a valid URL",
-    "zh-CN": "engine_url 不是合法 URL",
-  },
+  // 引擎请求
   ENGINE_REQUEST_FAILED: {
     en: "Engine request failed",
     "zh-CN": "引擎请求失败",
-  },
-  ENGINE_URL_SCHEME_INVALID: {
-    en: "engine_url only supports http/https",
-    "zh-CN": "engine_url 仅支持 http/https",
-  },
-  PRODUCT_ALREADY_REGISTERED: {
-    en: "Product already registered; unbind the existing credentials before registering again",
-    "zh-CN": "已有注册凭证，需先解绑后才能重新注册",
-  },
-  ENGINE_REGISTER_FAILED: {
-    en: "Engine registration failed",
-    "zh-CN": "引擎注册失败",
-  },
-  ENGINE_ROTATE_FAILED: {
-    en: "Engine key rotation failed",
-    "zh-CN": "密钥轮换失败",
   },
 
   // 参数形状

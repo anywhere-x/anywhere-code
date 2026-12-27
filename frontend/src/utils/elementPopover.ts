@@ -137,12 +137,6 @@ export function showAsyncChipPopover(
   }).catch(() => { /* Resource resolvers provide their own visible failure detail. */ });
 }
 
-/**Attach the generic hover detail to chips of every kind. */
-export function bindChipPopover(el: HTMLElement, getTitle: () => string, getBody?: () => string): void {
-  el.addEventListener("mouseenter", () => showChipPopover(el, getTitle(), getBody?.()));
-  el.addEventListener("mouseleave", scheduleHideElementPopover);
-}
-
 /** Hide immediately; an owner may only dismiss the popover it last opened. */
 export function hideElementPopover(owner?: object): void {
   if (owner !== undefined && activeOwner !== owner) return;

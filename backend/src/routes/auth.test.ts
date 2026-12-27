@@ -1,168 +1,128 @@
 /**
-  * auth route unit tests (the new engine protocol).
- *
-  * This layer no longer hand-builds HTTP: registration and rotation go through `services/engine/connection.ts`
-  * (`POST /v1/products` takes a bootstrap token and returns a one-time private key; rotation needs a JWT signed by the old private key).
-  * So what is asserted here is **the route's input validation and response shape**, plus "should the engine be touched at all":
- *
-  * 1. register: an invalid URL/scheme is a plain 400 with no engine call; existing credentials are 409 with no engine call
-  *    (overwriting would lose the only private key; the engine stores only the public key and a lost one cannot be reissued);
-  * 2. register success: returns `product_id` as the `product_code` field to the settings page (that is the word the frontend reads);
-  * 3. rotate-key: unregistered answers 400 (sending the settings page through registration, not a 500); success answers
-  *    `{rotated: true}`; when the engine refuses, the status and reason pass through.
- */
+  * /api/auth/me route tests — the only route of the auth family.
+  *
+  * Product credential management (register / status / rotate-key) is retired and no longer mounted; the
+  * authentication-exempt surface for this family is exactly this path (locked in middleware/auth.test.ts).
+  * What is asserted here is the two answer shapes behind the real Route → AuthService path:
+  *
+  * 1. authentication off: the configured local user, `authEnabled:false`, with no credential exchange;
+  * 2. authentication on: the forwarded verdict decides — a valid credential answers its user, and a missing
+  *    or rejected credential is the plain 401 envelope. An X-User-Id header is never an identity source here.
+  */
 
-import Database from "better-sqlite3";
-import request from "supertest";
 import express from "express";
+import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EngineError } from "@anywhere-x/engine-sdk";
 
-import { SCHEMA_SQL } from "../db/schema";
-
-const { testDb, ensureRegisteredMock, rotateMock } = vi.hoisted(() => ({
-  testDb: { current: null as unknown as Database.Database },
-  ensureRegisteredMock: vi.fn(),
-  rotateMock: vi.fn(),
+const config = vi.hoisted(() => ({
+  authEnabled: false,
+  defaultUserId: "configured-owner",
 }));
 
-vi.mock("../db", () => ({ getDb: () => testDb.current }));
-
-vi.mock("../services/engine/connection", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/engine/connection")>();
-  return {
-    ...actual,
-    engineBaseUrl: () => "http://127.0.0.1:9000",
-    ensureProductRegistered: (...args: unknown[]) => ensureRegisteredMock(...args),
-    rotateProductCredentials: (...args: unknown[]) => rotateMock(...args),
-  };
-});
+vi.mock("../config", () => ({
+  productConfig: {
+    get auth() {
+      return {
+        authEnabled: config.authEnabled,
+        defaultUserId: config.defaultUserId,
+        userInfoUrl: "http://gateway.example/getUserInfo",
+        loginBase: null,
+        sessionCookieName: "Authorization",
+        cacheTtlMs: 0,
+        timeoutMs: 10_000,
+      };
+    },
+  },
+}));
 
 import authRouter from "./auth";
+import { authMiddleware } from "../middleware/auth";
+
+const fetchMock = vi.fn();
 
 function makeApp(): express.Express {
   const app = express();
   app.use(express.json());
+  // Same wiring as index.ts: the authenticator is mounted at the application root (it must see the full
+  // request path), and the family is mounted under /api/auth behind it.
+  app.use(authMiddleware());
   app.use("/api/auth", authRouter);
   return app;
 }
 
+const unauthorized = { error: "Not signed in or the sign-in has expired", code: "UNAUTHORIZED", retryable: false };
+
 beforeEach(() => {
-  testDb.current = new Database(":memory:");
-  testDb.current.exec(SCHEMA_SQL);
-  ensureRegisteredMock.mockReset();
-  rotateMock.mockReset();
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  // Stub the gateway verdict: goodA → userA, anything else is rejected with 401.
+  fetchMock.mockImplementation((_url: unknown, init?: RequestInit) => {
+    const headers = init?.headers as Record<string, string> | undefined;
+    const token = decodeURIComponent(String(headers?.Cookie ?? "").replace(/^Authorization=/, ""));
+    const accountNo = token === "goodA" ? "userA" : null;
+    if (!accountNo) return Promise.resolve(new Response(JSON.stringify({ success: false }), { status: 401 }));
+    return Promise.resolve(new Response(JSON.stringify({ success: true, resultValue: { accountNo } }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }));
+  });
 });
 
-afterEach(() => {
-  testDb.current?.close();
-});
+afterEach(() => { vi.unstubAllGlobals(); });
 
-function registerCredential(): void {
-  const now = new Date().toISOString();
-  testDb.current
-    .prepare(
-      `INSERT INTO product_credentials (id, product_code, private_key, engine_url, created_at, updated_at)
-       VALUES (1, 'pc-1', 'pk-1', 'http://127.0.0.1:9000', ?, ?)`,
-    )
-    .run(now, now);
-}
-
-describe("POST /api/auth/register", () => {
-  it("a non-http/https scheme is 400 with no engine call", async () => {
-    for (const engineUrl of ["file:///etc/passwd", "ftp://x/y", "javascript:alert(1)"]) {
-      const res = await request(makeApp())
-        .post("/api/auth/register")
-        .send({ engine_url: engineUrl, product_name: "anywhere" });
-      expect(res.status).toBe(400);
-    }
-    expect(ensureRegisteredMock).not.toHaveBeenCalled();
-  });
-
-  it("a malformed URL is 400", async () => {
-    const res = await request(makeApp())
-      .post("/api/auth/register")
-      .send({ engine_url: "not a url", product_name: "x" });
-    expect(res.status).toBe(400);
-    expect(ensureRegisteredMock).not.toHaveBeenCalled();
-  });
-
-  it("existing registered credentials are 409 and never overwritten (a lost private key cannot be reissued)", async () => {
-    registerCredential();
-    const res = await request(makeApp())
-      .post("/api/auth/register")
-      .send({ engine_url: "http://evil.example.com:9000", product_name: "anywhere" });
-    expect(res.status).toBe(409);
-    expect(ensureRegisteredMock).not.toHaveBeenCalled();
-  });
-
-  it("registers successfully without credentials and returns product_id as the product_code field", async () => {
-    ensureRegisteredMock.mockResolvedValue({
-      productId: "prod-abc",
-      privateKeyPem: "PEM",
-      engineUrl: "http://127.0.0.1:9000",
-    });
-
-    const res = await request(makeApp())
-      .post("/api/auth/register")
-      .send({ engine_url: "http://127.0.0.1:9000", product_name: "anywhere" });
-
+describe("GET /api/auth/me", () => {
+  it("authentication off: answers the configured local user without a credential exchange", async () => {
+    config.authEnabled = false;
+    const res = await request(makeApp()).get("/api/auth/me");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      product_code: "prod-abc",
-      engine_url: "http://127.0.0.1:9000",
-      registered: true,
+      authEnabled: false,
+      user: { userId: "configured-owner", username: "configured-owner", displayName: "configured-owner" },
     });
-    expect(ensureRegisteredMock).toHaveBeenCalledWith({ productName: "anywhere" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("wrong bootstrap token (engine 401) → status and reason pass through", async () => {
-    ensureRegisteredMock.mockRejectedValue(
-      new EngineError("UNAUTHORIZED", "bootstrap token missing or incorrect", 401),
-    );
-
-    const res = await request(makeApp())
-      .post("/api/auth/register")
-      .send({ engine_url: "http://127.0.0.1:9000" });
-
-    expect(res.status).toBe(401);
-    expect(res.body.error).toBe("bootstrap token missing or incorrect");
-    expect(res.body.retryable).toBe(false);
-  });
-});
-
-describe("POST /api/auth/rotate-key", () => {
-  it("unregistered is 400 (sending the settings page through registration, not 500)", async () => {
-    const { EngineNotRegisteredError } = await import("../services/engine/connection");
-    rotateMock.mockRejectedValue(new EngineNotRegisteredError());
-
-    const res = await request(makeApp()).post("/api/auth/rotate-key");
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/not registered/i);
-  });
-
-  it("rotation succeeds: returns rotated and the product id", async () => {
-    rotateMock.mockResolvedValue({
-      productId: "prod-abc",
-      privateKeyPem: "NEW-PEM",
-      engineUrl: "http://127.0.0.1:9000",
-    });
-
-    const res = await request(makeApp()).post("/api/auth/rotate-key");
-
+  it("authentication on, signed in: the forwarded identity is the answer", async () => {
+    config.authEnabled = true;
+    const res = await request(makeApp()).get("/api/auth/me").set("Cookie", "Authorization=goodA");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ rotated: true, product_code: "prod-abc" });
+    expect(res.body.authEnabled).toBe(true);
+    expect(res.body.user.userId).toBe("USERA");
   });
 
-  it("engine refusal (e.g. 429 rate limiting) → status and reason pass through", async () => {
-    rotateMock.mockRejectedValue(
-      new EngineError("REQUEST_CONFLICT", "key rotation rate limit exceeded", 429),
-    );
+  it("authentication on, not signed in: the plain 401 envelope", async () => {
+    config.authEnabled = true;
+    const res = await request(makeApp()).get("/api/auth/me");
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual(unauthorized);
+  });
 
-    const res = await request(makeApp()).post("/api/auth/rotate-key");
+  it("authentication on: X-User-Id never establishes an identity on the exempt path", async () => {
+    config.authEnabled = true;
+    const res = await request(makeApp()).get("/api/auth/me").set("X-User-Id", "attacker");
+    expect(res.status).toBe(401);
+  });
 
-    expect(res.status).toBe(429);
-    expect(res.body.error).toBe("key rotation rate limit exceeded");
+  it("the retired product-credential routes are no longer mounted and stay behind the authenticator", async () => {
+    config.authEnabled = true;
+    const app = request(makeApp());
+    // Without credentials the authenticator answers first (the family is no longer exempt as a whole).
+    for (const probe of [
+      () => app.post("/api/auth/register").send({ engine_url: "http://attacker.example:9000" }),
+      () => app.post("/api/auth/rotate-key"),
+      () => app.get("/api/auth/status"),
+    ]) {
+      const res = await probe();
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe("UNAUTHORIZED");
+    }
+    // With valid credentials there is nothing behind them.
+    for (const probe of [
+      () => app.post("/api/auth/register").set("Cookie", "Authorization=goodA").send({ engine_url: "http://attacker.example:9000" }),
+      () => app.post("/api/auth/rotate-key").set("Cookie", "Authorization=goodA"),
+      () => app.get("/api/auth/status").set("Cookie", "Authorization=goodA"),
+    ]) {
+      const res = await probe();
+      expect(res.status).toBe(404);
+    }
   });
 });

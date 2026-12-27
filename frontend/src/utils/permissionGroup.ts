@@ -42,16 +42,6 @@ export function injectPresetCatalog(presets: PresetCatalogItem[]): void {
  * Every label/description is a getter, not a plain value: the table is built once at import time,
  * while the copy must follow the active language, so the text is resolved on each read. Property
  * access (`FALLBACK_PRESETS[0].label`) is unchanged for consumers. */
-export const FALLBACK_TAG_LABELS: Record<string, string> = {
-  get readonly() { return t("utils.permissionGroup.tag.readonly"); },
-  get workspace() { return t("utils.permissionGroup.tag.workspace"); },
-  get full_disk() { return t("utils.permissionGroup.tag.fullDisk"); },
-  get can_ask_user() { return t("utils.permissionGroup.tag.canAskUser"); },
-  get unattended() { return t("utils.permissionGroup.tag.unattended"); },
-  get skips_safety_check() { return t("utils.permissionGroup.tag.skipsSafetyCheck"); },
-  get sandboxed() { return t("utils.permissionGroup.tag.sandboxed"); },
-};
-
 export const FALLBACK_PRESETS: PresetCatalogItem[] = [
   {
     name: "readonly",
@@ -120,10 +110,6 @@ export function orderPermissionPresets<T extends { name: string }>(
     .map((name) => byName.get(name))
     .filter((preset): preset is T => preset != null);
   return { primary, more: [] };
-}
-
-export function presetIsFullDisk(tags: readonly string[]): boolean {
-  return tags.includes("full_disk");
 }
 
 export type PresetIconKind = "warning" | "view" | "folder" | "lock";

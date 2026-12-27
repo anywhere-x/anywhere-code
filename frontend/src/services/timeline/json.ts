@@ -32,10 +32,6 @@ export function asNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function asBoolean(value: unknown, fallback = false): boolean {
-  return typeof value === "boolean" ? value : fallback;
-}
-
 /** Model body text may be a string or an array of fragments; only the parts declared as text are taken. */
 export function contentText(value: unknown): string | null {
   const text = asText(value);

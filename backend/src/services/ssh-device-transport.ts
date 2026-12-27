@@ -5,11 +5,11 @@ import path from "node:path";
 import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { Client, type ClientChannel } from "ssh2";
 import { sshDeviceError, type SshDeviceAddress, type SshDeviceConfig } from "./ssh-device-config";
-import { normalizeSshHttpsRuntimeConfiguration, sshDeviceSystemPath } from "./ssh-device-https-config";
+import { sshDeviceSystemPath } from "./ssh-device-https-config";
 import { checkedInstallRequest, installRuntime, publishRuntime, startRuntime, stopRuntime, uninstallRuntime, upgradeRuntime, remoteScriptCommand,
   type RustManualHttpsInstallInput, type RustManualHttpsInstallation, type RustManualHttpsTarget, type RustManualPreviousArtifact,
   type RustManualRuntimeProof, type RustManualRuntimeCredential, type RustManualUninstallOutcome, type RustManualUpgradeReceipt,
-  type RemoteScriptCall, type RemoteScriptReply, type RemoteScriptRunner } from "./remote-device-management";
+  type RemoteScriptReply, type RemoteScriptRunner } from "./remote-device-management";
 
 /** The Linux Rust Device install package bundled by the desktop. */
 export interface RustDeviceArtifact {
@@ -237,47 +237,6 @@ function remoteDiagnosis(line: string): string | undefined {
   if (!text) return undefined;
   // The reason is shown to the user, so it is clamped: a runaway error must not become the message.
   return text.length > 400 ? `${text.slice(0, 400)}…` : text;
-}
-
-async function receiveRustManagementOutput(ssh: Client, text: string, payload: Record<string, unknown>, timeout: number,
-  failure: (status?: number, diagnosis?: string) => never): Promise<string> {
-  const channel = await command(ssh, text);
-  // The command explains its own refusal on stderr. It is read, not drained: without it a failure can only be
-  // named by its exit status, and the user is told to check something rather than what happened.
-  const stderr: Buffer[] = [];
-  let stderrSize = 0;
-  channel.stderr.on("data", (chunk: Buffer) => {
-    if (stderrSize >= stderrKeepBytes) return;
-    stderr.push(chunk);
-    stderrSize += chunk.length;
-  });
-  const diagnosis = () => remoteDiagnosis(Buffer.concat(stderr).subarray(0, stderrKeepBytes).toString("utf8"));
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      const fail = (status?: number) => {
-        try { failure(status, diagnosis()); }
-        catch (error) { reject(error); }
-      };
-      const abort = () => { clearTimeout(deadline); fail(); channel.destroy(); };
-      const deadline = setTimeout(abort, timeout);
-      deadline.unref();
-      channel.on("error", () => { clearTimeout(deadline); fail(); });
-      channel.once("close", (status: number | undefined) => {
-        clearTimeout(deadline);
-        if (status !== 0) { fail(status); return; }
-        try { resolve(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size))); }
-        catch { fail(); }
-      });
-      channel.on("data", (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > 64 * 1024) { abort(); return; }
-        chunks.push(chunk);
-      });
-      channel.end(Buffer.from(JSON.stringify(payload), "utf8"));
-    });
-  } catch (error) { channel.destroy(); throw error; }
 }
 
 export async function httpsPortHolder(ssh: Client, port: number): Promise<string | undefined> {
@@ -544,7 +503,7 @@ function scriptRunner(ssh: Client): RemoteScriptRunner {
     });
     const diagnosis = () => remoteDiagnosis(Buffer.concat(stderr).subarray(0, stderrKeepBytes).toString("utf8"));
     try {
-      return await new Promise<RemoteScriptReply>((resolve, reject) => {
+      return await new Promise<RemoteScriptReply>((resolve, _reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
         let settled = false;

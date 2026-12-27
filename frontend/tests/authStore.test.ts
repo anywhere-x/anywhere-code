@@ -107,6 +107,122 @@ test("onUnauthorized：清空用户、用户域和私人缓存，不发请求", 
   assert.equal(fetchCalls.length, 0);
 });
 
+test("会话失效后再次进入：ensureLoaded 必须重新请求 /me，而不是沿用失效前的结论", async () => {
+  // 认证开启、已登录 → 会话失效（任意 API 401）→ 用户在网关重新登录后点"返回应用"再次经过路由守卫。
+  reset({
+    "/api/auth/me": { status: 200, body: { authEnabled: true, user: { userId: "USERA", username: "USERA", displayName: "用户A" } } },
+  });
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  assert.equal(auth.isLoggedIn, true);
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/auth/me").length, 1);
+
+  auth.onUnauthorized();
+  assert.equal(auth.isLoggedIn, false);
+  // 失效后 ensureLoaded 不得再次打 /me（否则 401 → onUnauthorized → /me 的无限重试环）。
+  await auth.ensureLoaded();
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/auth/me").length, 1, "失效后没有用户动作不得自动重试 /me");
+
+  // 网关重新登录后：用户动作触发重新校验，/me 200 → 回到已登录。
+  auth.retryAfterUnauthorized();
+  await auth.ensureLoaded();
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/auth/me").length, 2, "用户动作后必须重新请求 /me");
+  assert.equal(auth.isLoggedIn, true);
+  assert.equal(auth.user?.userId, "USERA");
+  // 已恢复后再次进入仍然幂等。
+  await auth.ensureLoaded();
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/auth/me").length, 2);
+});
+
+test("失效后重校验仍是 401：停在未登录态，且不自行循环重试", async () => {
+  reset({
+    "/api/auth/me": { status: 401, body: { error: "未登录或登录态已过期", code: "UNAUTHORIZED", retryable: false } },
+  });
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  assert.equal(auth.authEnabled, true);
+  assert.equal(auth.isLoggedIn, false);
+  auth.retryAfterUnauthorized();
+  await auth.ensureLoaded();
+  await auth.ensureLoaded();
+  await Promise.resolve();
+  assert.equal(auth.isLoggedIn, false);
+  assert.equal(auth.authEnabled, true);
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/auth/me").length, 2, "一次用户动作只重校验一次");
+});
+
+test("真实路由守卫：登录页点『返回应用』会重新校验会话，网关已登录则回到应用而不是弹回登录页", async () => {
+  // 完整用户路径：已登录 → 任意 API 401 → 守卫送到登录页 → 网关重新登录 → 离开登录页（用户动作）→ 守卫重新请求 /me。
+  let signedIn = true;
+  reset({
+    "/api/auth/me": { status: 0, body: null },
+  });
+  routes.set("/api/auth/me", () => signedIn
+    ? { status: 200, body: { authEnabled: true, user: { userId: "USERA", username: "USERA", displayName: "用户A" } } }
+    : { status: 401, body: { error: "未登录或登录态已过期", code: "UNAUTHORIZED", retryable: false } });
+  const { createRouter, createMemoryHistory } = await import("vue-router");
+  const { createLoginGateGuard } = await import("../src/router/authGuard");
+  const auth = useAuthStore();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "home", component: { render: () => null } },
+      { path: "/login", name: "login", component: { render: () => null } },
+    ],
+  });
+  router.beforeEach(createLoginGateGuard(() => auth));
+
+  await router.push({ name: "home" });
+  assert.equal(router.currentRoute.value.name, "home");
+  assert.equal(auth.isLoggedIn, true);
+  const meCalls = () => fetchCalls.filter((c) => c.url === "/api/auth/me").length;
+  assert.equal(meCalls(), 1);
+
+  // 会话失效（生产由 main.ts 的 401 处理器完成这一步并跳转到登录页）。
+  signedIn = false;
+  auth.onUnauthorized();
+  await router.push({ name: "login" });
+  assert.equal(router.currentRoute.value.name, "login");
+  assert.equal(meCalls(), 1, "失效本身不触发 /me");
+
+  // 用户在网关重新登录后点"返回应用"。
+  signedIn = true;
+  await router.push({ name: "home" });
+  assert.equal(router.currentRoute.value.name, "home", "已重新登录的用户必须能回到应用");
+  assert.equal(meCalls(), 2, "离开登录页时守卫重新请求了 /me");
+  assert.equal(auth.isLoggedIn, true);
+  assert.equal(auth.user?.userId, "USERA");
+});
+
+test("真实路由守卫：网关仍未登录时离开登录页会弹回登录页，且不循环", async () => {
+  reset({
+    "/api/auth/me": { status: 401, body: { error: "未登录或登录态已过期", code: "UNAUTHORIZED", retryable: false } },
+  });
+  const { createRouter, createMemoryHistory } = await import("vue-router");
+  const { createLoginGateGuard } = await import("../src/router/authGuard");
+  const auth = useAuthStore();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "home", component: { render: () => null } },
+      { path: "/login", name: "login", component: { render: () => null } },
+    ],
+  });
+  router.beforeEach(createLoginGateGuard(() => auth));
+  await router.push({ name: "home" });
+  assert.equal(router.currentRoute.value.name, "login", "未登录进入应用 → 登录页");
+  const meCalls = () => fetchCalls.filter((c) => c.url === "/api/auth/me").length;
+  const before = meCalls();
+  assert.equal(before, 1);
+  await router.push({ name: "home" });
+  assert.equal(router.currentRoute.value.name, "login", "仍未登录 → 弹回登录页");
+  // Deterministic: drain the microtask queue. No timer — one would let this file's later cases overlap
+  // the earlier ones (some of them swap globalThis.fetch), which is not the behaviour under test.
+  for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+  assert.equal(meCalls(), before + 1, "一次离开登录页的动作只重校验一次，之后不再自动重试");
+  assert.equal(auth.isLoggedIn, false);
+});
+
 test("401：不掩盖原 ApiError，且内存身份和 scope 全部清除", async () => {
   reset({ "/api/auth/me": { status: 401, body: { error: "original unauthorized", code: "ORIGINAL_UNAUTHORIZED", retryable: false, upstream: { source: "fixture" } } } });
   const { userAuth, setUnauthorizedHandler, ApiError } = await import("../src/api");
@@ -185,4 +301,30 @@ test("A目录晚返回不能污染B，旧401也不能注销B", async () => {
     assert.equal(auth.user?.userId, "B");
     assert.equal(sessionsCache.items.value[0]?.id, "private-b");
   } finally { releaseList(); release401(); globalThis.fetch = previousFetch; setUnauthorizedHandler(null); restoreEngine(); }
+});
+
+test("main.ts 的 401 处理器接入后：/me 重校验遇到 401 不会形成 /me → 401 → /me 循环", async () => {
+  // 与 main.ts 相同的接线：认证开启时任意 401 → onUnauthorized。/me 自身的 401 也会走这条处理器。
+  reset({
+    "/api/auth/me": { status: 401, body: { error: "未登录或登录态已过期", code: "UNAUTHORIZED", retryable: false } },
+  });
+  const { setUnauthorizedHandler } = await import("../src/api");
+  const auth = useAuthStore();
+  setUnauthorizedHandler(() => { if (auth.authEnabled) auth.onUnauthorized(); });
+  try {
+    await auth.ensureLoaded();
+    assert.equal(auth.authEnabled, true);
+    assert.equal(auth.isLoggedIn, false);
+    const meCalls = () => fetchCalls.filter((c) => c.url === "/api/auth/me").length;
+    assert.equal(meCalls(), 1);
+    // 用户动作触发重校验：/me 仍是 401 → 处理器再次 onUnauthorized，但不得再排入新的 /me。
+    auth.retryAfterUnauthorized();
+    await auth.ensureLoaded();
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+    assert.equal(meCalls(), 2, "重校验的 401 不会自我繁殖");
+    assert.equal(auth.isLoggedIn, false);
+    // 守卫随后每次导航都只读到既有结论，不再发请求。
+    await auth.ensureLoaded();
+    assert.equal(meCalls(), 2);
+  } finally { setUnauthorizedHandler(null); }
 });

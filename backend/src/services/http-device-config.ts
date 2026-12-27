@@ -65,7 +65,7 @@ export interface RustHttpsRuntimeConfig {
   /** The archive the device was installed from. Every Rust declaration has one; a start compares the bundled
    * package with it, which is how a device is run by the package it was installed from. */
   artifactDigest: string;
-  /** The executable inside that archive, as the installer hashed it. Recorded since `6827bdc`. An upgrade
+  /** The executable inside that archive, as the installer hashed it. Recorded since `393cd52`. An upgrade
    * names the package being left by both digests, so it is the one action that cannot do without this. */
   deviceSha256?: string;
   /** Recorded since Runtimes were paired by protocol version, and by every upgrade since. Its absence on a

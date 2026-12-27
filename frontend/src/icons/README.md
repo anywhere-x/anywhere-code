@@ -28,4 +28,4 @@ Vue 对话图标使用 `components/chat/ChatIcon.vue`，支持旧 `ChatIconName`
 
 图标线宽按最终 viewport 统一视觉重量：上述 `tool_terminal_light_16.svg`、`background_process.svg`、`product-agent.svg` 保留既有 path 与 viewBox，在 SVG 源根添加 currentColor 轮廓描边，宽度分别为 0.28、32、12（子智能体还沿用既有 1.1 倍光学缩放）。叠加原有填充笔画后，外框在 22px 图标槽中约为 1.8px，与文件、侧聊、浏览器的 24 网格／2px 线宽接近；共享入口一起生效，不在面板 CSS 中额外加粗或放大。
 
-`SKILL_ICON_PATH` 保留 body-only 导出，但其 viewport 来自 Anywhere 源；新调用请使用带完整根属性的 `skillIcon()`。
+技能图标只通过带完整根属性（含源 viewport）的 `skillIcon()` 导出；原 body-only 的 `SKILL_ICON_PATH` 与 `commandIconPath` 已无调用方，随死代码一并移除。

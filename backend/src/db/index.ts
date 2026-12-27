@@ -58,11 +58,19 @@ function hardenDbFilePermissions(dbFile: string): void {
 /**
  * Initialize empty databases, or apply registered steps from a verified source.
  * Publish the singleton only after initialization succeeds.
+ *
+ * The one initialiser passes the database path (startup resolves it under the product data root, never
+ * from the working directory). Every later caller omits it and receives that published connection; a
+ * caller that arrives before initialization fails loudly instead of silently creating a database under
+ * the current working directory, which is not a location the product ever selects on purpose.
  */
 export function getDb(dbPath?: string): Database.Database {
   if (db) return db;
+  if (!dbPath) {
+    throw new Error("database not initialised: the product database is opened at startup with its path under the product data root");
+  }
 
-  const resolvedPath = dbPath || path.join(process.cwd(), "data", "product.db");
+  const resolvedPath = dbPath;
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true, mode: 0o700 });
   const connection = new Database(resolvedPath);
   try {

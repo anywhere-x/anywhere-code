@@ -914,7 +914,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       const reply = await start(device.id, (await check(device.id, { action: "upgrade" }).expect(200)).body.confirmation_id,
         connectionId, aliceToken, password, "upgrade").expect(409);
       expect(reply.body).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", retryable: false });
-      const [client, artifact, target, previous, secret] = state.rustUpgrade.mock.calls[0]!;
+      const [client, artifact, , previous, secret] = state.rustUpgrade.mock.calls[0]!;
       expect(state.rustUpload.mock.calls[0]![0]).toBe(client);
       expect(artifact).toMatchObject({ digest: rustDigest, deviceSha256: rustDeviceSha256 });
       expect(previous).toEqual(leftPackage);

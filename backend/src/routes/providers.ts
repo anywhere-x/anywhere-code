@@ -14,7 +14,7 @@ import { createProviderWithModels, previewProviderModels, discoverProviderModels
 const router = Router();
 const now = () => new Date().toISOString();
 
-/** The provider types the engine supports (the ones runtime.py's _build_model recognizes). */
+/** The provider types the engine's model protocol adapters recognise (one of these names selects the adapter). */
 const VALID_PROVIDER_TYPES = ["openai", "anthropic"];
 
 /** Provider list serialization: **fields are built explicitly, not run through the whole-table redactSettings mask**.

@@ -7,13 +7,6 @@ export function blankModelDefinition(): ModelDefinition {
     thinking: { supports_off: true, off: {}, levels: [] } }
 }
 export type ConfigContainer = Record<string, unknown> | unknown[]
-export type ConfigValueKind = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null'
-export function configValueKind(value: unknown): ConfigValueKind {
-  return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value as ConfigValueKind
-}
-export function initialConfigValue(kind: ConfigValueKind): unknown {
-  return ({ string: '', number: 0, boolean: false, object: {}, array: [], null: null })[kind]
-}
 function checkKey(key: string | number): void {
   if (!String(key).trim() || ['__proto__', 'prototype', 'constructor'].includes(String(key))) throw new Error('Invalid field name')
 }

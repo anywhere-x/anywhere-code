@@ -36,7 +36,6 @@ interface ProductConfigRaw {
   engine?: {
     url?: string;
     components?: Record<string, unknown>;
-    python_dependencies_dir?: string;
   };
   data_root?: string;
   hooks?: { callback_base?: string };

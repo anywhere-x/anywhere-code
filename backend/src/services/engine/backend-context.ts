@@ -6,7 +6,7 @@ import { EngineContextResolver, type TrustedEnginePrincipal } from "./context";
 import { EngineConnectionDirectory } from "./connection-directory";
 import { ScopedTransportKeyCache } from "./scoped-seal";
 import { ScopedEngineClients } from "./scoped-clients";
-import { EngineIdentityVerifier, type EngineIdentitySDK } from "./identity";
+import { EngineIdentityVerifier } from "./identity";
 import { installedEngineIdentitySDK } from "./sdk-identity-adapter";
 import { homedir } from "node:os";
 import { createHostedDevice } from "@anywhere-x/device";
@@ -15,7 +15,8 @@ import { preparedLocalDeviceExecutable, productLocalRuntimeScope, requirePrepare
 import { requireDeviceForEngine } from "../device-resolver";
 import { defaultUserId } from "../default-user";
 
-let identitySDK: EngineIdentitySDK = installedEngineIdentitySDK();
+/** The production identity adapter. Nothing may replace it: no request can change which SDK signs and verifies. */
+const identitySDK = installedEngineIdentitySDK();
 let services: ReturnType<typeof createServices> | undefined;
 
 function createServices() {
@@ -52,11 +53,6 @@ function createServices() {
   const clients = new ScopedEngineClients(identitySDK, vault, context => resolver.assertCurrent(context));
   return { vault, store, resolver, verifier, directory, keys, clients, reverseDevices, sdk: identitySDK,
     closeReverseDevices: async () => { reverseDevicesClosed = true; await reverseDevices.close(); } };
-}
-/** Trusted SDK owner installs the production adapter once before serving. No request can change this. */
-export function installEngineIdentitySDK(sdk: EngineIdentitySDK): void {
-  if (services) throw new Error("Engine identity SDK must be installed before the connection services are used");
-  identitySDK = sdk;
 }
 /** Test-only injection: swap the singleton for fixture-owned services (no production caller). */
 export function installEngineBackendServicesForTests(replacement: ReturnType<typeof createServices> | undefined): void {

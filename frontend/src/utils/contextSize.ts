@@ -1,7 +1,7 @@
 /**Parsing and formatting of the context window (in tokens).
  *
  * Parsing follows the same criteria as the backend's parseTokenCount in
- * app/backend/src/services/model-config.ts (plain digits or a K/M suffix, null when invalid); the
+ * backend/src/services/model-config.ts (plain digits or a K/M suffix, null when invalid); the
  * product accepts `1M` / `200K` / plain digits in the model form, the actual normalization happens
  * only in the backend, and the frontend uses this module for input hints, save validation and list
  * display.

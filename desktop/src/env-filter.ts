@@ -7,10 +7,11 @@
  * switch hooks, terminal-only variables) into the engine/backend process. Narrowed to an explicit
  * key set:
  *
- * - Engine (Python): PATH/HOME (venv and home lookup), SSL_CERT_FILE/SSL_CERT_DIR (self-signed
- *   intranet CA), http(s)_proxy/no_proxy (proxied egress), LANG/LC_* (locale, so sqlite/logs don't
- *   come out garbled), TMPDIR (temp directory).
- * - Backend (Node): PATH/SSL/proxy (same as above).
+ * - One allowlist for every child this shell spawns (the backend; the Rust engine is started by the
+ *   backend through the engine runtime, not from here): PATH (toolchain lookup), HOME, TMPDIR,
+ *   SSL_CERT_FILE/SSL_CERT_DIR (a private CA), http(s)_proxy/no_proxy (proxied egress),
+ *   LANG/LC_* (locale, so logs do not come out garbled). The engine is a native binary and has no
+ *   interpreter environment of its own.
  * - The engine deployment config is given via `--config`; the master key and bootstrap token are
  *   injected explicitly by the host through extraEnv. ANYWHERE_DESKTOP_BROWSER_* is the connection
  *   config of the backend's browser MCP and is likewise passed explicitly by the host, never

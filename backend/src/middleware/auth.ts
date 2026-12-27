@@ -14,7 +14,10 @@
   * Exempt surface (not intercepted when on):
   * - non-/api/ paths: static assets and the SPA shell — the login page itself must load;
   * - /api/health: the liveness probe, called without credentials by the desktop orchestrator;
-  * - /api/auth/*: product registration / key rotation (the engine-facing config surface, not the user session surface);
+  * - /api/auth/me: the login gate's own verdict. Before any identity exists the client must be able to ask whether it is
+ *   signed in, so this exact path is exempt; the route answers the forwarded identity or 401 itself and consumes nothing
+ *   else. The retired product-registration / key-rotation routes under the same prefix are gone, so the exemption is a
+ *   single path, not the family;
   * - /api/hooks/engine: engine callbacks carry their own Bearer hook token checked in constant time; forwarding the engine
   *   JWT to eunomia would always fail, so user authentication must not be stacked on top. The exempt prefix covers that
   *   endpoint only — the other routes under /api/hooks (dead-letter ops proxies) consume user identity and
@@ -58,11 +61,11 @@ export function resolveRequestUserId(
 
 /** Exactly exempt paths (the liveness probe). */
 const EXEMPT_PATHS = new Set(["/api/health"]);
-/** Login-family routes do not consume an authenticated user identity. */
-const EXEMPT_PREFIXES = ["/api/auth/"];
+/** Exactly exempt paths the login gate needs before an identity exists (the current-user verdict). */
+const EXEMPT_AUTH_PATHS = new Set(["/api/auth/me"]);
 
 function isAuthExempt(path: string): boolean {
-  return EXEMPT_PATHS.has(path) || EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
+  return EXEMPT_PATHS.has(path) || EXEMPT_AUTH_PATHS.has(path);
 }
 
 /**

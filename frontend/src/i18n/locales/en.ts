@@ -786,12 +786,6 @@ const en = {
   "utils.modelConfig.thinkingOff": "Off",
 
   "utils.permissionGroup.tag.readonly": "Read-only",
-  "utils.permissionGroup.tag.workspace": "Workspace",
-  "utils.permissionGroup.tag.fullDisk": "Full disk",
-  "utils.permissionGroup.tag.canAskUser": "Can ask user",
-  "utils.permissionGroup.tag.unattended": "Unattended",
-  "utils.permissionGroup.tag.skipsSafetyCheck": "Skips safety check",
-  "utils.permissionGroup.tag.sandboxed": "Sandboxed",
 
   "utils.permissionGroup.preset.readonly.label": "Read-only",
   "utils.permissionGroup.preset.readonly.description": "Reads are allowed. Writes to the target device's reported temporary directory are allowed. Writes elsewhere require approval.",

@@ -314,16 +314,19 @@ function extractFailureDetail(output: string): string {
   const schemaDiagnostic = lines.find(line => /^Engine failed: cannot initialize SQLite store: SQLite schema version mismatch \(found -?\d{1,10}, expected \d{1,10}\)\. Use a compatible engine or back up and upgrade the database\.$/.test(line));
   if (schemaDiagnostic) return schemaDiagnostic;
 
-  // Prefer the exception-type line.
-  const exceptionRe =
-    /(?:^|\s)((?:StartupError|RuntimeError|OperationalError|FileNotFoundError|PermissionError|OSError|ValueError|TypeError|KeyError|Exception|Error):\s.+)$/;
+  // Prefer the exception-type line. The backend is a Node process, so a failure reaches here the way Node
+  // prints an Error: `<ConstructorName>: <message>`, e.g. `[startup failed] …: TypeError: …`. JS error
+  // constructors end in `Error` (TypeError, SyntaxError, EngineStartupError), and Node's own system errors
+  // print as the bare `Error: ENOENT: …`, so the class name may be just `Error`. The engine's own
+  // diagnostics are matched explicitly above.
+  const exceptionRe = /(?:^|\s)((?:[A-Za-z][A-Za-z0-9_]*)?Error:\s.+)$/;
   const exceptionLines: string[] = [];
   for (const line of lines) {
     const m = line.match(exceptionRe);
     if (m?.[1]) exceptionLines.push(m[1].trim());
   }
   if (exceptionLines.length > 0) {
-    // After dedupe, take the last few (often a causal chain: OperationalError -> RuntimeError).
+    // After dedupe, take the last few (often a causal chain: TypeError -> Error).
     const uniq = [...new Set(exceptionLines)];
     return truncate(uniq.slice(-4).join("\n"), FAILURE_DETAIL_CHARS);
   }

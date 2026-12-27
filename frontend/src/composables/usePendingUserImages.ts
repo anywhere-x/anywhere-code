@@ -23,14 +23,6 @@ export function imageLimitHint(): string {
   });
 }
 
-/**
- * Value form of {@link imageLimitHint} kept for call sites that import it directly.
- *
- * It is resolved once at module load, so it does **not** follow a language switch made later in
- * the session; new code should call `imageLimitHint()` instead.
- */
-export const IMAGE_LIMIT_HINT = imageLimitHint();
-
 function readAsDataUrl(file: File, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

@@ -86,9 +86,6 @@ export function verifyProductToolsPrincipal(authorization: string | undefined): 
   if (!body || body.includes(".") || !/^[A-Za-z0-9_-]+$/.test(body)) throw fail();
   return decodeScope(body);
 }
-export function verifyProductToolsAuthorization(authorization: string | undefined): string {
-  return verifyProductToolsPrincipal(authorization).owner;
-}
 
 const nonEmptyTextSchema = { type: "string", minLength: 1, pattern: "\\S" };
 /** One sentence for the retired two-level shape. It names the fix, so the retry does not repeat it. */

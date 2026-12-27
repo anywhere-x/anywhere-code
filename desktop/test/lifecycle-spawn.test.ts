@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import childProcess, { type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, before, mock, test } from "node:test";
-import { spawnBackend, prepareChildEnvironment, terminate } from "../src/lifecycle";
+import { spawnBackend, prepareChildEnvironment, terminate, formatProcessFailure } from "../src/lifecycle";
 import { readWorkingCount } from "../src/quit-status";
 import { backendEntry, repoRoot } from "../src/paths";
 
@@ -128,4 +129,46 @@ test("quit status accepts only the matching private IPC reply and cleans up on d
   assert.equal(await third, null);
   assert.deepEqual(proc.eventNames(), []);
   assert.equal(await readWorkingCount(undefined), null);
+});
+
+/** The exact text Node prints for a thrown error (the backend is a Node process), produced by really throwing it. */
+function nodePrints(run: () => unknown): string {
+  try { run(); return "did not throw"; }
+  catch (error) { return `[startup failed] initialization did not finish: ${error}`; }
+}
+
+test("a Node backend startup failure shows the real error line, not Python exception names", () => {
+  // Captured from Node itself for the common startup failures; each line ends with `<ErrorClass>: <message>`.
+  const real = [
+    nodePrints(() => JSON.parse("{bad")),
+    nodePrints(() => (null as unknown as { foo: { bar: unknown } }).foo.bar),
+    nodePrints(() => fs.readFileSync("/nonexistent-directory/x.json")),
+  ];
+  for (const line of real) {
+    assert.match(line, /: (?:[A-Za-z]+)?Error: .+/, `fixture must be a real Node error line: ${line}`);
+    const text = formatProcessFailure("backend", 1, null, `INFO: unrelated noise\n${line}\n    at Object.<anonymous> (x.js:1:1)\n`);
+    assert.ok(text.startsWith("backend进程启动失败（code=1，signal=null）。"), text);
+    assert.ok(text.includes(line.replace("[startup failed] initialization did not finish: ", "")), `the real cause must be shown: ${text}`);
+    assert.ok(!text.includes("INFO: unrelated noise") && !text.includes("    at Object."), `noise must not crowd out the cause: ${text}`);
+  }
+});
+
+test("an engine diagnostic that is not a JS error class is still extracted ahead of the generic tail", () => {
+  const line = "Engine failed: cannot initialize SQLite store: SQLite schema version mismatch (found 3, expected 4). Use a compatible engine or back up and upgrade the database.";
+  const text = formatProcessFailure("backend", 1, null, `INFO: Started server process\n${line}\n`);
+  assert.ok(text.endsWith(line), text);
+});
+
+test("Python exception names are no longer treated as the backend's failure vocabulary", () => {
+  // The backend is Node: it never prints Python's built-in exception classes, so such a line is ordinary
+  // tail text and must not be promoted as "the exception".
+  const python = "Traceback (most recent call last): OperationalError: unable to open database file";
+  const text = formatProcessFailure("backend", 1, null, `${python}\n`);
+  assert.ok(!text.includes("Traceback"), `a Python traceback is not surfaced as the cause: ${text}`);
+});
+
+test("without any exception line the recent log tail is shown so the dialog is never empty", () => {
+  const text = formatProcessFailure("backend", 1, null, "[startup failed] initialization did not finish\nEADDRINUSE: port 9001 is already in use\n");
+  assert.ok(text.includes("EADDRINUSE: port 9001 is already in use"), text);
+  assert.equal(formatProcessFailure("backend", 1, null, "  \n\r\n"), "backend进程启动失败（code=1，signal=null）。");
 });

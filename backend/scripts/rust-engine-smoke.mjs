@@ -29,6 +29,8 @@ const { loopbackTlsFixture, startRustFixtureEngine, startRustHttpDevice } = requ
 const { startRustResponsesFixture } = requireFixture("../test-fixtures/rust-responses.ts");
 const { CURRENT_SCHEMA_VERSION } = requireFixture("../src/db/schema.ts");
 const backendDir = resolve(import.meta.dirname, "..");
+/** Playwright is a devDependency of `frontend` only; it is resolved from that package, never from an environment variable. */
+const requireFrontend = createRequire(join(backendDir, "../frontend/package.json"));
 const host = "127.0.0.1";
 const owner = "rust-smoke-user";
 const modelName = "rust-smoke-responses";
@@ -471,9 +473,8 @@ test("embedded Rust preserves a product session and its built-in product identit
 
 if (process.env.ANYWHERE_SMOKE_PROCESS_BROWSER === "1") {
   test("real Rust Device settlement reaches the product process panel", { timeout: 90_000 }, async t => {
-    assert.ok(process.env.PLAYWRIGHT_MODULE, "Set PLAYWRIGHT_MODULE to the verified local Playwright package");
     await access(join(backendDir, "../frontend/dist/index.html"), constants.R_OK);
-    const { chromium } = requireFixture(process.env.PLAYWRIGHT_MODULE);
+    const { chromium } = requireFrontend("playwright");
     const sandbox = await newSandbox(t);
     const backend = await startBackend(sandbox, { serveFrontend: true });
     let browser;

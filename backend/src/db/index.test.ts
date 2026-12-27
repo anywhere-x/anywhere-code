@@ -36,6 +36,22 @@ function initializeExistingDb() {
   existing.close()
 }
 
+describe('getDb without a path', () => {
+  it('fails loudly before startup has opened the database, and never creates one under the working directory', () => {
+    const cwdDatabase = path.join(process.cwd(), 'data', 'product.db')
+    expect(fs.existsSync(cwdDatabase)).toBe(false)
+    expect(() => getDb()).toThrow(/database not initialised/)
+    // The rejected call published nothing and wrote nothing: no database anywhere, least of all under cwd.
+    expect(fs.existsSync(cwdDatabase)).toBe(false)
+    expect(fs.existsSync(path.join(process.cwd(), 'data'))).toBe(false)
+  })
+
+  it('answers with the connection startup published, without reopening it', () => {
+    const opened = getDb(dbPath)
+    expect(getDb()).toBe(opened)
+  })
+})
+
 describe('getDb baseline initialization', () => {
   it(`initializes an empty database at the current version and publishes one connection`, () => {
     expect(CURRENT).toBe(1)

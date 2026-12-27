@@ -1,14 +1,11 @@
 /**
-  * Injecting a timeout into the SDK's free functions.
- *
-  * Why this exists: the `AnywhereClient` constructor in `@anywhere-x/engine-sdk` takes `timeoutMs`, but the three free
-  * functions `fetchTransportKey` / `registerProduct` / `rotateProductKey` **take no `signal` and carry no timeout
-  * of their own**. When the engine accepts the TCP connection but never answers (restarting, busy with another
-  * request, a front proxy is down) they never resolve, which surfaces as "sending a message spins forever" or
-  * "startup hangs without an error".
- *
-  * They all take a `fetch` parameter, so the timeout is injected from here instead of at every call site.
-  * It is a separate file to avoid a `connection.ts` ↔ `seal.ts` circular dependency.
+  * Engine timeout constants and error classification shared by the engine services.
+  *
+  * The SDK's free functions (`fetchTransportKey` / `registerProduct`) carry no default timeout, so every call
+  * site injects one through their `fetch` parameter: `identityFetch()` (./identity) wraps `fetch` with a 15 s
+  * `AbortSignal.timeout`. It is what `builtin-connection.ts` passes to `registerProduct`, and what
+  * `EngineIdentityVerifier` and `ScopedTransportKeyCache` pass to `discover`. `AnywhereClient` instances take
+  * `timeoutMs: ENGINE_SDK_TIMEOUT_MS` directly. No helper here wraps `fetch`.
  */
 
 import { EngineError } from "@anywhere-x/engine-sdk";
@@ -29,36 +26,4 @@ export function engineErrorHttpStatus(error: unknown, fallback = 502): number {
     console.warn("[engine-route-failed]", JSON.stringify({ code, http_status: responseStatus, upstream_http_status: upstreamAuth ? 401 : null, retryable: e?.retryable === true }));
   }
   return responseStatus;
-}
-
-/** Build a `fetch` that times out (rejecting with `TimeoutError`/`AbortError` so callers can classify it). */
-export function fetchWithTimeout(timeoutMs: number = ENGINE_SDK_TIMEOUT_MS): typeof fetch {
-  return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-    fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) })) as typeof fetch;
-}
-
-/**
-  * Turn a transport failure into an error with a status code and a closed code (routes then answer 503/504, not a bare 500).
- *
-  * Only the error kind is inspected: timeout → 504 `ENGINE_TIMEOUT`; cannot connect / aborted → 503
-  * `ENGINE_UNAVAILABLE`. Both are `retryable: true` — the engine is a hard dependency, but this is a transient
-  * failure and must stay distinguishable from "the request is invalid", or the frontend would treat a retryable
- */
-export function transportError(err: unknown, what: string): Error {
-  const name = err instanceof Error ? err.name : "";
-  const timeout = name === "TimeoutError" || name === "AbortError";
-  const detail = err instanceof Error ? err.message : String(err);
-  return Object.assign(
-    new Error(
-      timeout
-        ? `${what} timed out (no response within ${ENGINE_SDK_TIMEOUT_MS}ms): the engine may be busy or hung`
-        : `${what} failed: ${detail}`,
-    ),
-    {
-      status: timeout ? 504 : 503,
-      code: timeout ? "ENGINE_TIMEOUT" : "ENGINE_UNAVAILABLE",
-      retryable: true,
-      cause: err,
-    },
-  );
 }

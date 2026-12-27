@@ -130,7 +130,6 @@ function setupFailure(status: number, diagnosis?: string): never {
 const notInstalled = (): never => sshDeviceError("SSH_DEVICE_NOT_INSTALLED", "The saved HTTPS Runtime installation is missing", 409);
 
 const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512 && /^[\x21-\x7e]+$/.test(value);
 
 /** The script's one JSON line, as an object, or the refusal named by `invalid`. */
 function jsonObject<T extends Record<string, unknown>>(stdout: string, invalid: () => never): T {
@@ -500,7 +499,7 @@ export async function startRuntime(run: RemoteScriptRunner, artifact: RustDevice
   };
   let report: Started;
   try { report = readStarted(started.stdout, started.diagnosis); }
-  catch (error) {
+  catch {
     // The report cannot be read, so whether a listener was just started is unknown: err on stopping.
     return unconfirmed(() => true, started.diagnosis);
   }

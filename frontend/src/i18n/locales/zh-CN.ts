@@ -1169,12 +1169,6 @@ const zhCN = {
   "utils.modelConfig.thinkingOff": "不思考",
 
   "utils.permissionGroup.tag.readonly": "只读",
-  "utils.permissionGroup.tag.workspace": "工作区",
-  "utils.permissionGroup.tag.fullDisk": "全盘访问",
-  "utils.permissionGroup.tag.canAskUser": "可问用户",
-  "utils.permissionGroup.tag.unattended": "无人值守",
-  "utils.permissionGroup.tag.skipsSafetyCheck": "跳过安全检查",
-  "utils.permissionGroup.tag.sandboxed": "沙箱隔离",
 
   "utils.permissionGroup.preset.readonly.label": "只读",
   "utils.permissionGroup.preset.readonly.description": "允许读取。目标设备上报的临时目录可写，其他位置写入需确认。",

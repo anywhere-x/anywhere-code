@@ -105,8 +105,6 @@ async function scriptHost(password: string) {
   const plans = new Map<string, Answer | Answer[]>();
   /** The exec's command text, in arrival order, for the tests that assert on the request itself. */
   const commands: string[] = [];
-  /** Readiness, one per exec, for the tests that must act while a script is still "running". */
-  const arrived: Array<Promise<void>> = [];
   let onExec: ((index: number) => void) | undefined;
   const server = new Server({ hostKeys: [privateKey] }, (client) => {
     sockets.add(client);
@@ -171,17 +169,8 @@ type Host = Awaited<ReturnType<typeof scriptHost>>;
 function connect(server: Host, password: string) {
   return connectSsh({ ...server.config, host_key_fingerprint: server.hostKeyFingerprint }, password, new AbortController().signal);
 }
-const code = (error: unknown) => (error as { code?: string }).code;
 
 /** Poll a cheap in-process fact until it holds or the deadline passes; never a fixed sleep. */
-async function until(fact: () => boolean, what: string, ms = 5_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!fact()) {
-    if (Date.now() > deadline) throw new Error("Timed out waiting for " + what);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 // ---- the scripted Runtime the product's confirmation talks to ----
 
 /** A one-day CA and a leaf it signed for 127.0.0.1. */

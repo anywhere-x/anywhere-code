@@ -17,9 +17,9 @@
  * its own failure, never by some other check happening to refuse first.
  */
 import { execFileSync } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { createServer, type Server as HttpsServer, type IncomingMessage, type ServerResponse } from "node:https";
+import { createServer, type Server as HttpsServer, type IncomingMessage } from "node:https";
 import path from "node:path";
 import { DEVICE_PROTOCOL_VERSION, requestFingerprint } from "@anywhere-x/device-protocol";
 import { describe, expect, it } from "vitest";

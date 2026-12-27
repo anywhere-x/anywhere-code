@@ -1,11 +1,14 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { test } = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+// Playwright is a devDependency of `frontend` only; resolve it from there (never from an environment
+// variable, and not from this package, where a bare require cannot find it).
+const { chromium } = createRequire(path.join(__dirname, '../../frontend/package.json'))('playwright');
 const { createBrowserOps } = require('../dist/browser/ops');
 const { parseElementDescriptor } = require('../dist/browser/locator');
 const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 

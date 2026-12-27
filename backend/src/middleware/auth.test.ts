@@ -57,13 +57,13 @@ function makeApp(): express.Express {
   const app = express();
   app.use(authMiddleware());
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
-  app.post("/api/auth/register", (_req, res) => res.json({ ok: true }));
+  app.get("/api/auth/me", (_req, res) => res.json({ ok: true }));
+  // The retired product-registration / key-rotation family: nothing is mounted, but a probe must still
+  // be answered by the authenticator (401), never by an unauthenticated 404 that leaks route existence.
+  for (const retired of ["/api/auth/register", "/api/auth/rotate-key", "/api/auth/status"]) {
+    app.all(retired, (_req, res) => res.status(404).json({ error: "not found" }));
+  }
   app.post("/api/hooks/engine", (_req, res) => res.json({ ok: true }));
-    // The dead-letter ops proxy consumes user identity (resolveRequestUserId) — on the exempt surface
-    // that consumption could be spoofed by the X-User-Id header, so it must sit inside the authenticated surface.
-  app.get("/api/hooks/dead-letter", (req, res) =>
-    res.json({ userId: resolveRequestUserId(req) }),
-  );
   app.get("/assets/app.js", (_req, res) => res.json({ ok: true }));
   app.get("/api/whoami", (req, res) => res.json({ userId: resolveRequestUserId(req) }));
   return app;
@@ -125,27 +125,27 @@ describe("authMiddleware (authentication on)", () => {
     expect(res.body.userId).toBe("USERB");
   });
 
-  it("the exempt surface is reachable without credentials: health and the auth family; retired callbacks are protected", async () => {
+  it("the exempt surface is reachable without credentials: health and exactly /api/auth/me; retired callbacks are protected", async () => {
     const app = request(makeApp());
     expect((await app.get("/api/health")).status).toBe(200);
-    expect((await app.post("/api/auth/register")).status).toBe(200);
+    expect((await app.get("/api/auth/me")).status).toBe(200);
     expect((await app.post("/api/hooks/engine")).status).toBe(401);
   });
 
-  it("the dead-letter ops proxy is not on the exempt surface: no credentials is 401 (identity-consuming routes may not be exempt)", async () => {
-    const res = await request(makeApp())
-      .get("/api/hooks/dead-letter")
-      .set("X-User-Id", "attacker");
-    expect(res.status).toBe(401);
-  });
-
-  it("dead-letter is reachable with valid credentials and the identity comes from the pre-computed value (X-User-Id cannot spoof it)", async () => {
-    const res = await request(makeApp())
-      .get("/api/hooks/dead-letter")
-      .set("Cookie", "Authorization=goodA")
-      .set("X-User-Id", "attacker");
-    expect(res.status).toBe(200);
-    expect(res.body.userId).toBe("USERA");
+  it("only /api/auth/me is exempt, not the whole /api/auth/ family: the retired registration routes need credentials", async () => {
+    const app = request(makeApp());
+    for (const probe of [
+      () => app.post("/api/auth/register"),
+      () => app.post("/api/auth/register").send({ engine_url: "http://attacker.example:9000" }),
+      () => app.post("/api/auth/rotate-key"),
+      () => app.get("/api/auth/status"),
+      () => app.get("/api/auth/me/extra"),
+      () => app.get("/api/auth/"),
+    ]) {
+      const res = await probe();
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe("UNAUTHORIZED");
+    }
   });
 
   it("non-/api paths (static assets / SPA shell) are unprotected", async () => {

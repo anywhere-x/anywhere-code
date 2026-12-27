@@ -34,11 +34,3 @@ export function getClient(userId?: string): AnywhereClient {
 export async function verifyCredentials(_creds: ProductCredentials): Promise<boolean> {
   return engineFailure("ENGINE_LEGACY_UNRESOLVED", "Legacy credentials have no verified deployment binding; explicit offline ownership confirmation is required");
 }
-/** The old unauthenticated registration route cannot create a remote product or rewrite legacy credentials. */
-export async function ensureProductRegistered(_options: { productName?: string } = {}): Promise<ProductCredentials> {
-  return engineFailure("ENGINE_REGISTRATION_FORBIDDEN", "Use verified connection import; only the trusted new-profile host may register its built-in product", 403);
-}
-export async function rotateProductCredentials(): Promise<ProductCredentials> {
-  if (!readCredentials()) throw new EngineNotRegisteredError("Engine not registered; cannot rotate the key");
-  return engineFailure("ENGINE_LEGACY_PROTECTED", "Legacy credentials cannot be rotated by runtime recovery; use explicit connection credential import");
-}
