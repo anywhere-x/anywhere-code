@@ -83,7 +83,15 @@ export async function exercisePrivateDraftBoundary(browser, origin, { initial })
       const { engineNamespaceKey } = await import("/src/utils/engineConnections.ts");
       return engineNamespaceKey(identity, "composer");
     }, key);
-    await page.waitForFunction(({ key, text }) => window.__draftCache.loadDraft(key, window.__draftCache.captureDraftScope()) === text, { key: storageKey, text });
+    // Both the Home and the session composer persist their draft through the composer cache under the
+    // current account's private key. Wait for the typed text itself to reach that record (the save is
+    // debounced, and a session may already hold an empty record from its restore), then read it back
+    // through the product's own loader.
+    await page.waitForFunction(({ key, text }) => {
+      const record = localStorage.getItem("anywhere.composer.private." + JSON.stringify([window.__draftCache.captureDraftScope().owner, key]));
+      return !!record && JSON.parse(record).drafts.some(draft => draft.text === text);
+    }, { key: storageKey, text });
+    assert.ok((await page.evaluate(async key => (await (await import("/src/utils/composerDraftCache.ts")).loadComposerDraftState(key, window.__draftCache.captureDraftScope()))?.drafts.map(draft => draft.text), storageKey)).includes(text), `the ${key === "home" ? "home" : "session"} draft ${text} is persisted under the current account`);
   };
   try {
     await page.goto(`${origin}/#/`);

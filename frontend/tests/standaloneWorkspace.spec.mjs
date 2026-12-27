@@ -268,7 +268,7 @@ for (const kind of ['builtin_local', 'manual_remote']) {
     const restored = await state();
     assert.equal(restored.independent, true); assert.equal(restored.project, null); assert.equal(restored.device, 'remote-b');
     await page.locator('.chat-statusbar').getByText('开发机 B · 无项目', { exact: true }).waitFor();
-    await page.locator('.message-composer').getByRole('button', { name: '当前项目：开发机 B · 无项目', exact: true }).waitFor();
+    await page.getByRole('button', { name: '开发机 B · 无项目', exact: true }).waitFor();
     assert.ok(restored.path.endsWith('/ws-fixture00001')); assert.ok(!restored.path.endsWith('/session-1'));
     assert.ok(fileLists.some(item => item.deviceId === 'remote-b' && item.path === restored.path));
     assert.equal(await page.getByRole('button', { name: /^切换当前目录：/ }).count(), 0, 'standalone has no project-directory submenu');
@@ -291,7 +291,7 @@ for (const kind of ['builtin_local', 'manual_remote']) {
     await showWorkspaceFile();
     assert.deepEqual(await state(), restored, 'metadata restores an allocated standalone directory without engine workspace docs');
     await page.locator('.chat-statusbar').getByText('开发机 B · 无项目', { exact: true }).waitFor();
-    await page.locator('.message-composer').getByRole('button', { name: '当前项目：开发机 B · 无项目', exact: true }).waitFor();
+    await page.getByRole('button', { name: '开发机 B · 无项目', exact: true }).waitFor();
     const chatEditor = page.locator('.chat-view .cm-content[contenteditable=true]').last();
     await chatEditor.fill('@nested');
     await page.getByRole('option', { name: 'src/nested.ts', exact: true }).click();
@@ -355,7 +355,14 @@ for (const kind of ['builtin_local', 'manual_remote']) {
         project_path: '/legacy/retained', workspaces: project.workspaces.map(({ id, device_id, path, name }) => ({ id, device_id, path, name })), active_workspace_id: 'retained-space' });
       await page.goto(`${origin}/#/chat/retained-session`);
       await page.waitForFunction(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('app').currentWorkspace === '/legacy/retained');
+      // Opening the session by route does not reload the project catalogue (the product refreshes it on
+      // explicit actions), so the project just added to the fixture is not loaded yet and a project-bound
+      // session has no binding to derive from it. Load it the way the product does before taking the
+      // "before removal" baseline; otherwise the retention checks below compare against a binding that
+      // was never derived.
+      await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('app').loadProjects());
       const original = await state();
+      assert.deepEqual(original.binding?.workspaces.map(({ id, device_id, path }) => ({ id, device_id, path })), project.workspaces.map(({ id, device_id, path }) => ({ id, device_id, path })), 'the baseline is the concrete binding the session was opened with');
       await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('app').removeProject('retained-project'));
       const detached = await state();
       assert.equal(detached.project, null); assert.equal(detached.path, original.path); assert.equal(detached.device, original.device);

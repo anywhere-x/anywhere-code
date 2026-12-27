@@ -6,9 +6,15 @@ import { createEngineConnectionFixture } from "./fixtures/engineContext.mjs";
 import { closeFixturePage } from "./fixtures/browserPage.mjs";
 import { observationOpening } from "./fixtures/sessionObservation.mjs";
 test.use({"locale":"zh-CN","colorScheme":"light"});
-test("canonicalStorage", async ({ page }) => {
+test("canonicalStorage", async ({ browser }) => {
   const origin = test.info().project.use.baseURL;
   for (const desktop of [false, true]) {
+    // Each iteration runs on an isolated profile of its own and retires its document at the end (as
+    // the pre-Test script did). Pages of one browser context share localStorage, so the desktop
+    // iteration must not inherit the Web iteration's stored draft: that would satisfy its own
+    // persistence check with data it never wrote.
+    const context = await browser.newContext({ locale: "zh-CN", colorScheme: "light" });
+    const page = await context.newPage();
     page.setDefaultTimeout(10000);
     const requests = [], errors = [];
     const connection = createEngineConnectionFixture('fixture-current-account');
@@ -91,7 +97,12 @@ test("canonicalStorage", async ({ page }) => {
     });
     await page.waitForFunction(()=>window.__engineSelection.currentEngineNamespaceKey()!==null);
     await page.locator('.cm-content[contenteditable="true"]').fill('当前用户草稿');
-    await page.waitForFunction(()=>window.__draftCache.loadDraft('home',window.__draftCache.captureDraftScope())==='当前用户草稿');
+    // The Home draft is persisted through the composer cache (tab state with images) under the current
+    // account's private key; Home no longer writes the plain-text draft store. Wait for the typed text
+    // itself to reach that record (the save is debounced), then read it back through the product's own
+    // loader.
+    await page.waitForFunction(()=>{const record=window.__rawGet('anywhere.composer.private.'+JSON.stringify([window.__draftCache.captureDraftScope().owner,'home']));return !!record&&JSON.parse(record).drafts.some(draft=>draft.text==='当前用户草稿');});
+    assert.deepEqual(await page.evaluate(async()=>(await (await import('/src/utils/composerDraftCache.ts')).loadComposerDraftState('home',window.__draftCache.captureDraftScope()))?.drafts.map(draft=>draft.text)),['当前用户草稿']);
     assert.equal(await page.evaluate(()=>window.__rawGet('anywhere.draft.home')),'无owner公共草稿');
     await page.reload();await page.getByTitle('fixture-current-account',{exact:true}).waitFor();
     await page.getByText('当前用户草稿',{exact:true}).waitFor();
@@ -170,7 +181,7 @@ test("canonicalStorage", async ({ page }) => {
       await page.getByText('新身份独立正文',{exact:true}).waitFor();
       assert.equal(await page.getByText('旧身份正文',{exact:true}).count(),0);
     }
-    assert.deepEqual(errors,[]);await closeFixturePage(page);
+    assert.deepEqual(errors,[]);await closeFixturePage(page);await context.close();
   }
   console.log('PASS canonical user startup/storage: Web and desktop ignore untouched old values, restore current data and clear token under quota; ChatView waits for server identity before mounting and keeps the current view while the next binding resolves, then aborts the old shared stream and clears old message/inbox/approval facts; only the confirmed new agent resumes without resetting its draft; all fixtures isolated');
 });
