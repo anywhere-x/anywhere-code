@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-// Called by systemResourceI18n.browser.mjs against the same frozen source server.
+// Imported by systemResourceI18n.spec.mjs; runs against the runner's fixture server.
 export async function checkResourceDiscoveryLayout(browser, origin) {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 3200, height: 1200 }, reducedMotion: 'reduce' });
   const writes = [], unexpected = [], errors = [];

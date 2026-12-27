@@ -474,7 +474,7 @@ test("an emitted standalone binding carries a name only when the directory has o
   // A standalone device directory has no alias, so its metadata rows carry no `name` at all. The binding the
   // store holds must therefore not invent a `name: undefined` key: the request body is what the backend and the
   // next turn read back, and JSON drops undefined-valued keys, so an invented key makes the in-memory binding
-  // differ from the very shape it sends (standaloneWorkspace.browser.mjs compares the two with deepStrictEqual).
+  // differ from the very shape it sends (standaloneWorkspace.spec.mjs compares the two with deepStrictEqual).
   const store = await appStore(t);
   store.restoreSessionWorkspace(metadata());
   // Every standalone row in the fixture is alias-less, so none may gain a name key.

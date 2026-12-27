@@ -1427,10 +1427,10 @@ test("预览目录意图只走所属 viewer，在同设备根中展开且保留 
   assert.deepEqual(locations, []);
 });
 
-// The "container itself" case (a directory reveal leaves the tabindex=-1 container as the focusin target) is
-// guarded by tests/workspaceDirectoryLinks.browser.mjs in a real Chromium, where event.target and the template ref are
-// the same DOM node. This harness cannot reproduce it: in a custom renderer the template ref and the host node found
-// in the tree are distinct objects, so an identity check here would be testing the fixture, not the product.
+// The "container itself" case (a directory reveal leaves the tabindex=-1 container as the focusin target) has no
+// test: the browser suite that covered it is retired. This harness cannot reproduce it either: in a custom renderer
+// the template ref and the host node found in the tree are distinct objects, so an identity check here would be
+// testing the fixture, not the product.
 for (const entry of ["the editor body", "window focus"] as const) {
   test(`内容区聚焦来自${entry}：${entry === "the container itself" ? "目录 reveal 把焦点交还给容器，不重读活动文件" : "用户进入编辑器或窗口恢复，仍从磁盘刷新"}`, async t => {
     const env = activityEnvironment(t);

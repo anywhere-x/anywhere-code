@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Mounted by fileTabsSave.browser.mjs; all file APIs are memory fixtures.
+// Imported by fileTabsSave.spec.mjs; all file APIs are memory fixtures.
 export async function checkFileResources(browser, origin) {
   const page = await browser.newPage({locale: "zh-CN", viewport: { width: 1100, height: 700 } });
   page.setDefaultTimeout(15000);
