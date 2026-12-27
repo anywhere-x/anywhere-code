@@ -81,7 +81,7 @@ try{
   temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-windows-package-')));
   // Stage the two platform-package executables as the pair the App installs and validate them by the App reader.
   const staging = path.join(temporary, 'native-release');
-  await fs.mkdir(path.join(staging, 'bin'));
+  await fs.mkdir(path.join(staging, 'bin'), { recursive: true });
   for (const kind of ['engine', 'device']) {
     await fs.copyFile(engineSource[kind].file, path.join(staging, 'bin', `anywhere-${kind}.exe`), fs.constants.COPYFILE_EXCL);
   }

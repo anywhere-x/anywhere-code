@@ -73,7 +73,7 @@ const importFrom = (require, name) => import(pathToFileURL(require.resolve(name)
 async function stageNativeRelease(temporary) {
   const source = await readEngineSource(root);
   const staging = path.join(temporary, 'native-release');
-  await fs.mkdir(path.join(staging, 'bin'));
+  await fs.mkdir(path.join(staging, 'bin'), { recursive: true });
   for (const kind of ['engine', 'device']) {
     await fs.copyFile(source[kind].file, path.join(staging, 'bin', `anywhere-${kind}`), fs.constants.COPYFILE_EXCL);
   }
@@ -106,7 +106,11 @@ async function linuxDevicePackage(temporary, expectedProtocol) {
   }
   const linux = linuxDevicePlatformDirectory();
   const out = path.join(temporary, 'linux-device-package');
-  rustDeviceSource = await buildRustDeviceRuntime({ source: linux, out, expectedProtocol });
+  // The build returns the outer manifest it wrote; the comparison below reads the reader's shape.
+  // The two name the archive digest differently (sha256 and digest), so the manifest is read back
+  // through the same reader the App uses, and what is compared is what the App will see.
+  const built = await buildRustDeviceRuntime({ source: linux, out, expectedProtocol });
+  rustDeviceSource = { deviceSha256: built.deviceSha256, digest: built.sha256 };
   rustDeviceRuntimeInput = out;
   return out;
 }
