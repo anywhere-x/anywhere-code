@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -90,4 +91,80 @@ it('never starts or publishes the engine after an offline upgrade failure', asyn
   await expect(startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })).rejects.toThrow('upgrade failed');
   expect(state.start).not.toHaveBeenCalled();
   expect(state.setUrl).not.toHaveBeenCalled();
+});
+
+// A replacement that comes up but cannot be followed is a fault like any other: the product must try
+// again on the backoff, not stay degraded until something else happens. The first start sets the
+// generation the supervisor holds; the replacement is a start of its own and moves that generation
+// before the product tries to follow it, so a failure to follow must not read as a stop.
+it('keeps replacing the engine when a replacement starts but the product cannot follow it', async () => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'embedded-unfollowed-'));
+  const first = { baseUrl: 'http://127.0.0.1:19121', pid: 211, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  const second = { baseUrl: 'http://127.0.0.1:19122', pid: 212, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  const third = { baseUrl: 'http://127.0.0.1:19123', pid: 213, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  state.stop.mockResolvedValue(undefined);
+  state.start.mockResolvedValueOnce(first).mockResolvedValueOnce(second).mockResolvedValueOnce(third);
+  const followed: string[] = [];
+  await startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false },
+    onAddress: async (address) => { followed.push(address); if (address === second.baseUrl) throw new Error('Engine identity transport failed'); } });
+  expect(followed).toEqual([first.baseUrl]);
+
+  // The engine dies behind the product's back; the replacement comes up, and the product cannot follow it.
+  first.child.emit('exit', null, 'SIGKILL');
+  await vi.waitFor(() => expect(followed).toEqual([first.baseUrl, second.baseUrl, third.baseUrl]), { timeout: 5_000 });
+  // The replacement that could not be followed was stopped, and the product is healthy on the one after it.
+  expect(state.stop.mock.calls.map((call) => (call[0] as { pid: number }).pid)).toEqual([second.pid]);
+  const { embeddedEngineStatus } = await import('./runtime');
+  expect(embeddedEngineStatus()).toMatchObject({ state: 'healthy', restarts: 2, pid: third.pid });
+});
+
+// A start that fails is one more attempt of the same fault, not a fresh first one: the backoff grows
+// from attempt to attempt instead of every retry being immediate. The clock is advanced to the
+// moment each next delay would have elapsed, and what is read at each moment is the count the
+// product itself keeps of attempts, `/api/health` reports it. With a reset, every delay would be
+// zero and the first tick would run attempt after attempt; with the backoff, one per step.
+it('backs off further each time a replacement fails to start', async () => {
+  vi.useFakeTimers();
+  try {
+    state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'embedded-backoff-'));
+    const first = { baseUrl: 'http://127.0.0.1:19131', pid: 311, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+    state.stop.mockResolvedValue(undefined);
+    state.start.mockResolvedValueOnce(first);
+    state.start.mockRejectedValue(new Error('exit 1'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress });
+    const { embeddedEngineStatus } = await import('./runtime');
+    const restarts = () => embeddedEngineStatus().restarts;
+
+    // The engine dies: attempt 1 is scheduled at once and fails when the clock next ticks.
+    first.child.emit('exit', null, 'SIGKILL');
+    expect(restarts()).toBe(1);
+    const steps = [0, 1000, 2000, 4000, 8000, 16000];
+    for (const [index, ms] of steps.entries()) {
+      await vi.advanceTimersByTimeAsync(ms);
+      // The attempt that ran at this tick failed and scheduled the one after it.
+      expect(restarts()).toBe(index + 2);
+    }
+    expect(state.start).toHaveBeenCalledTimes(1 + steps.length);
+    expect(embeddedEngineStatus().state).toBe('degraded');
+  } finally { vi.useRealTimers(); }
+});
+
+// A start from stopped is a new life. What the product reports about the engine that is running
+// must not carry a count over from an engine it stopped earlier in the same process.
+it('reports a fresh start as never having restarted, whatever an earlier run in this process counted', async () => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'embedded-fresh-'));
+  const a = { baseUrl: 'http://127.0.0.1:19141', pid: 411, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  const b = { baseUrl: 'http://127.0.0.1:19142', pid: 412, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  const c = { baseUrl: 'http://127.0.0.1:19143', pid: 413, child: Object.assign(new EventEmitter(), { exitCode: null, signalCode: null }) };
+  state.stop.mockResolvedValue(undefined);
+  state.start.mockResolvedValueOnce(a).mockResolvedValueOnce(b).mockResolvedValueOnce(c);
+  const { embeddedEngineStatus } = await import('./runtime');
+  await startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress });
+  a.child.emit('exit', null, 'SIGKILL');
+  await vi.waitFor(() => expect(embeddedEngineStatus()).toMatchObject({ state: 'healthy', restarts: 1, pid: b.pid }));
+  await stopEmbeddedEngine();
+
+  await startEmbeddedEngine({ profile: { initializeNewProfile: false, hasHistoricalData: true }, onAddress: followAddress });
+  expect(embeddedEngineStatus()).toMatchObject({ state: 'healthy', restarts: 0, pid: c.pid });
 });

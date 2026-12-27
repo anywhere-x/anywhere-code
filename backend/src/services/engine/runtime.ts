@@ -67,7 +67,9 @@ export async function startEmbeddedEngine(start: EmbeddedEngineStart): Promise<s
   const { profile, onAddress } = start;
   if (engine) return engine.baseUrl;
   if (replacement) return replacement;
-  if (status.state === "stopped") status.state = "starting";
+  // A start from stopped is a new life, not the next attempt of an old fault: the count of restarts
+  // begins again, so that what /api/health reports is about the engine that is running now.
+  if (status.state === "stopped") { status.state = "starting"; status.restarts = 0; }
 
   const executablePath = await resolveEngineExecutable();
   const dataDir = path.join(productConfig.dataRoot, "engine");
@@ -114,6 +116,11 @@ async function startAndSupervise(launch: EngineLaunch): Promise<string> {
     engine = null;
     console.error(`[engine-runtime] the product could not follow the engine to ${started.baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
     await stopEngine(started).catch(() => {});
+    // This start moved the generation above, and nothing observes this engine any more: no caller
+    // was told it is healthy. Give the generation back, so that the caller who replaces engines
+    // reads this as its own attempt failing and tries again on the backoff, rather than as a stop.
+    // A stop that came in the meantime moved the generation again; then it is left where it is.
+    if (generation === own) generation = own - 1;
     throw error;
   }
   // The engine may have exited between its readiness line and now: observe reports that at once,
@@ -203,14 +210,19 @@ function scheduleReplacement(own: number, restart: () => Promise<string>, since:
     // promise settles only when a replacement reports readiness, or is abandoned by a stop.
     let settled: { resolve: (baseUrl: string) => void; reject: (reason: unknown) => void } | undefined;
     replacement = new Promise<string>((resolve, reject) => { settled = { resolve, reject }; });
+    // Only a caller that joins this replacement awaits it; a replacement the supervisor started on its
+    // own has no one to tell, and a stop that abandons it must not become an unhandled rejection.
+    replacement.catch(() => {});
     abandonReplacement = reason => { settled?.reject(reason); };
     void restart().then(
       baseUrl => { replacement = undefined; settled?.resolve(baseUrl); },
       (error: unknown) => {
         if (generation !== own) { settled?.reject(error); return; }
         console.error(`[engine-runtime] engine did not restart: ${error instanceof Error ? error.message : String(error)}`);
-        // The fault continues: this attempt counts as a run that ended as soon as it began.
-        scheduleReplacement(own, restart, failedAt - ENGINE_STABLE_RUN_MS);
+        // The fault continues: this attempt counts as a run that ended as soon as it began, so the
+        // backoff keeps growing from attempt to attempt. `since` is when that run began, which is
+        // the moment it ended: a start that fails is never a stable run.
+        scheduleReplacement(own, restart, failedAt);
       },
     );
   }, delay);
