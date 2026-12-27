@@ -51,7 +51,7 @@ The desktop app ships with the engine; nothing else needs installing. Packaging 
 
 ### From source
 
-You need Node.js and npm. **The engine, the device program and desktop packaging need the sibling `../anywhere-harness` repository** — the product's Rust parts are built from there.
+You need Node.js and npm. The engine, the device program and the SDK come as the `@anywhere-x` npm packages that each lockfile pins; no sibling checkout and no Rust toolchain are needed to run or to package.
 
 ```sh
 npm --prefix backend ci
@@ -61,7 +61,7 @@ npm --prefix desktop ci
 .\start.ps1                # Windows
 ```
 
-Open `http://127.0.0.1:9002`. Development mode defaults to a remote engine connection: import a deployed engine under "Engine connections". Once `ANYWHERE_ENGINE_BIN` is set, the back end can start a local engine itself.
+Open `http://127.0.0.1:9002`. The back end starts this machine's engine itself and owns it; nothing has to be imported or configured for that.
 
 Development data lives under `~/.anywhere-code-dev` by default, separate from the packaged app's `~/.anywhere-code`. Configuration is listed in [.env.example](.env.example) and [config/product-dev.yaml](config/product-dev.yaml).
 

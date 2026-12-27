@@ -15,12 +15,12 @@ Anywhere is a local-first AI work client that comes as a web app and a desktop a
 You need:
 
 - **Node.js and npm** — the version is whatever the scripts check for: macOS packaging requires 22.12 or later (`package-mac.sh`); the Windows `start.ps1` requires 22.13 or later in the 22.x series, or 24 or later, and rejects 23
-- **A Rust toolchain** — the version is pinned by the sibling engine repository's `packages/engine/rust-toolchain.toml`; needed only to start the embedded engine from source, or to package
+- **A Rust toolchain** — not needed to run or to package the product. It is needed only to build the engine or device platform packages yourself, which the engine repository's contributing guide describes
 - **Git**
 
-**Check out `anywhere-code` and `anywhere-harness` into the same parent directory.** The engine, the device program and desktop packaging are all built from the sibling engine repository.
+Check out `anywhere-code`. The engine, the device program and the SDK are the `@anywhere-x` npm packages the lockfiles pin; packaging takes them from there, and the Linux Device package that a release carries is fetched as the backend's lockfile pins it.
 
-From the repository root, install each package's locked dependencies — the root `package.json` holds only the documentation pairing check and has no dependencies, so each package is installed on its own:
+The root has no runtime dependencies. Install the backend, frontend and desktop dependencies separately.
 
 ```sh
 npm --prefix backend ci
@@ -31,7 +31,7 @@ npm --prefix desktop ci
 
 Open `http://127.0.0.1:9002`. Windows takes a different route; see the [Windows start guide](docs/guide/windows-start-guide.md).
 
-`start.sh` is only a development launcher: it reads `.env` from the repository root, incrementally builds the engine and device program with `--locked --offline` when needed, starts the front end only after the back end is genuinely ready, and reclaims the processes it started on exit. Development data lives under `~/.anywhere-code-dev` by default, separate from the packaged app's `~/.anywhere-code`; use `./start.sh --data <path>` or `ANYWHERE_PRODUCT_DATA_ROOT` to choose another data root. The configuration is listed in [.env.example](.env.example) and [config/product-dev.yaml](config/product-dev.yaml).
+`start.sh` is only a development launcher: it reads `.env` from the repository root, starts the back end, which starts this machine's engine from the installed platform package, starts the front end only after the back end is genuinely ready, and reclaims the processes it started on exit. Development data lives under `~/.anywhere-code-dev` by default, separate from the packaged app's `~/.anywhere-code`; use `./start.sh --data <path>` or `ANYWHERE_PRODUCT_DATA_ROOT` to choose another data root. The configuration is listed in [.env.example](.env.example) and [config/product-dev.yaml](config/product-dev.yaml).
 
 ## Where things live
 
@@ -55,7 +55,7 @@ The `@anywhere-x/*` packages are installed at the registry versions in each pack
 
 ### 1. Work out what you are changing
 
-The boundary in this repository is clear: **the product owns who may do what; the engine owns how a run advances.** Before you start, work out which side the behaviour you are changing falls on — the product does not copy the engine's state machine, nor infer agent state from display copy, HTTP status codes or front-end caches. A change that touches an engine contract is made in the engine repository first, then aligned here through the SDK. The authoritative definition of the contract is the installed `@anywhere-x/sdk` types and [Engine configuration and integration](docs/reference/engine-configuration.md).
+The boundary in this repository is clear: **the product owns who may do what; the engine owns how a run advances.** Before you start, work out which side the behaviour you are changing falls on — the product does not copy the engine's state machine, nor infer agent state from display copy, HTTP status codes or front-end caches. A change that touches an engine contract is made in the engine repository first, then aligned here through the SDK. The authoritative definition of the contract is the installed `@anywhere-x/engine-sdk` types and [Engine configuration and integration](docs/reference/engine-configuration.md).
 
 ### 2. Change the code and its tests
 
@@ -102,7 +102,7 @@ A few hard constraints about tests:
 
 ### The complete product check
 
-When the request is "the whole product is green" or a whole-repository delivery, the scope is everything in the day-to-day list above plus a real-engine smoke test: run `scripts/rust-engine-smoke.mjs` inside `backend` against this round's build of `anywhere-engine` and `anywhere-device`. That step requires `ANYWHERE_ENGINE_BIN` and `ANYWHERE_DEVICE_BIN`, and an Electron dist path for the Electron checks. The full isolated script, its exit-code handling and each entry point are in the [verification guide](docs/reference/verification.md#package-level-tests-builds-and-static-checks).
+When the request is "the whole product is green" or a whole-repository delivery, the scope is everything in the day-to-day list above plus a real-engine smoke test: run `scripts/rust-engine-smoke.mjs` inside `backend` against this round's build of `anywhere-engine` and `anywhere-device`. With neither `ANYWHERE_TEST_ENGINE_BIN` nor `ANYWHERE_TEST_DEVICE_BIN` set, the run exercises the pair the checkout installed; both set together name a frozen build instead. The Electron checks also need an Electron dist path. The full isolated script, its exit-code handling and each entry point are in the [verification guide](docs/reference/verification.md#package-level-tests-builds-and-static-checks).
 
 ### Browser and Electron regressions
 

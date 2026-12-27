@@ -63,7 +63,7 @@
 
 ### 从源码运行
 
-需要 Node.js 和 npm。**引擎、设备和桌面打包需要同级的 `../anywhere-harness` 仓库**——产品的 Rust 部分从那里构建。
+需要 Node.js 和 npm。引擎、设备程序和 SDK 以 `@anywhere-x` npm 包的形式安装，版本由各锁文件钉住；运行和打包都不需要同级仓库，也不需要 Rust 工具链。
 
 ```sh
 npm --prefix backend ci
@@ -73,7 +73,7 @@ npm --prefix desktop ci
 .\start.ps1                # Windows
 ```
 
-打开 `http://127.0.0.1:9002`。开发模式默认使用远端引擎连接，在「引擎连接」里导入一个已部署的引擎；设置 `ANYWHERE_ENGINE_BIN` 后可以让后端直接拉起本机引擎。
+打开 `http://127.0.0.1:9002`。后端自己启动并持有本机引擎，不需要导入或配置任何东西。
 
 开发数据默认放在 `~/.anywhere-code-dev`，和打包版用的 `~/.anywhere-code` 隔离。配置项见 [.env.example](.env.example) 和 [config/product-dev.yaml](config/product-dev.yaml)。
 

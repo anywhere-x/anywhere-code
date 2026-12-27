@@ -9,14 +9,14 @@
   en: b04a566aed633e2e
   zh: b50ecde50522ac38
 /contributing-to-anywhere-code/setting-up:
-  en: 596633eb38958bce
-  zh: b9726e9063f651ac
+  en: 1add03be1b258144
+  zh: 4d943f493aab7bbd
 /contributing-to-anywhere-code/where-things-live:
   en: 26a6b3e458fb2294
   zh: b55fb9e4d17fcf2f
 /contributing-to-anywhere-code/how-a-change-goes/1-work-out-what-you-are-changing:
-  en: 81770b9168471705
-  zh: 4161b002ba1968f5
+  en: e5b18f767fefb770
+  zh: dcd3f488fec9b376
 /contributing-to-anywhere-code/how-a-change-goes/2-change-the-code-and-its-tests:
   en: 3726894b298015d9
   zh: dfd7bedb1aa9d528
@@ -33,8 +33,8 @@
   en: 0d9624733cdab3f6
   zh: 3c9e762a31492ba1
 /contributing-to-anywhere-code/verification-commands/the-complete-product-check:
-  en: 529cdd6423410e94
-  zh: 0f8d26e0611e2a48
+  en: aea4e6172acc13ea
+  zh: f993c2a4994aa882
 /contributing-to-anywhere-code/verification-commands/browser-and-electron-regressions:
   en: cc565e93811abf40
   zh: aba1d59d79ebb500

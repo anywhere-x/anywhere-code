@@ -19,12 +19,12 @@ Anywhere 是一个本地优先的 AI 工作客户端，有 Web 和桌面两种�
 需要：
 
 - **Node.js 与 npm**——版本以脚本里的检查为准：macOS 打包要求 22.12 及以上（`package-mac.sh`），Windows 的 `start.ps1` 要求 22.13 及以上的 22.x 版本或 24 及以上版本，且拒绝 23
-- **Rust 工具链**——版本由同级引擎仓的 `packages/engine/rust-toolchain.toml` 钉死；只有从源码启动内嵌引擎或打包时才需要
+- **Rust 工具链**——运行和打包都不需要。只有自己构建引擎或设备的平台包时才需要，做法见引擎仓的贡献指南
 - **Git**
 
-**把 `anywhere-code` 和 `anywhere-harness` 检出到同一父目录。** 引擎、设备程序和桌面打包都从同级引擎仓构建。
+检出 `anywhere-code`。引擎、设备程序和 SDK 就是各锁文件钉住的 `@anywhere-x` npm 包；打包从那里取它们，发布包携带的 Linux 设备包按 backend 的锁文件下载。
 
-从仓库根目录安装各包的锁定依赖——根目录的 `package.json` 只有文档配对检查，没有依赖，所以每个包单独安装：
+根目录没有运行时依赖，后端、前端和桌面端分别安装。
 
 ```sh
 npm --prefix backend ci
@@ -35,7 +35,7 @@ npm --prefix desktop ci
 
 打开 `http://127.0.0.1:9002`。Windows 的步骤不同，见 [Windows 启动指南](docs/guide/windows-start-guide.zh.md)。
 
-`start.sh` 只是一个开发启动器：它读仓库根目录的 `.env`，必要时用 `--locked --offline` 增量构建引擎和设备程序，等后端真正就绪后再起前端，退出时回收本轮拉起的进程。开发数据默认放在 `~/.anywhere-code-dev`，和打包版的 `~/.anywhere-code` 隔离；用 `./start.sh --data <路径>` 或 `ANYWHERE_PRODUCT_DATA_ROOT` 可以指定另一个数据根。配置项见 [.env.example](.env.example) 和 [config/product-dev.yaml](config/product-dev.yaml)。
+`start.sh` 只是一个开发启动器：它读仓库根目录的 `.env`，启动后端（后端从已安装的平台包启动本机引擎），等后端真正就绪后再起前端，退出时回收本轮拉起的进程。开发数据默认放在 `~/.anywhere-code-dev`，和打包版的 `~/.anywhere-code` 隔离；用 `./start.sh --data <路径>` 或 `ANYWHERE_PRODUCT_DATA_ROOT` 可以指定另一个数据根。配置项见 [.env.example](.env.example) 和 [config/product-dev.yaml](config/product-dev.yaml)。
 
 <a id="where-things-live"></a>
 
@@ -65,7 +65,7 @@ npm --prefix desktop ci
 
 ### 1. 先弄清改什么
 
-这个仓库的边界很清楚：**产品管谁可以做什么，引擎管一次执行怎么推进。** 动手前先判断你要改的行为落在哪一侧——产品不复制引擎的状态机，也不从展示文案、HTTP 状态码或前端缓存反推 Agent 状态。涉及引擎契约的改动先去引擎仓改，再回来对齐 SDK。契约的权威定义是安装的 `@anywhere-x/sdk` 类型和[引擎配置与接入](docs/reference/engine-configuration.zh.md)。
+这个仓库的边界很清楚：**产品管谁可以做什么，引擎管一次执行怎么推进。** 动手前先判断你要改的行为落在哪一侧——产品不复制引擎的状态机，也不从展示文案、HTTP 状态码或前端缓存反推 Agent 状态。涉及引擎契约的改动先去引擎仓改，再回来对齐 SDK。契约的权威定义是安装的 `@anywhere-x/engine-sdk` 类型和[引擎配置与接入](docs/reference/engine-configuration.zh.md)。
 
 <a id="2-change-the-code-and-its-tests"></a>
 
@@ -124,7 +124,7 @@ git diff --check
 
 ### 完整产品验证
 
-要求“产品全绿”或整仓交付时，范围是上面日常清单的全部，外加真实引擎冒烟：在 `backend` 里用本轮构建的 `anywhere-engine` 与 `anywhere-device` 运行 `scripts/rust-engine-smoke.mjs`。这一步需要设置 `ANYWHERE_ENGINE_BIN` 和 `ANYWHERE_DEVICE_BIN`，并在 Electron 验证时设置 Electron 的 dist 路径。完整的隔离脚本、退出码处理和各入口说明见[验证说明](docs/reference/verification.zh.md#package-level-tests-builds-and-static-checks)。
+要求“产品全绿”或整仓交付时，范围是上面日常清单的全部，外加真实引擎冒烟：在 `backend` 里用本轮构建的 `anywhere-engine` 与 `anywhere-device` 运行 `scripts/rust-engine-smoke.mjs`。`ANYWHERE_TEST_ENGINE_BIN` 和 `ANYWHERE_TEST_DEVICE_BIN` 都不设时，运行的是本检出安装的那一对；两者同时设置则指定一份冻结构建。Electron 验证还需要 Electron 的 dist 路径。完整的隔离脚本、退出码处理和各入口说明见[验证说明](docs/reference/verification.zh.md#package-level-tests-builds-and-static-checks)。
 
 <a id="browser-and-electron-regressions"></a>
 
