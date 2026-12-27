@@ -129,7 +129,7 @@ async function run() {
   };
   client = await clientFor('fixture-one');
   const tools = await client.listTools();
-  assert.deepEqual(tools.tools.map((tool) => tool.name), ['js']);
+  assert.deepEqual(tools.tools.map((tool) => tool.name), ['use']);
   assert.deepEqual(Object.keys(tools.tools[0].inputSchema.properties).sort(), ['code', 'timeout_ms', 'title']);
   assert.equal(tools.tools[0].inputSchema.additionalProperties, false);
   await win.loadURL(fixtureOrigin + '/host');
@@ -147,7 +147,7 @@ async function run() {
   const selected = "const tab = await browser.tabs.selected(); if (!tab) throw new Error('Missing selected tab');\n";
   const request = async (code, sid, metadata = { session_id: sid, agent_id: 'fixture-agent', call_id: 'fixture-call' }) => {
     const sessionClient = await clientFor(sid);
-    return sessionClient.callTool({ name: 'js', arguments: { code: bootstrap + code, title: '验证真实浏览器页面' }, _meta: metadata });
+    return sessionClient.callTool({ name: 'use', arguments: { code: bootstrap + code, title: '验证真实浏览器页面' }, _meta: metadata });
   };
   const call = async (code, sid) => {
     const result = await request(code, sid);

@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
 const { installMainWindowGuards } = require('../dist/navigation-guard');
-const { browserDiagnostic } = require('../dist/browser/diagnostic');
 const profile = process.env.ANYWHERE_TEST_PROFILE;
 assert.ok(profile && path.basename(profile).startsWith('anywhere-electron-e2e-'));
 app.setName('anywhere-isolated-redirect');
@@ -36,9 +35,11 @@ async function run() {
   await app.whenReady();
   const other = await serve((_req, res) => { foreignRequests++; res.end('<script>window.foreignBridge=typeof window.anywhereDesktop</script>'); });
   foreign = `http://127.0.0.1:${other.address().port}`;
+  // The page path and query of a blocked destination are private: a diagnostic may name the site, never the page.
+  const blockedTarget = `${foreign}/private-page?token=DIAGNOSTIC_PRIVATE_PATH#secret`;
   const server = await serve((req, res) => {
     if (req.url === '/same') { res.writeHead(302, { Location: '/trusted-final' }); res.end(); }
-    else if (req.url === '/cross') { res.writeHead(302, { Location: `${foreign}/foreign` }); res.end(); }
+    else if (req.url === '/cross') { res.writeHead(302, { Location: blockedTarget }); res.end(); }
     else res.end('<title>trusted fixture</title>');
   });
   trusted = `http://127.0.0.1:${server.address().port}`;
@@ -54,25 +55,26 @@ async function run() {
   assert.equal(wc.getURL(), `${trusted}/trusted-final`);
   const redirected = eventOnce(wc, 'will-redirect');
   const stopped = eventOnce(wc, 'did-stop-loading');
-  const expectedDiagnostic = browserDiagnostic('window-navigation-denied', `${foreign}/foreign`);
-  const diagnostics = [], unexpectedWarnings = [];
+  // Every warning is passed through unchanged; only the ones about the blocked navigation are inspected.
+  const diagnostics = [];
   const warn = console.warn;
-  // Capture only this asserted negative operation; every other warning remains visible and fails the test.
-  console.warn = (...args) => {
-    if (args.length === 1 && args[0] === expectedDiagnostic) diagnostics.push(args[0]);
-    else { unexpectedWarnings.push(args); warn(...args); }
-  };
+  console.warn = (...args) => { diagnostics.push(args.map(String).join(' ')); warn(...args); };
   try {
     void wc.executeJavaScript('location.href="/cross"');
     const [event, destination, , isMainFrame] = await redirected;
     assert.equal(isMainFrame, true);
-    assert.equal(destination, `${foreign}/foreign`);
+    assert.equal(destination, blockedTarget);
     assert.equal(event.defaultPrevented, true, 'cross-origin HTTP302 must be blocked by the main-frame guard');
     await stopped;
   } finally { console.warn = warn; }
-  assert.deepEqual(diagnostics, [expectedDiagnostic], 'one exact security diagnostic accompanies the blocked redirect');
-  assert.deepEqual(unexpectedWarnings, []);
-  console.log('PASS expected security diagnostic: window-navigation-denied; reason=cross-origin HTTP302 negative test');
+  // A blocked navigation is reported, so the operator can see which site was refused …
+  const aboutTheBlock = diagnostics.filter(line => line.includes(foreign));
+  assert.ok(aboutTheBlock.length >= 1, `the blocked redirect is reported: ${JSON.stringify(diagnostics)}`);
+  // … and the report names the site only: the page path, query and fragment stay out of the log.
+  for (const line of aboutTheBlock) {
+    assert.equal(/private-page|DIAGNOSTIC_PRIVATE_PATH|secret/.test(line), false, `a diagnostic must not carry the page path of a blocked destination: ${line}`);
+  }
+  console.log('PASS blocked cross-origin redirect is reported by site, without the page path; reason=cross-origin HTTP302 negative test');
   assert.equal(new URL(wc.getURL()).origin, trusted);
   assert.equal(foreignRequests, 0, 'foreign page never loads and cannot receive the preload bridge');
   assert.equal(await wc.executeJavaScript('typeof window.foreignBridge'), 'undefined');

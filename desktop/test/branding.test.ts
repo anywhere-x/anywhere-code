@@ -127,11 +127,16 @@ test("the first Windows frame uses the same persisted dark palette as the splash
   const loading = evaluateModule("loading-page.js", (name, load) => name === "electron"
     ? { app: { getPreferredSystemLanguages: () => ["en"] }, nativeTheme: theme }
     : name === "./paths" ? { brandLogo: () => "missing.png" } : load(name));
-  const colors = loading.resolveLoadingAppearance({ get: () => "dark" });
-  assert.equal(colors.backgroundColor, "#1b1b1e");
-  assert.equal(colors.symbolColor, "#e7e7eb");
-  assert.equal(colors.theme, "dark");
+  // The palette belongs to the theme. What a user relies on: the dark theme paints a dark surface with light
+  // symbols, the light theme the reverse, and the two are not the same paint.
+  const luminance = (hex: string) => { const n = hex.replace("#", ""); const [r, g, b] = [0, 2, 4].map(i => parseInt(n.slice(i, i + 2), 16)); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+  const dark = loading.resolveLoadingAppearance({ get: () => "dark" });
+  assert.equal(dark.theme, "dark");
+  assert.ok(luminance(dark.backgroundColor) < 0.2 && luminance(dark.symbolColor) > 0.8, "the dark theme paints a dark surface with light symbols");
   theme.shouldUseDarkColors = true;
-  assert.equal(loading.resolveLoadingAppearance({ get: () => "light" }).theme, "light");
+  const light = loading.resolveLoadingAppearance({ get: () => "light" });
+  assert.equal(light.theme, "light");
+  assert.ok(luminance(light.backgroundColor) > 0.8 && luminance(light.symbolColor) < 0.2, "the light theme paints a light surface with dark symbols");
+  assert.notDeepEqual({ backgroundColor: light.backgroundColor, symbolColor: light.symbolColor }, { backgroundColor: dark.backgroundColor, symbolColor: dark.symbolColor });
   assert.equal(loading.resolveLoadingAppearance({ get: () => "system" }).theme, "dark");
 });

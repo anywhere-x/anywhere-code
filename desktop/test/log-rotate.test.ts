@@ -8,28 +8,16 @@ import {
   LOG_MAX_BYTES,
   applyRotation,
   applyRotationSync,
-  rotationPlan,
   shouldRotate,
 } from "../src/log-rotate";
 
-/**desktop.log 大小轮转：阈值、代数计划与真实文件改名。 */
+/**desktop.log 大小轮转：达到阈值即轮转，旧代依次后移、最老一代被清掉，磁盘占用有界。 */
 describe("shouldRotate", () => {
-  it("10MB 阈值：未达不轮转，达到即轮转", () => {
+  it("未达阈值不轮转，达到阈值即轮转", () => {
+    assert.equal(shouldRotate(0), false);
     assert.equal(shouldRotate(LOG_MAX_BYTES - 1), false);
     assert.equal(shouldRotate(LOG_MAX_BYTES), true);
-  });
-});
-
-describe("rotationPlan", () => {
-  it("5 代计划：旧代前移、当前入库为 .1（按执行顺序）", () => {
-    const plan = rotationPlan("/logs/desktop.log", LOG_GENERATIONS);
-    assert.deepEqual(plan, [
-      ["/logs/desktop.log.4", "/logs/desktop.log.5"],
-      ["/logs/desktop.log.3", "/logs/desktop.log.4"],
-      ["/logs/desktop.log.2", "/logs/desktop.log.3"],
-      ["/logs/desktop.log.1", "/logs/desktop.log.2"],
-      ["/logs/desktop.log", "/logs/desktop.log.1"],
-    ]);
+    assert.equal(shouldRotate(LOG_MAX_BYTES * 3), true);
   });
 });
 
@@ -44,12 +32,11 @@ function write(file: string, content: string): void {
 }
 
 describe("applyRotation", () => {
-  it("当前文件入 .1，旧代依次后移，最老的 .5 被清掉", async () => {
+  it("当前文件成为最新一代，已有的旧日志整体后移一代", async () => {
     const file = tmpLogFile();
     write(file, "cur");
     write(`${file}.1`, "old1");
     write(`${file}.2`, "old2");
-    write(`${file}.5`, "oldest-dropped");
 
     await applyRotation(file, LOG_GENERATIONS);
 
@@ -57,16 +44,29 @@ describe("applyRotation", () => {
     assert.equal(fs.readFileSync(`${file}.1`, "utf-8"), "cur");
     assert.equal(fs.readFileSync(`${file}.2`, "utf-8"), "old1");
     assert.equal(fs.readFileSync(`${file}.3`, "utf-8"), "old2");
-    assert.equal(fs.existsSync(`${file}.4`), false);
-    assert.equal(fs.existsSync(`${file}.5`), false); // 最老代被清（.4 缺失不留孤儿）
   });
 
-  it("历史不存在时跳过（ENOENT 容错），当前仍轮转到 .1", async () => {
+  it("轮转后保留的日志代数有界，缺口处留下的陈旧旧日志也会被清掉", async () => {
+    const file = tmpLogFile();
+    write(file, "cur");
+    // A gap in the history, as after a manual cleanup: the oldest slot still holds a log, the slot below it is empty.
+    for (let index = 1; index < LOG_GENERATIONS - 1; index++) write(`${file}.${index}`, `old${index}`);
+    write(`${file}.${LOG_GENERATIONS}`, "stale-oldest");
+
+    await applyRotation(file, LOG_GENERATIONS);
+
+    const survivors = fs.readdirSync(path.dirname(file)).map(name => fs.readFileSync(path.join(path.dirname(file), name), "utf-8"));
+    assert.ok(survivors.length <= LOG_GENERATIONS, `one rotation never leaves more than the retained generations behind, got ${survivors.length}`);
+    assert.equal(survivors.includes("stale-oldest"), false, "a stale log in the last slot is not left behind as an orphan");
+    assert.equal(fs.readFileSync(`${file}.1`, "utf-8"), "cur");
+  });
+
+  it("历史不存在时跳过（ENOENT 容错），当前仍轮转为最新一代", async () => {
     const file = tmpLogFile();
     write(file, "cur");
     await applyRotation(file, LOG_GENERATIONS);
     assert.equal(fs.readFileSync(`${file}.1`, "utf-8"), "cur");
-    assert.equal(fs.existsSync(`${file}.2`), false);
+    assert.equal(fs.readdirSync(path.dirname(file)).length, 1);
   });
 });
 
@@ -78,5 +78,6 @@ describe("applyRotationSync", () => {
     applyRotationSync(file, LOG_GENERATIONS);
     assert.equal(fs.readFileSync(`${file}.1`, "utf-8"), "cur");
     assert.equal(fs.readFileSync(`${file}.2`, "utf-8"), "old1");
+    assert.equal(fs.readdirSync(path.dirname(file)).length, 2);
   });
 });

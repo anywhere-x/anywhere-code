@@ -203,7 +203,7 @@ function mainFixture(options: { deviceError?: Error; loadingError?: Error; bridg
       async terminate(proc: unknown) { terminated.push(proc); calls.push("terminate"); },
     },
     "./quit-status": { readWorkingCount: async () => { calls.push("quit.status"); return options.working === undefined ? 0 : options.working; } },
-    "./loading-page": { resolveLoadingLocale: () => "zh-CN", resolveLoadingAppearance: () => ({ theme: "dark", backgroundColor: "#1b1b1e", symbolColor: "#e7e7eb" }), writeLoadingPage: (_profile: string, owner: unknown) => { assert.equal(owner, storage); return "/fixture/loading.html"; } },
+    "./loading-page": { resolveLoadingLocale: () => "zh-CN", resolveLoadingAppearance: () => ({ theme: "dark", backgroundColor: "#111111", symbolColor: "#eeeeee" }), writeLoadingPage: (_profile: string, owner: unknown) => { assert.equal(owner, storage); return "/fixture/loading.html"; } },
     "./navigation-guard": { installMainWindowGuards: noop, isExternalBrowserUrl: () => false },
     "./logger": { initFileLogging: noop },
     "./supervisor": { ChildSupervisor: Supervisor },
@@ -489,10 +489,12 @@ test("Windows first frame has themed native buttons before it is shown", async (
   await flushUntil(() => f.windows.length > 0, "window created");
   const { options, window } = f.windows[0]!;
   assert.equal(options.show, false);
-  assert.equal(options.backgroundColor, "#1b1b1e");
-  assert.equal(options.titleBarOverlay.height, 36);
-  assert.equal(options.titleBarOverlay.color, "#1b1b1e");
-  assert.equal(options.titleBarOverlay.symbolColor, "#e7e7eb");
+  // The palette comes from the same source the splash uses (the fixture's stand-in answers a recognisable pair), so
+  // the first frame and the splash cannot disagree; the caption buttons take the frame's own colours.
+  const palette = { backgroundColor: "#111111", symbolColor: "#eeeeee" };
+  assert.deepEqual({ backgroundColor: options.backgroundColor, symbolColor: options.titleBarOverlay.symbolColor }, palette);
+  assert.equal(options.titleBarOverlay.color, options.backgroundColor, "the caption strip is painted in the frame's own surface colour");
+  assert.ok(Number.isInteger(options.titleBarOverlay.height) && options.titleBarOverlay.height > 0, "the caption overlay reserves a strip for the native buttons");
   assert.ok(!f.calls.includes("window.show"));
   window.emit("ready-to-show");
   assert.ok(f.calls.includes("window.show"));

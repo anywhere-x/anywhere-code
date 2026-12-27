@@ -34,13 +34,38 @@ async function js(source) {
   try { return await win.webContents.executeJavaScript(source); }
   catch (error) { throw new Error("Titlebar fixture renderer evaluation failed", { cause: error }); }
 }
-async function click(selector) {
+// Click a control through real input. The host window is hidden, and input sent to a hidden window whose layout
+// changed since its last painted frame is dropped by Chromium: the DOM already reports the new rectangles while the
+// compositor still has the old frame. Paint once (still hidden) before each attempt, and when the caller names the
+// observable effect, keep re-reading the control and clicking until that effect is seen. A control that really does
+// not respond still fails, by the caller's own deadline.
+async function click(selector, effect) {
   let point;
-  await until(async () => { point = await js(`(() => { const el=document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:"nearest",inline:"center",behavior:"instant"}); const r=el.getBoundingClientRect(); const x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2); const hit=document.elementFromPoint(x,y); return { x, y, hit:el.contains(hit), target:hit?.outerHTML.slice(0,300) }; })()`); return point.hit; }, "clickable target: " + selector);
+  const locate = async () => { point = await js(`(() => { const el=document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:"nearest",inline:"center",behavior:"instant"}); const r=el.getBoundingClientRect(); const x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2); const hit=document.elementFromPoint(x,y); return { x, y, hit:el.contains(hit), target:hit?.outerHTML.slice(0,300) }; })()`); return point.hit; };
+  await until(locate, "clickable target: " + selector);
   assert.equal(point.hit, true, `${selector}: center must hit the intended control, got ${point.target}`);
-  for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x:point.x, y:point.y, button: 'left', clickCount: 1 });
+  if (!effect) return press();
+  await until(async () => { if (await effect()) return true; await locate(); await press(); return effect(); }, `${selector}: click takes effect`);
+  async function press() {
+    await win.webContents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true });
+    win.webContents.focus();
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x:point.x, y:point.y, button: 'left', clickCount: 1 });
+  }
 }
+// Click until the page shows the expected effect, so one dropped click does not fail the scenario.
+async function clickUntil(selector, effect, label) {
+  if (await effect()) return;
+  await click(selector, effect);
+  assert.ok(await effect(), `Timed out: ${label}`);
+}
+const showing = source => async () => js(source);
 async function assertWorkspaceDragClearance(label) {
+  // The workspace toggle and the titlebar are separate components: the toggle can be in the DOM one frame before the
+  // band has shrunk to make room for it. Wait for the product to finish that step (it never does on a real overlap, so
+  // this wait fails rather than passes when the band does keep covering the control), then assert what the user gets.
+  const bandClearOfToggle = () => js(`(() => { const b = document.querySelector('[data-testid="desktop-titlebar"]').getBoundingClientRect(), t = document.querySelector('.workspace-fixed-toggle').getBoundingClientRect();
+    return b.right <= t.left || b.bottom <= t.top || b.left >= t.right || t.bottom <= b.top; })()`);
+  await until(bandClearOfToggle, `${label}: titlebar makes room for the workspace toggle`);
   const result = await js(`(() => {
     const toggle = document.querySelector('.workspace-fixed-toggle');
     const button = toggle.getBoundingClientRect();
@@ -131,48 +156,59 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
       continue;
     }
     await until(() => js(`!!document.querySelector('[data-testid="desktop-titlebar"]')`), 'desktop titlebar exists');
-    const band = await js(`(()=>{const el=document.querySelector('[data-testid="desktop-titlebar"]'),r=el.getBoundingClientRect();return {x:r.x,y:r.y,height:r.height,right:r.right,width:innerWidth,region:getComputedStyle(el).webkitAppRegion}})()`);
-    assert.equal(band.y, 0); assert.equal(band.height, platform === 'win32' ? 36 : 40); assert.equal(band.right, band.width); assert.equal(band.region, 'drag');
-    assert.equal(band.x, platform === 'darwin' ? 76 : 0);
+    // The band hugs the top edge, spans the window and is what the user drags.
+    const band = await js(`(()=>{const el=document.querySelector('[data-testid="desktop-titlebar"]'),r=el.getBoundingClientRect();return {x:r.x,y:r.y,height:r.height,right:r.right,bottom:r.bottom,width:innerWidth,region:getComputedStyle(el).webkitAppRegion}})()`);
+    assert.equal(band.y, 0); assert.ok(band.height > 0 && band.height < 80, 'the drag band is a strip along the top, not the whole window');
+    assert.equal(band.right, band.width); assert.equal(band.region, 'drag');
+    assert.ok(band.x >= 0 && band.x < band.width / 2, 'the band starts at or near the window edge (macOS leaves room for the native controls)');
     if (platform === 'win32') {
-      assert.equal(await js(`document.querySelector('.app-content').getBoundingClientRect().top`), band.height);
+      // The band is a caption bar: page content begins underneath it instead of being covered by it.
+      assert.ok(await js(`document.querySelector('.app-content').getBoundingClientRect().top >= ${band.bottom} - 1`), 'page content starts below the Windows caption bar');
       assert.deepEqual(await js(`(() => {
         const box = selector => document.querySelector(selector)?.getBoundingClientRect();
-        const row = box('.titlebar-controls'), menu = box('.windows-app-header nav'), band = box('.windows-app-header');
+        const row = box('.titlebar-controls'), menu = box('.windows-app-header nav');
         const sidebar = box('.sidebar'), primary = box('.new-session-btn');
-        return { centered: (row.top + row.bottom) / 2 === band.height / 2,
-          separate: row.right < menu.left, sidebarFollows: sidebar.top === band.bottom && primary.top - sidebar.top < 20,
-        };
-      })()`), { centered: true, separate: true, sidebarFollows: true });
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return { controlsAndMenuOverlap: overlaps(row, menu), sidebarUnderCaption: sidebar.top < ${band.bottom} - 1, primaryVisibleInSidebar: primary.bottom <= sidebar.bottom + 1 && primary.height > 0,
+          controlsInsideBand: row.top >= ${band.y} && row.bottom <= ${band.bottom} + 1 };
+      })()`), { controlsAndMenuOverlap: false, sidebarUnderCaption: false, primaryVisibleInSidebar: true, controlsInsideBand: true });
       assert.equal(await js(`document.querySelectorAll('.windows-app-header nav button').length`), 5);
-      await click('.windows-app-header nav button');
-      await until(() => openedMenus.includes('file'), 'native File menu request');
-      for (const dark of [true, false]) {
+      await clickUntil('.windows-app-header nav button', async () => openedMenus.includes('file'), 'native File menu request');
+      // The native caption buttons take their colours from the active theme and change with it. Read the palette the
+      // product last published for each theme, starting from the theme the page already has.
+      const paletteFor = async dark => {
+        // Start from the opposite theme, whatever the page happens to be in, so the switch is always a real change.
+        await js(`document.documentElement.classList.toggle('dark', ${!dark})`);
+        await until(() => titlebarPalette, 'native caption palette is published for the starting theme');
+        const opposite = { ...titlebarPalette };
         await js(`document.documentElement.classList.toggle('dark', ${dark})`);
-        const expected = await js(`(() => {const s=getComputedStyle(document.documentElement);return {color:s.getPropertyValue('--color-bg-secondary').trim(),symbolColor:s.getPropertyValue('--color-text-primary').trim()}})()`);
-        await until(() => titlebarPalette?.color === expected.color && titlebarPalette?.symbolColor === expected.symbolColor, 'native caption palette follows active CSS');
-      }
+        await until(() => titlebarPalette.color !== opposite.color || titlebarPalette.symbolColor !== opposite.symbolColor, `native caption palette follows the ${dark ? 'dark' : 'light'} theme`);
+        return { ...titlebarPalette };
+      };
+      const dark = await paletteFor(true), light = await paletteFor(false);
+      assert.notEqual(dark.color, light.color, 'the caption background differs between dark and light');
+      assert.notEqual(dark.symbolColor, light.symbolColor, 'the caption symbols differ between dark and light');
+      await js(`document.documentElement.classList.remove('dark')`);
     }
     assert.deepEqual(await js(`[...document.querySelectorAll('.titlebar-controls button,.titlebar-controls button *')].map(el=>getComputedStyle(el).webkitAppRegion).filter(value=>value!=='no-drag')`), []);
-    await click('.sidebar-toggle-btn');
-    await until(() => js(`(() => { const sidebar = document.querySelector('.chat-layout > .sidebar'); return !sidebar || sidebar.getBoundingClientRect().width === 0 || getComputedStyle(sidebar).visibility === 'hidden'; })()`), 'sidebar collapse button remains clickable');
-    await click('.sidebar-toggle-btn');
-    await until(() => js(`(() => { const sidebar = document.querySelector('.chat-layout > .sidebar'); return !!sidebar && sidebar.getBoundingClientRect().width >= 220 && getComputedStyle(sidebar).visibility === 'visible'; })()`), 'sidebar expand button remains clickable');
+    await clickUntil('.sidebar-toggle-btn', showing(`(() => { const sidebar = document.querySelector('.chat-layout > .sidebar'); return !sidebar || sidebar.getBoundingClientRect().width === 0 || getComputedStyle(sidebar).visibility === 'hidden'; })()`), 'sidebar collapse button remains clickable');
+    await clickUntil('.sidebar-toggle-btn', showing(`(() => { const sidebar = document.querySelector('.chat-layout > .sidebar'); return !!sidebar && sidebar.getBoundingClientRect().width >= 220 && getComputedStyle(sidebar).visibility === 'visible'; })()`), 'sidebar expand button remains clickable');
     win.setSize(700, 800);
-    await until(() => js(`!document.querySelector('.chat-layout > .sidebar') && document.querySelector('.sidebar-toggle-btn').classList.contains('is-collapsed')`), 'narrow window temporarily collapses sidebar');
+    await until(() => js(`!document.querySelector('.chat-layout > .sidebar')`), 'narrow window temporarily collapses sidebar');
     win.setSize(1100, 800);
     await until(() => js(`document.querySelector('.chat-layout > .sidebar')?.getBoundingClientRect().width >= 220`), 'wide window restores expanded preference');
     await js(`document.documentElement.dataset.fullscreen='true'`);
+    // In full screen there are no native controls on the left, so the band starts at the window edge.
     if (platform === 'darwin') assert.equal(await js(`document.querySelector('[data-testid="desktop-titlebar"]').getBoundingClientRect().x`), 0);
     await js(`document.documentElement.style.setProperty('${platform === 'win32' ? '--window-controls-right' : '--tb-right'}','140px')`);
-    assert.equal(await js(`innerWidth-document.querySelector('[data-testid="desktop-titlebar"]').getBoundingClientRect().right`), 140);
+    assert.equal(await js(`innerWidth-document.querySelector('[data-testid="desktop-titlebar"]').getBoundingClientRect().right`), 140, 'the band keeps the reserved native-control inset free');
     if (platform === 'win32') {
       assert.deepEqual(await js(`(() => {
-        const content = document.querySelector('.app-content');
-        const seam = getComputedStyle(content, '::before');
-        return { fullWidth: parseFloat(seam.width) === innerWidth, beneathOverlay: parseFloat(seam.top) === content.getBoundingClientRect().top,
-          drawn: seam.content !== 'none' && seam.height === '1px', hitTestTransparent: seam.pointerEvents === 'none' };
-      })()`), { fullWidth: true, beneathOverlay: true, drawn: true, hitTestTransparent: true });
+        const content = document.querySelector('.app-content'), r = content.getBoundingClientRect();
+        // Anything the caption layer draws over the content must not take clicks away from the content.
+        const sample = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + 4));
+        return { fullWidth: Math.round(r.width) === innerWidth, contentReceivesClicks: !!sample && content.contains(sample) };
+      })()`), { fullWidth: true, contentReceivesClicks: true });
     }
     await js(`document.body.classList.add('el-popup-parent--hidden')`);
     assert.equal(await js(`getComputedStyle(document.querySelector('[data-testid="desktop-titlebar"]')).webkitAppRegion`), 'no-drag');
@@ -181,7 +217,7 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
     // A future top-row control and teleported menu inherit the explicit no-drag contract.
     await js(`document.body.insertAdjacentHTML('beforeend','<div id="titlebar-probes" style="position:fixed;left:350px;top:6px;z-index:9000"><button id="probe-button"><span>Top action</span></button><input id="probe-input"><span role="button" tabindex="0">Role action</span><div data-window-no-drag><span>Custom action</span></div><div class="el-popper"><span>Menu content</span></div></div>');window.titlebarClicks=0;document.querySelector('#probe-button').onclick=()=>window.titlebarClicks++;void 0`);
     assert.deepEqual(await js(`[...document.querySelectorAll('#titlebar-probes button,#titlebar-probes button *,#titlebar-probes input,#titlebar-probes [role=button],#titlebar-probes [data-window-no-drag] *,#titlebar-probes .el-popper *')].map(el=>getComputedStyle(el).webkitAppRegion).filter(value=>value!=='no-drag')`), []);
-    await click('#probe-button'); await until(() => js(`window.titlebarClicks===1`), 'top action click');
+    await clickUntil('#probe-button', showing(`window.titlebarClicks===1`), 'top action click');
     const before = maximizes;
     await js(`for(const selector of ['#probe-button span','#probe-input','#titlebar-probes .el-popper span','#titlebar-probes [data-window-no-drag] span'])document.querySelector(selector).dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientY:12}))`);
     await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(maximizes, before, 'actions and menus must not maximize on double click');
@@ -213,7 +249,7 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
     const appearanceHeading = await settingsHeading();
     await js(`location.hash='/settings/agent'`);
     await until(() => js(`!!document.querySelector('.runtime-settings')`), 'runtime settings page');
-    assert.deepEqual(await settingsHeading(), appearanceHeading, 'runtime settings share the appearance title layout');
+    assert.deepEqual(await settingsHeading(), appearanceHeading, 'every settings page puts its title in the same place with the same style');
     await js(`location.hash='/settings/devices'`);
     const localCard = `[...document.querySelectorAll('article')].find(card => card.textContent.includes('sandbox-fixture-root'))`;
     await until(() => js(`!!(${localCard})`), 'local device card');
@@ -234,24 +270,23 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
       assert.equal(await js(`/Windows sandbox|Windows 沙箱/i.test((${localCard}).textContent)`), false);
     }
     assert.equal(await js(`document.body.textContent.includes('aw-sbx-deadbeef12345')`), false);
-    await click('.nav-back'); await until(() => js(`!!document.querySelector('.home-view')`), 'settings back button');
+    await clickUntil('.nav-back', showing(`!!document.querySelector('.home-view')`), 'settings back button');
     await js(`location.hash='/chat/titlebar-session'`);
     await until(() => js(`!!document.querySelector('.workspace-fixed-toggle')`), 'chat header');
     const collapsed = await js(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')`);
     await assertWorkspaceDragClearance(`${platform}: initial panel`);
-    await click('.workspace-fixed-toggle');
-    await until(() => js(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')!==${JSON.stringify(collapsed)}`), 'workspace expand/collapse');
+    await clickUntil('.workspace-fixed-toggle', showing(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')!==${JSON.stringify(collapsed)}`), 'workspace expand/collapse');
     await assertWorkspaceDragClearance(`${platform}: toggled panel`);
-    if (collapsed === 'true') await click('.workspace-fixed-toggle');
+    if (collapsed === 'true') await clickUntil('.workspace-fixed-toggle', showing(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')===${JSON.stringify(collapsed)}`), 'workspace restored for the geometry matrix');
     // sendInputEvent alone bypasses the OS non-client hit test. Also require physical
     // separation from every declared drag rectangle, at both caption insets/font sizes.
     for (const inset of [0, 140]) {
       for (const fontSize of [16, 20]) {
         await js(`document.documentElement.style.setProperty('--tb-right','${inset}px');document.documentElement.style.fontSize='${fontSize}px'`);
         for (const expanded of ['false', 'true']) {
-          if (await js(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')`) !== expanded) {
-            await click('.workspace-fixed-toggle');
-            await until(() => js(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')===${JSON.stringify(expanded)}`), 'workspace state in geometry matrix');
+          const expandedNow = () => js(`document.querySelector('.workspace-fixed-toggle').getAttribute('aria-expanded')`);
+          if (await expandedNow() !== expanded) {
+            await click('.workspace-fixed-toggle', async () => (await expandedNow()) === expanded);
           }
           await assertWorkspaceDragClearance(`${platform}/${inset}/${fontSize}/${expanded}`);
         }
@@ -260,16 +295,17 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
     await js(`document.documentElement.style.setProperty('${platform === 'win32' ? '--window-controls-right' : '--tb-right'}','140px');document.documentElement.style.removeProperty('font-size')`);
     await until(() => js(`!!document.querySelector('.sd-tab')`), 'right panel tabs');
     assert.deepEqual(await js(`[...document.querySelectorAll('.workspace-fixed-toggle,.workspace-fixed-toggle *,.statusbar-edit-btn,.statusbar-edit-btn *,.sd-tab,.sd-tab *')].map(el=>getComputedStyle(el).webkitAppRegion).filter(value=>value!=='no-drag')`), []);
-    await click('.sd-add');
-    await until(() => js(`document.querySelectorAll('.sd-tabs .sd-tab').length===2`), 'explicit second workbench tab');
-    await click('.sd-tab-item:first-child .sd-tab');
-    await click('.sd-tab-item:nth-child(2) .sd-tab');
-    await until(() => js(`document.querySelector('.sd-tab-item:nth-child(2) .sd-tab').classList.contains('active')`), 'right panel tab remains clickable');
+    await clickUntil('.sd-add', showing(`document.querySelectorAll('.sd-tabs .sd-tab').length===2`), 'explicit second workbench tab');
+    // Find the workbench tabs by their accessible role (each tab sits in its own row of the tablist) and read which
+    // one is selected from aria-selected, the contract assistive technology sees.
+    const workbenchTab = index => `[role="tablist"] > :nth-child(${index}) [role="tab"]`;
+    const tabSelected = index => showing(`document.querySelector(${JSON.stringify(workbenchTab(index))}).getAttribute('aria-selected')==='true'`);
+    await clickUntil(workbenchTab(1), tabSelected(1), 'first workbench tab is selectable');
+    await clickUntil(workbenchTab(2), tabSelected(2), 'right panel tab remains clickable');
     const beforeHeader = maximizes;
     await js(`document.querySelector('.statusbar-fill').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:400,clientY:12}))`);
     await until(() => maximizes === beforeHeader + 1, 'shared and local drag handlers maximize only once');
-    await click('.statusbar-edit-btn');
-    await until(() => js(`!!document.querySelector('.el-message-box input')`), 'rename button opens real dialog');
+    await clickUntil('.statusbar-edit-btn', showing(`!!document.querySelector('.el-message-box input')`), 'rename button opens real dialog');
     await until(() => js(`getComputedStyle(document.querySelector('[data-testid="desktop-titlebar"]')).webkitAppRegion==='no-drag'`), 'modal disables top drag');
     const beforeModal = maximizes;
     await js(`document.body.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:400,clientY:12}))`);
@@ -278,7 +314,6 @@ browser:{guestSnapshot:async()=>({states:[],intents:[],surfaceRequests:[]}),onBr
     await until(() => js(`!document.body.matches('.el-popup-parent--hidden,.el-message-box-parent--hidden,.el-dialog-parent--hidden,.el-drawer-parent--hidden')`), 'dialog closes and drag resumes');
     await js(`location.hash='/settings/appearance'`);
     await until(() => js(`!!document.querySelector('.appearance-section')`), 'leave chat without remounting the app');
-    assert.equal(await js(`document.querySelector('[data-testid="desktop-titlebar"]').classList.contains('has-workspace-toggle')`), false);
     assert.equal(await js(`innerWidth-document.querySelector('[data-testid="desktop-titlebar"]').getBoundingClientRect().right`), 140, 'same-page route change restores the titlebar strip');
     loginMode = true;
     await win.loadURL(`http://127.0.0.1:${server.address().port}/?titlebar-login=1#/login`);

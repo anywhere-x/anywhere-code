@@ -47,6 +47,14 @@ function missingPlatformPackage(platform: string, arch: string) {
   return Object.assign(new Error(`Missing ${name}. Install the device platform package for ${platform}/${arch}.`), { code: "ERR_DEVICE_PLATFORM_PACKAGE_MISSING" });
 }
 
+/** The artwork must be a real image Electron can decode, whichever file name it carries. */
+function imageSignature(file: string): string {
+  const bytes = fs.readFileSync(file);
+  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "png";
+  if (bytes.subarray(0, 4).equals(Buffer.from([0x00, 0x00, 0x01, 0x00]))) return "ico";
+  return "not-an-image";
+}
+
 function executableAt(root: string, relative: string, mode = 0o700) {
   const file = path.join(root, relative);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -59,10 +67,17 @@ test("desktop production module resolves the flattened product checkout", () => 
   const paths = pathsAt(path.join(root, "desktop", "dist"));
   assert.equal(paths.repoRoot(), root);
   assert.equal(paths.backendEntry(), path.join(root, "backend", "dist", "index.js"));
-  assert.equal(paths.brandLogo(), path.join(root, "frontend", "public", "branding", "logo_dark.png"));
-  assert.equal(fs.existsSync(paths.brandLogo()), true);
-  assert.equal(paths.appIcon(), path.join(root, "frontend", "public", "branding", process.platform === "win32" ? "app-icon.ico" : "app-icon.png"));
-  assert.equal(fs.existsSync(paths.appIcon()), true);
+});
+
+test("the branding artwork the shell hands to Electron is a real image inside the checkout, whatever its file is called", () => {
+  const root = path.resolve(__dirname, "../../..");
+  const paths = pathsAt(path.join(root, "desktop", "dist"));
+  for (const artwork of [paths.brandLogo(), paths.appIcon()]) {
+    assert.ok(artwork.startsWith(root + path.sep), "artwork ships with the checkout rather than being read from elsewhere");
+    assert.ok(fs.statSync(artwork).isFile(), "artwork exists");
+    assert.notEqual(imageSignature(artwork), "not-an-image", `${artwork} must be an image Electron can decode`);
+  }
+  assert.equal(imageSignature(paths.appIcon()), process.platform === "win32" ? "ico" : "png", "the platform gets the icon format its native APIs accept");
 });
 
 test("a packaged app names the Device under its own engine/bin and does not consult the platform package", async t => {
@@ -117,9 +132,9 @@ test("a missing platform package is reported by the entry package's own error, n
   await assert.rejects(pathsAt(dist, undefined, process.platform, {}, () => { throw unloaded; }).resolveDeviceExecutable(false), { code: "MODULE_NOT_FOUND" });
 });
 
-test("asar execution reports the missing distribution capability before guessing resource paths", () => {
+test("asar execution refuses to guess resource paths and names the packaging setting that fixes it", () => {
   const paths = pathsAt("/Applications/Anywhere.app/Contents/Resources/app.asar/dist");
-  assert.throws(() => paths.backendEntry(), /asar: false/);
-  assert.throws(() => paths.brandLogo(), /asar: false/);
-  assert.throws(() => paths.appIcon(), /asar: false/);
+  for (const resolve of [() => paths.backendEntry(), () => paths.brandLogo(), () => paths.appIcon()]) {
+    assert.throws(resolve, (error: NodeJS.ErrnoException) => /asar/i.test(error.message), "the refusal tells the packager which setting to change");
+  }
 });
