@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { verifyCachedElectronZip } from './electron-cache.mjs';
-import { assertSameLocalPairing, assertSameProtocol } from './device-artifact-common.mjs';
+import { assertSameLocalPairing, assertSameProtocol, fetchLockedPlatformPackage } from './device-artifact-common.mjs';
 import {
   stageRustDeviceArtifact, readRustDeviceArtifact, readStagedRustDeviceArtifact,
   resourceDirectory as rustDeviceResourceDirectory, buildRustDeviceRuntime,
@@ -85,17 +85,26 @@ async function stageNativeRelease(temporary) {
 }
 
 /**
- * The Rust Linux Device for SSH targets. An explicit directory wins; otherwise the package is built from the
- * @anywhere-x/device-linux-x64 platform package when that package is resolvable from the backend's install
- * tree. The result is verified against the protocol this release declares.
+ * The Rust Linux Device for SSH targets. An explicit directory wins; otherwise the package is built from
+ * the @anywhere-x/device-linux-x64 platform package, fetched from the registry as the backend's lockfile
+ * pins it — npm does not install a package whose os is not this host's, and a release carries this one
+ * for another machine, so the packager takes it as a resource and checks it against the lockfile's
+ * integrity. The result is verified against the protocol this release declares.
  */
-/** The installed `@anywhere-x/device-linux-x64` platform package directory, or a refusal that names both ways out. */
-function linuxDevicePlatformDirectory() {
+/** The unpacked `@anywhere-x/device-linux-x64` platform package, fetched under `temporary`. */
+async function linuxDevicePlatformDirectory(into = temporary) {
+  const name = '@anywhere-x/device-linux-x64';
   try {
-    return path.dirname(createRequire(path.join(root, 'backend', 'package.json')).resolve('@anywhere-x/device-linux-x64/manifest.json'));
+    return path.dirname(createRequire(path.join(root, 'backend', 'package.json')).resolve(`${name}/manifest.json`));
   } catch {
-    throw new Error('发布包必须携带配对的 Rust Linux x64 Device：未安装 @anywhere-x/device-linux-x64 平台包，且未指定 --rust-device-runtime-dir。'
-      + 'npm 不会在 macOS 上安装 linux 平台包；请先构建安装包并以 --rust-device-runtime-dir 提供。');
+    // Not in this host's install tree, as expected off Linux: fetch it as the lockfile pins it.
+  }
+  try {
+    const fetched = await fetchLockedPlatformPackage({ product: root, name, into: path.join(into, 'linux-device-platform') });
+    console.log(`→ ${name}@${fetched.version} 按锁文件下载并校验（${fetched.integrity.slice(0, 20)}…）`);
+    return fetched.directory;
+  } catch (cause) {
+    throw new Error(`发布包必须携带配对的 Rust Linux x64 Device：${cause.message} 也可用 --rust-device-runtime-dir 直接提供已构建的安装包。`, { cause });
   }
 }
 
@@ -104,7 +113,7 @@ async function linuxDevicePackage(temporary, expectedProtocol) {
     rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true, expectedProtocol });
     return rustDeviceRuntimeInput;
   }
-  const linux = linuxDevicePlatformDirectory();
+  const linux = await linuxDevicePlatformDirectory();
   const out = path.join(temporary, 'linux-device-package');
   // The build returns the outer manifest it wrote; the comparison below reads the reader's shape.
   // The two name the archive digest differently (sha256 and digest), so the manifest is read back
@@ -206,8 +215,8 @@ try {
     // snapshotted or built, as the Windows entry does; a local --check-app install may skip it.
     run(process.execPath, [path.join(root, 'scripts/check-engine-pin.mjs')]);
     // Both Linux Device inputs are checked before a snapshot is taken or anything is built, so a release that
-    // cannot carry its Device fails in seconds: the explicit package must pair, or the linux platform package
-    // must be installed for the release to build the package from.
+    // cannot carry its Device fails in seconds: the explicit package must pair, or the Linux platform
+    // package must be obtainable as the lockfile pins it, for the release to build the package from.
     if (rustDeviceRuntimeInput !== undefined) {
       // Name what is wrong with an explicit package and the way out, as the Windows entry does.
       try { rustDeviceSource = await readRustDeviceArtifact(rustDeviceRuntimeInput, { verify: true }); }
@@ -215,7 +224,10 @@ try {
       try { assertSameProtocol(rustDeviceSource.protocol, source.protocol, '指定的 Rust Linux Device 安装包与本构建的设备协议不一致'); }
       catch (error) { throw new Error(`发布包必须携带配对的 Rust Linux x64 Device，${rustDeviceRuntimeInput} 不可用：${error.message}。请指定配对的预构建包。`); }
     } else {
-      linuxDevicePlatformDirectory();
+      // Only whether the platform package can be had is checked here, into a scratch directory of its own;
+      // the package itself is built later from a fetch into the package's own temporary directory.
+      const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-check-'));
+      try { await linuxDevicePlatformDirectory(scratch); } finally { await fs.rm(scratch, { recursive: true, force: true }); }
     }
   }
   temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'anywhere-package-')));

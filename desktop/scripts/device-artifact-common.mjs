@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { DEVICE_PROTOCOL_VERSION } from '@anywhere-x/device-protocol';
 
 /**
@@ -146,4 +147,34 @@ async function readLocalFrameSchema(directory) {
 
 export async function readPublishedDeviceProtocol(directory) {
   return readDeviceProtocolContracts(directory);
+}
+
+/**
+ * The `@anywhere-x/<name>` platform package a release must carry for a platform that is not the build
+ * host's: fetched from the registry exactly as the backend's lockfile pins it, and refused unless the
+ * bytes match the lockfile's integrity. npm will not install such a package on this host (its os/cpu
+ * do not match), so the packager takes it from the registry instead of from node_modules; a build
+ * host reaches the registry for every other dependency and reaches it for this one too.
+ *
+ * Returns the directory the tarball was unpacked into, under `into`, which the caller owns and removes.
+ */
+export async function fetchLockedPlatformPackage({ product, name, into }) {
+  const lock = JSON.parse(await fs.readFile(path.join(product, 'backend', 'package-lock.json'), 'utf8'));
+  const entry = lock.packages?.[`node_modules/${name}`];
+  if (!entry?.resolved || !entry.integrity?.startsWith('sha512-')) {
+    throw new Error(`${name} 在 backend/package-lock.json 里没有带完整性摘要的锁定条目；请先在 backend 下 npm install @anywhere-x/device 以更新锁文件。`);
+  }
+  const response = await fetch(entry.resolved, { redirect: 'error' });
+  if (!response.ok) throw new Error(`${name}: 下载 ${entry.resolved} 失败（HTTP ${response.status}）。`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  if (integrity !== entry.integrity) {
+    throw new Error(`${name}: 下载的内容与锁文件不一致（${integrity.slice(0, 24)}… ≠ ${entry.integrity.slice(0, 24)}…）。锁文件指向的 tarball 已被替换或被篡改，拒绝使用。`);
+  }
+  await fs.mkdir(into, { recursive: true });
+  const tarball = path.join(into, `${name.replace('/', '-').replace('@', '')}-${entry.version}.tgz`);
+  await fs.writeFile(tarball, bytes);
+  const unpacked = path.join(into, 'package');
+  execFileSync('tar', ['-xzf', tarball, '-C', into], { stdio: 'ignore' });
+  return { directory: unpacked, version: entry.version, integrity };
 }
