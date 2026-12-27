@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/windows-start-guide.md
 /windows-start-guide:
-  en: b835dab4ad523385
-  zh: c810ba9b1e52fb9c
+  en: 8aeba2f5b5e84074
+  zh: fd22b85a160b7f14
 /windows-start-guide/preparation:
-  en: 3cea7a3879a89d59
-  zh: 478af0a2a99c299c
+  en: 6c0f1055c0397317
+  zh: c013f9f3a4ae1fb2
 /windows-start-guide/build:
   en: 76a79edb78751c5c
   zh: e9a980b60f289aa2
 /windows-start-guide/start:
-  en: 486c101c4dfaa469
-  zh: 41da5b1ac11e8b04
+  en: c7df67aad0665a98
+  zh: ebb05f676b379df1
 /windows-start-guide/windows-command-sandbox:
   en: 7fdaec99b4d8aca3
   zh: da073fa2d6c4fd04

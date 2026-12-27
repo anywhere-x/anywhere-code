@@ -2,23 +2,16 @@
 
 [English](windows-start-guide.md) | 中文
 
-本指南适用于 Windows x64 上的桌面源码开发。Electron 桌面程序自行分配本机端口，依次启动 Anywhere Engine 和产品后端，再打开前端页面。
+本指南适用于 Windows x64 上的桌面源码开发。Electron 桌面程序自行分配本机端口，启动产品后端（本机引擎由后端自己启动），再打开前端页面。
 
 <a id="preparation"></a>
 
 ## 准备
 
-使用 PowerShell 5.1 或更新版本、Node.js x64 22.13 及以上的 22.x 版本或 24 及以上版本、npm，以及引擎仓锁定的 Rust 工具链。将 `anywhere-code` 和 `anywhere-harness` 检出到同一父目录。先在引擎仓构建原生交付所需的资源和两个 Rust 程序，产品的 SDK 按 `@anywhere-x` 包安装，版本和完整性由各包的锁文件固定。
+使用 PowerShell 5.1 或更新版本、Node.js x64 22.13 及以上的 22.x 版本或 24 及以上版本，以及 npm。检出 `anywhere-code`。引擎与设备程序来自 `npm ci` 装入的 `@anywhere-x` 平台包；SDK 同样按 `@anywhere-x` 包安装，版本和完整性由各包的锁文件固定。不需要 Rust 工具链，也不需要同级仓库：只有自己构建平台包时才需要 Rust 工具链，做法见引擎仓的贡献指南。
 
 ```powershell
-Push-Location ..\anywhere-harness
 npm.cmd ci
-npm.cmd run build
-Push-Location packages\engine
-cargo build --locked --bin anywhere-engine --bin anywhere-device
-Pop-Location
-$env:ANYWHERE_ENGINE_BIN = (Resolve-Path 'packages\engine\target\debug\anywhere-engine.exe').Path
-Pop-Location
 ```
 
 <a id="build"></a>
@@ -75,7 +68,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\start.ps1
 ```
 
-脚本从 `ANYWHERE_ENGINE_BIN` 取得引擎路径。本机设备程序 `anywhere-device.exe` 与引擎放在同一目录。
+脚本不指名任何程序。后端经 `@anywhere-x/engine` 解析引擎、经 `@anywhere-x/device` 解析设备程序，并把设备程序的位置告诉引擎。没有环境变量指名它们中的任何一个。
 
 开发数据默认放在当前用户主目录的 `~/.anywhere-code-dev`。可用 `-Data` 或 `ANYWHERE_PRODUCT_DATA_ROOT` 选择独立目录，`-Data` 优先。相对路径从产品仓库根目录解析。
 

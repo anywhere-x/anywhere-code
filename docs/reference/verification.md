@@ -137,7 +137,7 @@ The desktop release package uses `rust-device-runtime/` to provide the Linux Rus
 | File | Contents |
 |---|---|
 | `rust-device-runtime/linux-x64-glibc.tar.gz` | Exactly two members: `bin/anywhere-device` (executable bit kept) and the producer's own v1 `manifest.json` |
-| `rust-device-runtime/linux-x64-glibc.json` | Outer manifest: `schemaVersion:1`, `profile:"rust-device"`, `target`, `platform`, `arch`, `archive`, `sha256` (of the archive), `minimumGlibc:"2.28"`, `devicePath:"bin/anywhere-device"`, `deviceVersion`, `deviceSha256`, `protocolVersion:11`, `contractDigest` |
+| `rust-device-runtime/linux-x64-glibc.json` | Outer manifest: `schemaVersion:1`, `profile:"rust-device"`, `target`, `platform`, `arch`, `archive`, `sha256` (of the archive), `minimumGlibc:"2.28"`, `devicePath:"bin/anywhere-device"`, `deviceVersion`, `deviceSha256`, `protocolVersion`, `localIpcVersion` (the two versions; no digest) |
 
 The executor in the artifact is fixed at `bin/anywhere-device`; the installer resolves that path from the verified installation root. The installation identity is the SHA-256 of the whole archive. `tar` writes host metadata such as file times, which may change the archive digest. When the executable bytes are identical, `deviceSha256` is identical.
 
@@ -149,17 +149,16 @@ The read entry `readRustDeviceArtifact(directory, { verify, expectedProtocol })`
 
 | Error code | Meaning | Existing route mapping |
 |---|---|---|
-| `SSH_DEVICE_ARTIFACT_UNAVAILABLE` | Missing, wrong shape, archive tampered with, members not exactly two, outer manifest inconsistent with the package, not v11 | 503 / 409, not retryable |
+| `SSH_DEVICE_ARTIFACT_UNAVAILABLE` | Missing, wrong shape, archive tampered with, members not exactly two, outer manifest inconsistent with the package, bytes that do not match their own manifest | 503 / 409, not retryable |
 | `SSH_DEVICE_ARTIFACT_INCOMPATIBLE` | The package is self-consistent, but its protocol does not match this build's declaration | 409, not retryable |
 
-When `expectedProtocol` is not given, only the package's own consistency is verified. Desktop assembly provides the paired protocol digest.
+When `expectedProtocol` is not given, only the package's own consistency is verified. Desktop assembly provides the protocol identity this build declares, which is its two version numbers, read from the protocol package this checkout installed.
 
 ```sh
 # 默认套件：仅夹具，无外部依赖
 npm --prefix desktop run test:package
-# 真产物：须显式给出已验证的 linux/x64 输入与本构建声明的协议摘要；缺任一项即失败，不静默跳过
+# 真产物：须显式给出已验证的 linux/x64 输入；缺失即失败，不静默跳过。期望的协议从本检出已安装的协议包读出，没有摘要要调用方提供
 ANYWHERE_DEVICE_LINUX_STAGING=/absolute/path/to/staging \
-ANYWHERE_DEVICE_CONTRACT=<64 位小写十六进制 v11 摘要> \
   npm --prefix desktop run test:rust-device-runtime-real
 ```
 
@@ -175,7 +174,7 @@ For SSH installation, device management, connection-info sharing and manually co
 
 `ssh-device-runtime-storage.test.ts` checks the data root and private storage permissions. `ssh-device-transport.rust-upload.test.ts` verifies the Rust artifact upload flow sent by the product, and `ssh-device-transport.rust-manual.test.ts` verifies how an SSH session with the fixed fingerprint invokes the install, start and stop commands. The shell and permission cases of these two SSH test files can run on an ordinary user's Linux or macOS host. The Linux fixture uses GNU `stat` and `sha256sum` directly. The file permissions, execution isolation and management transactions of the native Device are verified by the engine repository. The target platform of the product installation chain is Linux x86_64 GNU, which needs the paired Rust installation archive. Ordinary installation and start / stop usually do not require the systemd user manager.
 
-The HTTPS installation and device status verify, with the product SDK's contract, the device capabilities reported by the engine, the case of the same v11 but a different digest, and the actual directory read after a same-origin installation. The macOS package self-check starts the bundled macOS Rust Device and checks native HTTPS sharing, repeated import, directory reads and the built-in engine device state through a temporary certificate and token. The bundled Linux archive is checked on macOS for the artifact digest and protocol, and on Linux x64 is verified for execution by a separate archive smoke test.
+The HTTPS installation and device status verify, with the product SDK's contract, the device capabilities reported by the engine, the case of a Runtime of another protocol version, and the actual directory read after a same-origin installation. The macOS package self-check starts the bundled macOS Rust Device and checks native HTTPS sharing, repeated import, directory reads and the built-in engine device state through a temporary certificate and token. The bundled Linux archive is checked on macOS for the artifact digest and protocol, and on Linux x64 is verified for execution by a separate archive smoke test.
 
 ### Rust verification of device-share import
 

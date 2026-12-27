@@ -10,7 +10,7 @@
 
 在设备设置里点击「添加设备」，选择「通过 SSH 安装」。填写 SSH 主机和用户名，核对主机指纹并输入密码。Anywhere 安装 Runtime、生成凭据并保存 SSH 管理记录。服务可以从设备卡片启动。SSH 默认端口为 `22`，HTTPS 默认端口为 `9443`，数据根默认是 `~/.anywhere-code/device-ws`。在「高级设置」可更改这些值。
 
-Anywhere 用 SSH 账号的现有权限创建或使用数据根。数据根的访问权限由 Linux 服务器管理。程序、安装状态、证书和私钥存放在数据根的 `.anywhere-device-runtime/` 下。Anywhere 创建私有安装目录时使用 `0700`，私钥使用 `0600`。普通安装和启动使用可登录的 Linux x64 非 root 账号、glibc 2.28 或更新版本、OpenSSL 及常用 Linux 工具。安装器使用与当前引擎和 SDK 的契约摘要匹配的 Linux Runtime 归档。
+Anywhere 用 SSH 账号的现有权限创建或使用数据根。数据根的访问权限由 Linux 服务器管理。程序、安装状态、证书和私钥存放在数据根的 `.anywhere-device-runtime/` 下。Anywhere 创建私有安装目录时使用 `0700`，私钥使用 `0600`。普通安装和启动使用可登录的 Linux x64 非 root 账号、glibc 2.28 或更新版本、OpenSSL 及常用 Linux 工具。安装器使用协议版本与本构建声明配对的 Linux Runtime 归档（`protocol_version` 与 `local_ipc_version`）。
 
 安装完成后，Rust Device 保持停止，等待从设备卡片显式启动。选择产品和引擎都能访问的空闲 HTTPS 端口。若安装目录、设备身份或端口发生冲突，Anywhere 会拒绝安装并保留已有文件。旧设备记录不提供原位转换或自动重装。
 

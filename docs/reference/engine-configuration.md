@@ -10,7 +10,7 @@ English | [中文](engine-configuration.zh.md)
 ## Direct product device calls and Terminal
 
 The product obtains a unified `Device` through `connectProductDevice()`; files, directory facts, Git, workspace resource scanning and the interactive terminal all use the same set of methods.
-For a local device the connection factory creates the in-process `LocalDevice` from `@anywhere-x/device-runtime`; for a remote device it creates the HTTP `DeviceClient` from `@anywhere-x/engine-sdk`.
+For a local device the connection factory creates the in-process `LocalDevice` from `@anywhere-x/engine-sdk`; for a remote device it creates the HTTP `DeviceClient` from `@anywhere-x/engine-sdk`.
 Both follow the same device protocol, and the HTTP Runtime reuses the LocalDevice implementation. Local product operations need no loopback HTTP and do not require the agent engine to be online.
 Observation and stopping of an agent's background processes still go through the engine and verify ownership by `(session_id, agent_id, process_id)`; interactive-terminal records are never used as a substitute.
 

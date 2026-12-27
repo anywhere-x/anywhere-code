@@ -157,7 +157,7 @@ npm --prefix backend test -- src/routes/devices.ssh.test.ts src/services/ssh-dev
 | 文件 | 内容 |
 |---|---|
 | `rust-device-runtime/linux-x64-glibc.tar.gz` | 恰好两个成员：`bin/anywhere-device`（保留执行位）与生产方自己的 v1 `manifest.json` |
-| `rust-device-runtime/linux-x64-glibc.json` | 外层清单：`schemaVersion:1`、`profile:"rust-device"`、`target`、`platform`、`arch`、`archive`、`sha256`（归档）、`minimumGlibc:"2.28"`、`devicePath:"bin/anywhere-device"`、`deviceVersion`、`deviceSha256`、`protocolVersion:11`、`contractDigest` |
+| `rust-device-runtime/linux-x64-glibc.json` | 外层清单：`schemaVersion:1`、`profile:"rust-device"`、`target`、`platform`、`arch`、`archive`、`sha256`（归档）、`minimumGlibc:"2.28"`、`devicePath:"bin/anywhere-device"`、`deviceVersion`、`deviceSha256`、`protocolVersion`、`localIpcVersion`（两个版本号；不写摘要） |
 
 制品中的执行器固定在 `bin/anywhere-device`，安装器从已校验的安装根解析该路径。安装身份取整个归档的 SHA-256。`tar` 会写入文件时间等宿主元数据，可能改变归档摘要。可执行文件字节一致时，`deviceSha256` 一致。
 
@@ -169,17 +169,16 @@ macOS 和 Windows 的正式发布打包都必须携带配对的 Rust Linux Devic
 
 | 错误码 | 含义 | 既有路由映射 |
 |---|---|---|
-| `SSH_DEVICE_ARTIFACT_UNAVAILABLE` | 缺失、形状不符、归档被改、成员不是恰好两个、外层清单与包内不一致、非 v11 | 503 / 409，不可重试 |
+| `SSH_DEVICE_ARTIFACT_UNAVAILABLE` | 缺失、形状不符、归档被改、成员不是恰好两个、外层清单与包内不一致、字节与自身清单不符 | 503 / 409，不可重试 |
 | `SSH_DEVICE_ARTIFACT_INCOMPATIBLE` | 包自洽，但协议与本构建声明不符 | 409，不可重试 |
 
-未给出 `expectedProtocol` 时只验证包自身的一致性。桌面装配会提供配对的协议摘要。
+未给出 `expectedProtocol` 时只验证包自身的一致性。桌面装配会提供本构建声明的协议身份，即它的两个版本号，从本检出已安装的协议包读出。
 
 ```sh
 # 默认套件：仅夹具，无外部依赖
 npm --prefix desktop run test:package
-# 真产物：须显式给出已验证的 linux/x64 输入与本构建声明的协议摘要；缺任一项即失败，不静默跳过
+# 真产物：须显式给出已验证的 linux/x64 输入；缺失即失败，不静默跳过。期望的协议从本检出已安装的协议包读出，没有摘要要调用方提供
 ANYWHERE_DEVICE_LINUX_STAGING=/absolute/path/to/staging \
-ANYWHERE_DEVICE_CONTRACT=<64 位小写十六进制 v11 摘要> \
   npm --prefix desktop run test:rust-device-runtime-real
 ```
 
@@ -197,7 +196,7 @@ SSH 安装、设备管理、连接信息分享和手工配置 CA 见 [HTTPS 设�
 
 `ssh-device-runtime-storage.test.ts` 核对数据根和私有存储权限。`ssh-device-transport.rust-upload.test.ts` 验证产品发送的 Rust 制品上传流程，`ssh-device-transport.rust-manual.test.ts` 验证固定指纹的 SSH 会话如何调用安装、启动和停止命令。这两个 SSH 测试文件的 Shell 和权限用例可在普通用户的 Linux 或 macOS 宿主执行。Linux 夹具直接使用 GNU `stat` 和 `sha256sum`。原生 Device 的文件权限、执行隔离与管理事务由引擎仓验证。产品安装链的目标平台为 Linux x86_64 GNU，需配对的 Rust 安装归档。通常安装和启停不要求 systemd 用户管理器。
 
-HTTPS 安装和设备状态用产品 SDK 的契约验证引擎回报的设备能力，核对同为 v11 但摘要不同的情形，以及同源版本安装后的实际目录读取。macOS 包自检启动随包的 macOS Rust Device，通过临时证书和令牌检查原生 HTTPS 分享、重复导入、目录读取和内置引擎设备状态。随包 Linux 归档在 macOS 上核对制品摘要与协议，在 Linux x64 上通过单独的归档 smoke 验证执行。
+HTTPS 安装和设备状态用产品 SDK 的契约验证引擎回报的设备能力，核对协议版本不同的 Runtime 被拒绝的情形，以及同源版本安装后的实际目录读取。macOS 包自检启动随包的 macOS Rust Device，通过临时证书和令牌检查原生 HTTPS 分享、重复导入、目录读取和内置引擎设备状态。随包 Linux 归档在 macOS 上核对制品摘要与协议，在 Linux x64 上通过单独的归档 smoke 验证执行。
 
 <a id="rust-verification-of-device-share-import"></a>
 

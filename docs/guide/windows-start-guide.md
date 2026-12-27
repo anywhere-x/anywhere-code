@@ -2,21 +2,14 @@
 
 English | [中文](windows-start-guide.zh.md)
 
-This guide applies to desktop source development on Windows x64. The Electron desktop program allocates local ports on its own, starts Anywhere Engine and the product backend in turn, and then opens the frontend page.
+This guide applies to desktop source development on Windows x64. The Electron desktop program allocates local ports on its own, starts the product backend (which starts this machine's engine itself), and then opens the frontend page.
 
 ## Preparation
 
-Use PowerShell 5.1 or later, Node.js x64 in version 22.x at 22.13 or later or version 24 or later, npm, and the Rust toolchain pinned by the engine repository. Check out `anywhere-code` and `anywhere-harness` into the same parent directory. First build, in the engine repository, the resources required for native delivery and the two Rust programs; The product's SDK is installed as the `@anywhere-x` packages; each package's lockfile pins the version and integrity.
+Use PowerShell 5.1 or later, Node.js x64 in version 22.x at 22.13 or later or version 24 or later, and npm. Check out `anywhere-code`. The engine and the Device come from the `@anywhere-x` platform packages that `npm ci` installs; the SDK is installed as `@anywhere-x` packages too, and each lockfile pins the version and integrity. No Rust toolchain is needed, and no sibling checkout: the Rust toolchain is needed only to build the platform packages yourself, which the engine repository's contributing guide describes.
 
 ```powershell
-Push-Location ..\anywhere-harness
 npm.cmd ci
-npm.cmd run build
-Push-Location packages\engine
-cargo build --locked --bin anywhere-engine --bin anywhere-device
-Pop-Location
-$env:ANYWHERE_ENGINE_BIN = (Resolve-Path 'packages\engine\target\debug\anywhere-engine.exe').Path
-Pop-Location
 ```
 
 ## Build
@@ -69,7 +62,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\start.ps1
 ```
 
-The script takes the engine path from `ANYWHERE_ENGINE_BIN`. The local device program `anywhere-device.exe` is placed in the same directory as the engine.
+The script names no program. The backend resolves the engine through `@anywhere-x/engine` and the Device through `@anywhere-x/device`, and tells the engine where the Device is. No environment variable names either.
 
 Development data lives in `~/.anywhere-code-dev` under the current user's home directory by default. `-Data` or `ANYWHERE_PRODUCT_DATA_ROOT` can select a separate directory; `-Data` takes precedence. Relative paths are resolved from the product repository root.
 
