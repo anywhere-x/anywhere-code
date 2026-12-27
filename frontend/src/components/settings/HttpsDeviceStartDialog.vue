@@ -160,6 +160,9 @@ function failureMessage(cause: unknown, fallback: string): string {
     case "DEVICE_SETTINGS_CHANGED": return t("settings.devices.ssh.changed");
     case "HTTPS_UPGRADE_ENGINE_UNVERIFIED": return t("settings.devices.httpsUpgrade.engineUnverified");
     case "HTTPS_UPGRADE_DIRECTORY_UNAVAILABLE": return t("settings.devices.httpsUpgrade.directoryUnavailable");
+    // The saved record, not the host: it cannot name the package on the device, so no amount of checking the
+    // connection or re-entering the password can change the answer.
+    case "HTTPS_UPGRADE_RECORD_DAMAGED": return t("settings.devices.httpsUpgrade.recordDamaged");
     case "HTTPS_START_HOST_DENIED": return t("settings.devices.httpsInstall.hostDenied");
     case "HTTPS_START_ENDPOINT_CHANGED": return t("settings.devices.httpsStart.endpointChanged");
     case "SSH_DEVICE_INSTALL_CONFLICT": return t("settings.devices.httpsStart.installConflict");

@@ -994,6 +994,7 @@ const zhCN = {
   "settings.devices.httpsUpgrade.recoveryRequired": "Runtime 更新未能自动恢复，已回滚到原版本。请再次尝试更新。",
   "settings.devices.httpsUpgrade.dependencies": "目标机上的其他 systemd 服务依赖此 Runtime，或其自动启动由其他配置管理。请先停止依赖它的服务，再重新更新。",
   "settings.devices.httpsUpgrade.tokenUnavailable": "无法验证此设备已保存的令牌。请检查设备设置后重试。",
+  "settings.devices.httpsUpgrade.recordDamaged": "Anywhere 保存的这台设备的安装记录已损坏，无法原地启动或更新这个 Runtime。这不是 SSH 连接或密码的问题，重试没有用。请在卡片菜单选「卸载 Runtime」后重新安装；如果菜单里没有这一项，就选「删除设备」后重新安装。设备上的数据不会受影响。",
   "settings.devices.httpsInstall.usingEngine": "用于验证的引擎：{name}",
   "settings.devices.httpsInstall.engine": "用于验证的引擎",
   "settings.devices.httpsInstall.chooseEngine": "请先选择可用的引擎。",

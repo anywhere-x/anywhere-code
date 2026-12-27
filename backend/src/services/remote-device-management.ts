@@ -205,10 +205,14 @@ interface RustDeviceArtifactLike {
   archive?: string;
 }
 
+/**
+ * The package an upgrade leaves, by the two digests every management script names it with. That is all the
+ * host is told about it, so that is all this carries: the protocol version of the package being left was
+ * never sent and never read here, and an installation from before Runtimes were paired has none to give.
+ */
 export interface RustManualPreviousArtifact {
   artifactDigest: string;
   deviceSha256: string;
-  protocolVersion: number;
 }
 
 export type RustManualUpgradeReceipt = { running: false } | { running: true; proof: RustManualRuntimeProof };
@@ -803,8 +807,7 @@ function readSwitched(stdout: string, artifact: RustDeviceArtifactLike, diagnosi
 export async function upgradeRuntime(run: RemoteScriptRunner, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget,
   previous: RustManualPreviousArtifact, credential: RustManualRuntimeCredential): Promise<RustManualUpgradeReceipt> {
   const checked = checkedTarget(target);
-  if (!isDigest(previous?.artifactDigest) || !isDigest(previous?.deviceSha256)
-    || !Number.isInteger(previous.protocolVersion) || previous.protocolVersion < 1) {
+  if (!isDigest(previous?.artifactDigest) || !isDigest(previous?.deviceSha256)) {
     return sshDeviceError("INVALID_ARGUMENT", "The saved Runtime package identity is invalid", 400);
   }
   if (!isDigest(artifact?.digest) || !isDigest(artifact?.deviceSha256)) {

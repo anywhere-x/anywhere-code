@@ -1076,6 +1076,7 @@ const en = {
   "settings.devices.httpsUpgrade.recoveryRequired": "The Runtime could not recover automatically after the update and was rolled back to the previous version. Try the update again.",
   "settings.devices.httpsUpgrade.dependencies": "Other systemd services depend on this Runtime, or its automatic startup is managed separately. Stop the services that depend on it, then update again.",
   "settings.devices.httpsUpgrade.tokenUnavailable": "The saved device token could not be verified. Check the device settings and try again.",
+  "settings.devices.httpsUpgrade.recordDamaged": "The installation record Anywhere saved for this device is damaged, so this Runtime can't be started or updated in place. This is not an SSH connection or password problem, and retrying won't help. Choose \"Uninstall Runtime\" in the card menu, then install it again; if that item is missing, choose \"Delete device\" and install it again. The data on the device is not affected.",
   "settings.devices.httpsInstall.usingEngine": "Engine for verification: {name}",
   "settings.devices.httpsInstall.engine": "Engine for verification",
   "settings.devices.httpsInstall.chooseEngine": "Select an available engine before installing.",

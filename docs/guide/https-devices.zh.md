@@ -22,6 +22,8 @@ Anywhere 用 SSH 账号的现有权限创建或使用数据根。数据根的访
 
 「停止 Runtime」结束当前实例，影响使用它的终端和任务。「更新 Runtime」通过 SSH 核对并替换程序包，沿用设备身份、安装位置和凭据。正在运行的设备会重启并通过 HTTPS 核验，停机更新会保留停止状态。「在 Anywhere 中停用」只影响 Anywhere 使用该设备。
 
+在 Runtime 按协议版本配对之前安装的 Runtime，可以像其他 Runtime 一样原地更新。它的设备记录带有程序包的两个摘要，没有协议版本；正因为缺这个版本，Runtime 才报告协议不兼容，更新会写入新程序包的版本。如果 Anywhere 报告的是安装记录已损坏，则无法原地启动或更新该 Runtime，检查 SSH 连接或密码都不会改变这一点。请在卡片菜单选「卸载 Runtime」后重新安装设备；没有这一项时，选「删除设备」后重新安装。两者都不会删除设备上的数据。
+
 通过产品安装的设备由手动管理入口启动，不注册 systemd 服务或开机自启。文件原语和获准的无沙箱命令使用设备进程当前 Linux 账号的权限。需要账户级隔离时，使用独立 Linux 账号。Linux 原生验收见 [验证说明](../reference/verification.zh.md#https-device-installation-and-verification)。
 
 <a id="certificates-and-tokens"></a>

@@ -115,10 +115,23 @@ export interface HttpsDeviceCreateAccountResult {
   password_remembered?: true;
 }
 
-/** Omit the action for a normal start. */
 /**
  * An uninstall is offered in the same dialog and follows the same confirmation as start, stop and upgrade, so
  * it rides the same request field. It removes the installation rather than changing its state.
+ *
+ * WHAT EACH ACTION NEEDS FROM THE SAVED INSTALLATION RECORD. Every action needs the install location, because
+ * it is where management on the device starts. A start also needs the digest of the archive the device was
+ * installed from, and an upgrade the digest of the executable inside it as well, because the host switches
+ * between two named packages and puts the first back if the second is refused. A stop and an uninstall take
+ * no package from the record: they are carried out by the package this build carries or the device's own
+ * binary.
+ *
+ * An older record is not a damaged one. Since Runtimes were paired by protocol version the installer records
+ * the executable digest and the protocol version alongside the archive digest; before that it recorded the
+ * archive digest alone. No action requires the protocol version: its absence is why such a Runtime is
+ * incompatible, and what its upgrade supplies. A record that carries a malformed value, or that cannot give
+ * an action the digest it needs, is refused before SSH as `HTTPS_UPGRADE_RECORD_DAMAGED` and the Runtime has
+ * to be installed again. That refusal never covers a stop or an uninstall, so the way out it names stays open.
  */
 export type HttpsDeviceRuntimeAction = "upgrade" | "stop" | "uninstall";
 

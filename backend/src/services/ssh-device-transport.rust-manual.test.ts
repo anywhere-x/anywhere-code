@@ -63,7 +63,7 @@ const requestArtifact: RustDeviceArtifact = {
   archive: "", digest: "a".repeat(64), minimumGlibc: "2.28",
   devicePath: "bin/anywhere-device", deviceSha256: "b".repeat(64),
 };
-const previousArtifact = { artifactDigest: "e".repeat(64), deviceSha256: "f".repeat(64), protocolVersion: DEVICE_PROTOCOL_VERSION };
+const previousArtifact = { artifactDigest: "e".repeat(64), deviceSha256: "f".repeat(64) };
 
 const scratches = new Set<string>();
 const servers: Array<{ server: Server; sockets: Set<Connection> }> = [];

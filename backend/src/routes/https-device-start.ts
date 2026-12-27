@@ -41,6 +41,13 @@ const changed = () => new StartError("DEVICE_SETTINGS_CHANGED", 409, "The saved 
 const endpointChanged = () => new StartError("HTTPS_START_ENDPOINT_CHANGED", 409, "Use the original HTTPS address of the installed Device Runtime without a route prefix");
 const unsupported = () => new StartError("HTTPS_START_UNSUPPORTED", 409, "Only enabled HTTPS runtimes installed through Anywhere support SSH management");
 const unreachable = () => new StartError("HTTPS_START_UNREACHABLE", 502, "The selected Engine could not reach and verify the HTTPS Device Runtime after SSH start", true);
+/**
+ * The saved installation record names a package that cannot be managed. Every management script on the device
+ * finds the installed package by digests this record carries, so no action can be carried out, and the
+ * Runtime has to be installed again. Said before SSH, because the answer does not depend on the host.
+ */
+const recordDamaged = () => new StartError("HTTPS_UPGRADE_RECORD_DAMAGED", 409,
+  "The saved installation record is damaged and this Runtime cannot be managed where it is. Uninstall it and install it again");
 
 type Operation = "start" | HttpsDeviceRuntimeAction | "uninstall";
 
@@ -151,26 +158,63 @@ function readTarget(captured: Capture, expectedUpdatedAt?: string) {
   if (!management) throw invalidSavedSsh();
   if (sshHostname(management) !== endpointHost) throw endpointChanged();
   const manual = readManualHttpsRuntimeConfig(config);
-  // The two Rust fields are one declaration. A row that carries either without a complete, well-formed pair is damaged;
-  // a Rust installation is always a manually managed one, so a Rust record without the manual record is damaged too.
+  // Everything above is what lets this device be reached at all: the row, its HTTPS address and the saved SSH
+  // address. No operation is refused for the two records below here, because what they must carry depends on
+  // the operation; `assertOperationSupported` judges each one. Only this is judged for all of them: the
+  // install location is where every management script starts, and a Rust installation is always a manually
+  // managed one, so a Rust record without it, or runtime fields without either, is not an installation any
+  // action could recognise.
   const rust = readRustHttpsRuntimeConfig(config);
-  if (rust === null || (rust && !manual) || (!manual && httpsRuntimeConfigFields.some(field => Object.hasOwn(config, field)))) {
-    throw new StartError("HTTPS_START_INVALID_RECEIPT", 409, "The HTTPS Runtime's saved installation record is invalid");
-  }
+  if (!manual && (rust || httpsRuntimeConfigFields.some(field => Object.hasOwn(config, field)))) throw recordDamaged();
   return { row, endpoint, endpointHost, endpointPort, config, management, manual, rust, snapshot: digest(row) };
 }
 type Target = ReturnType<typeof readTarget>;
 
-function assertOperationSupported(target: Target, operation: Operation): asserts target is Target & {
-  manual: NonNullable<Target["manual"]>;
-  rust: NonNullable<Target["rust"]>;
-} {
-  if (!target.rust || !target.manual) {
+/** A target every operation can be carried out on: an installation with a place to work in. */
+type ManagedTarget = Target & { manual: NonNullable<Target["manual"]> };
+
+/**
+ * Whether this is an installation any operation can be carried out on. The one fact every operation needs from
+ * the saved record is the install location: it is where every management script on the device starts, and
+ * `readTarget` has already refused a record whose location is unreadable. A row without one is not a Rust
+ * installation at all, but one managed by a path that was retired; so is a row that declares no Rust package,
+ * whatever else it records. A Rust installation whose package cannot be read is still one, and is judged by
+ * the operation, because only some operations need the package; see `installedPackageFor`.
+ */
+function assertOperationSupported(target: Target): asserts target is ManagedTarget {
+  // `undefined` is a row that declares no Rust package. `null` is a Rust installation whose package cannot be
+  // read, which is still an installation, and is left for the operation to judge.
+  if (!target.manual || target.rust === undefined) {
     throw new StartError("HTTPS_START_UNSUPPORTED", 409, "SSH management requires a Rust HTTPS Device installed through Anywhere");
   }
-  if (operation === "upgrade" && !target.rust.upgradeIdentity) {
-    throw new StartError("HTTPS_START_UNSUPPORTED", 409, "The saved Rust Runtime has no verified package identity for recovery");
-  }
+}
+
+/**
+ * The package the saved record names, for the one operation that must name it. A start is refused unless the
+ * bundled package is the one the device was installed from. An upgrade must also name the package being left,
+ * because the host switches between two named packages and puts the first back if the second is refused.
+ *
+ * A stop and an uninstall take no package from the record: they are carried out by the package this build
+ * carries or the device's own binary. So they never call this, and stay available for a record whose package
+ * cannot be read. Removing the Runtime is the way out of such a record, and refusing it would leave a device
+ * that can be neither managed nor removed.
+ *
+ * The protocol version is never required. A record that lacks it is a Runtime from before Runtimes were paired
+ * by protocol, which is the state an upgrade exists to fix, and no version is ever made up for it. A record
+ * from before the installer wrote the executable digest is older in the same way; an upgrade is the one thing
+ * it cannot be given for, because that digest cannot be inferred either.
+ */
+function installedPackageFor(target: ManagedTarget, operation: "upgrade"): NonNullable<Target["rust"]> & { deviceSha256: string };
+function installedPackageFor(target: ManagedTarget, operation: "start"): NonNullable<Target["rust"]>;
+/** For a caller that only needs the refusal, whichever of the two operations it is. */
+function installedPackageFor(target: ManagedTarget, operation: "start" | "upgrade"): NonNullable<Target["rust"]>;
+function installedPackageFor(target: ManagedTarget, operation: "start" | "upgrade"): NonNullable<Target["rust"]> {
+  const { rust } = target;
+  // A package the record cannot name is one the host cannot be told to run or to leave. Said before SSH,
+  // because the host cannot change what is saved here. That this is a Rust installation at all, and not a row
+  // managed by a retired path, was settled by `assertOperationSupported`.
+  if (rust === null || rust === undefined || (operation === "upgrade" && !rust.deviceSha256)) throw recordDamaged();
+  return rust;
 }
 
 function savedCa(target: Target): { fingerprint: string; pem: string } {
@@ -410,7 +454,10 @@ export function createHttpsDeviceStartRouter(): Router {
       throw new EngineContextError("ENGINE_CONTEXT_STALE", "The selected Engine connection changed before the device check");
     }
     const target = readTarget(captured, expectedUpdatedAt);
-    assertOperationSupported(target, operation);
+    assertOperationSupported(target);
+    // Judged before the host is asked anything, so a record that cannot name its package is refused here
+    // rather than after a platform check, a connection or a password.
+    if (operation === "start" || operation === "upgrade") installedPackageFor(target, operation);
     savedCa(target);
     prune();
     busy(key, checks.size, maxChecks);
@@ -425,8 +472,7 @@ export function createHttpsDeviceStartRouter(): Router {
       // Only a start needs the local package to be the one the device was installed from. A stop or an
       // uninstall is carried out by the binary already on the device, so a newer bundled package must not
       // block removing or stopping an older installation.
-      const needsInstalledArtifact = operation !== "upgrade" && operation !== "uninstall" && operation !== "stop";
-      const artifact = await rustArtifactFor(platform, needsInstalledArtifact ? target.rust.artifactDigest : undefined);
+      const artifact = await rustArtifactFor(platform, operation === "start" ? installedPackageFor(target, "start").artifactDigest : undefined);
       const upgradeArtifact = operation === "upgrade" ? { digest: artifact.digest, deviceSha256: artifact.deviceSha256 } : undefined;
       await assertTargetCurrent(captured, target);
       const confirmation: Confirmation = { id: randomUUID(), engine: captured.engine, snapshot: target.snapshot,
@@ -451,7 +497,10 @@ export function createHttpsDeviceStartRouter(): Router {
     const captured = capture(body), { key } = captured;
     await captured.assertCurrent();
     const target = readTarget(captured);
-    assertOperationSupported(target, operation);
+    assertOperationSupported(target);
+    // The same judgement the host check made, repeated on this request: the record may have changed in between,
+    // and it is read before a password is asked for or a connection is opened.
+    if (operation === "start" || operation === "upgrade") installedPackageFor(target, operation);
     const { row, manual } = target;
     // A remembered password stands in for an omitted one, for the saved account this device is managed through.
     const account: SshDeviceAddress = { host: target.management.host, port: target.management.port, username: target.management.username };
@@ -486,9 +535,8 @@ export function createHttpsDeviceStartRouter(): Router {
         const platform = await sshOperation(assertSshDeviceHost, "SSH_DEVICE_UNSUPPORTED");
         const upgradeArtifact = confirmation.upgradeArtifact;
         if (operation === "upgrade" && !upgradeArtifact) throw expired();
-        const needsInstalledArtifact = operation !== "upgrade" && operation !== "uninstall" && operation !== "stop";
         const rustTarget = await rustArtifactFor(platform,
-          operation === "upgrade" ? upgradeArtifact?.digest : needsInstalledArtifact ? target.rust.artifactDigest : undefined);
+          operation === "upgrade" ? upgradeArtifact?.digest : operation === "start" ? installedPackageFor(target, "start").artifactDigest : undefined);
         if (upgradeArtifact && rustTarget.deviceSha256 !== upgradeArtifact.deviceSha256) {
           throw new StartError("SSH_DEVICE_RUNTIME_ARTIFACT_MISMATCH", 409,
             "The bundled Rust Device executable changed after host confirmation. Check the host again", false);
@@ -522,15 +570,16 @@ export function createHttpsDeviceStartRouter(): Router {
           }
           rustInstance = proof.runtimeInstanceId;
         } else if (operation === "upgrade") {
-          const previous = target.rust.upgradeIdentity;
-          if (!previous) throw unsupported();
+          // The package being left, by the two digests the host switches on. The protocol version is not passed
+          // on: the host never reads it, and a record from before pairing has none.
+          const { artifactDigest, deviceSha256 } = installedPackageFor(target, "upgrade");
+          const previous = { artifactDigest, deviceSha256 };
           await sshOperation(() => target.management.username === "root"
             ? uploadRustRuntime(ssh, rustTarget, { acceptRootRisk: true })
             : uploadRustRuntime(ssh, rustTarget), fallback);
           await fence();
-          const result = await sshOperation(() => upgradeRustManualHttpsRuntime(ssh, rustTarget, config, {
-            artifactDigest: target.rust.artifactDigest, ...previous,
-          }, runtimeCredential(detail, ca)), fallback);
+          const result = await sshOperation(() => upgradeRustManualHttpsRuntime(ssh, rustTarget, config,
+            previous, runtimeCredential(detail, ca)), fallback);
           upgrade = { artifact: rustTarget, running: result.running };
           if (result.running) rustInstance = result.proof.runtimeInstanceId;
         } else if (operation === "uninstall") {

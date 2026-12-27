@@ -41,28 +41,59 @@ export const httpsRuntimeConfigFields = ["https_runtime_mode", "https_install_ro
  */
 export type HttpsRuntimeImplementation = "rust";
 
-/** A saved Rust installation record, when the row carries one. */
+/**
+ * A saved Rust installation record, when the row carries one that is not damaged.
+ *
+ * THE THREE STATES. `undefined` is a released Node row: no Rust declaration at all. `null` is a damaged
+ * declaration: the implementation is not `rust`, or a value the record carries that is malformed. Anything
+ * else is a sound record, and each optional fact is present exactly when an installer wrote it.
+ *
+ * WHY AN ABSENT FACT IS NOT DAMAGE. Three installer generations are in use, each a prefix of the next. The
+ * first recorded the archive digest alone. The second (`393cd52`) added the executable digest and paired the
+ * Runtime by a contract digest. The third (`6827bdc`) replaced that contract digest with the protocol version
+ * the Runtime speaks, and every upgrade since writes one. A record from an earlier generation is older, not
+ * broken. The distinction matters because the two have opposite remedies: damage is fixed by installing
+ * again, an older Runtime by upgrading it. Reading "older" as "damaged" refused those devices the one action
+ * that fixes them. A malformed value is still damage, since the installer never wrote one; a value that was
+ * simply not recorded yet is not. The retired contract digest is not read at all.
+ *
+ * WHAT IS NEVER DONE. No absent fact is filled in with a guess. A protocol version is not made up for a
+ * record that lacks one; a caller that needs a fact asks for it and treats its absence as its own state.
+ */
 export interface RustHttpsRuntimeConfig {
   implementation: "rust";
+  /** The archive the device was installed from. Every Rust declaration has one; a start compares the bundled
+   * package with it, which is how a device is run by the package it was installed from. */
   artifactDigest: string;
-  /** Both values are recorded together by the installer. The protocol version is what a later
-   * upgrade must still match: a Runtime is paired by the protocol it speaks, not by a contract digest. */
-  upgradeIdentity?: { deviceSha256: string; protocolVersion: number };
+  /** The executable inside that archive, as the installer hashed it. Recorded since `6827bdc`. An upgrade
+   * names the package being left by both digests, so it is the one action that cannot do without this. */
+  deviceSha256?: string;
+  /** Recorded since Runtimes were paired by protocol version, and by every upgrade since. Its absence on a
+   * record that carries the executable digest is what makes that Runtime incompatible, and the upgrade
+   * supplies one. */
+  protocolVersion?: number;
 }
 
-/** Absence identifies a released Node row. A partial or malformed Rust declaration is damaged. */
+/**
+ * Read the Rust installation record of a device row. The three states are those of `RustHttpsRuntimeConfig`.
+ * A record that declares none of the Rust fields is a released Node row.
+ */
 export function readRustHttpsRuntimeConfig(config: Record<string, unknown>): RustHttpsRuntimeConfig | null | undefined {
-  const hasRuntime = ["https_runtime_implementation", "https_runtime_artifact_digest"].some(field => Object.hasOwn(config, field));
-  const hasUpgradeIdentity = ["https_runtime_device_sha256", "https_runtime_protocol_version"].some(field => Object.hasOwn(config, field));
-  if (!hasRuntime && !hasUpgradeIdentity) return undefined;
+  const declares = (field: typeof httpsRuntimeConfigFields[number]): boolean => Object.hasOwn(config, field);
+  if (!declares("https_runtime_implementation") && !declares("https_runtime_artifact_digest")
+      && !declares("https_runtime_device_sha256") && !declares("https_runtime_protocol_version")) return undefined;
   const { https_runtime_implementation: implementation, https_runtime_artifact_digest: artifactDigest,
     https_runtime_device_sha256: deviceSha256, https_runtime_protocol_version: protocolVersion } = config;
   const digest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  // What a Rust declaration must carry to name a package at all.
   if (implementation !== "rust" || !digest(artifactDigest)) return null;
-  if (!hasUpgradeIdentity) return { implementation, artifactDigest };
+  // What it carries only when a later installer wrote it. Absent is older; present and malformed is damaged.
+  if (deviceSha256 !== undefined && !digest(deviceSha256)) return null;
   // A protocol version is a positive whole number; it is not a hash and is never formatted as one.
-  if (!digest(deviceSha256) || !Number.isInteger(protocolVersion) || (protocolVersion as number) < 1) return null;
-  return { implementation, artifactDigest, upgradeIdentity: { deviceSha256, protocolVersion: protocolVersion as number } };
+  if (protocolVersion !== undefined && (!Number.isInteger(protocolVersion) || (protocolVersion as number) < 1)) return null;
+  return { implementation, artifactDigest,
+    ...(deviceSha256 === undefined ? {} : { deviceSha256 }),
+    ...(protocolVersion === undefined ? {} : { protocolVersion: protocolVersion as number }) };
 }
 
 /** The Anywhere installer issues exactly one self-signed CA per Runtime. */

@@ -18,6 +18,8 @@ The device card shows the HTTPS probe status. "Start" uses the SSH address and h
 
 "Stop Runtime" ends the current instance and affects the terminals and tasks using it. "Update Runtime" verifies and replaces the package over SSH, carrying over the device identity, installation location and credentials. A running device restarts and is verified over HTTPS; an offline update keeps the stopped state. "Disable in Anywhere" only affects Anywhere's use of the device.
 
+A Runtime installed before Runtimes were paired by protocol version is updated in place like any other. Its device record carries both package digests and no protocol version; that absence is why the Runtime reports an incompatible protocol, and the update writes the version of the new package. When Anywhere reports instead that the installation record is damaged, the Runtime cannot be started or updated where it is, and checking the SSH connection or the password will not change that. Choose "Uninstall Runtime" in the card menu and install the device again; when that item is not offered, choose "Delete device" and install it again. Neither removes the data on the device.
+
 Devices installed through the product are started by a manual management entry point and register no systemd service or boot-time autostart. File primitives and approved unsandboxed commands use the permissions of the device process's current Linux account. When account-level isolation is required, use a dedicated Linux account. For native Linux acceptance, see the [verification notes](../reference/verification.md#https-device-installation-and-verification).
 
 ## Certificates and tokens
