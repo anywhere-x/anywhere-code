@@ -288,7 +288,7 @@ node frontend/tests/run.mjs fileTreeLifecycle.test.ts fileViewerMetadata.test.ts
 
 `browserProjection.test.ts` 通过真实桌面客户端与延迟 IPC 回执，覆盖关闭／复用 guest 后旧 intent、快照与创建 ACK 不得恢复旧 tabId，同 generation 的实时状态／租约不被旧快照覆盖，以及并发快照和账号围栏。`desktop/test/browser-tabs.test.ts` 覆盖首次目标尚未提交时物理 guest 失效仍保留初始链接；已有文档的后续导航继续只恢复实际观察到的页面。原生 `test:workbench-layout` 还验证真实 Markdown 网页链接从零页／多页打开、原生文档 URL／标题／内容与 UI 标签身份一致，以及逐页关闭和末页收起。
 
-`desktop test` 的浏览器 guest／MCP 契约入口验证多页面所有权、单一 `js` 工具、关闭后旧 tabId 和 generation 拒绝；`backend` 默认的 `browser-guide-skill.test.ts` 与 `engine-session-context.test.ts` 验证工具与技能说明匹配及真实产品会话绑定。原生运行时检查沿用现有隔离 Electron 入口：
+`desktop test` 的浏览器 guest／MCP 契约入口验证多页面所有权、单一 `use` 工具、关闭后旧 tabId 和 generation 拒绝；`backend` 默认的 `browser-guide-skill.test.ts` 与 `engine-session-context.test.ts` 验证工具与技能说明匹配及真实产品会话绑定。原生运行时检查沿用现有隔离 Electron 入口：
 
 ```sh
 npm --prefix desktop run build
@@ -309,7 +309,7 @@ npm --prefix desktop run test:terminal-surface
 
 `test:workbench-layout` 运行真实 ChatView、隔离 API fixture 与生产 Main／guest，覆盖浅深主题和窄／宽窗口、双 FileViewer／双会话记忆、树收起按钮迁移、真实拖排、重命名及刷新、浏览器跨 renderer 恢复和 fresh Main 不造旧页。默认未打开验收覆盖新会话首挂载、真实文档刷新，以及已展开 A 切到没有布局记录的新 B：三种场景均须右侧 `aria-expanded="false"`、工作台标签数为 0、含隐藏项在内的 panel DOM 数为 0、该会话 Storage 中持久化的 panels 数为 0；用户明确展开后才创建唯一的真实 New tab。终端部分只覆盖目录选择与标签生命周期，不启动用户 shell。`test:terminal-surface` 使用本轮独立源码 Vite、模拟终端 API 和真实 xterm，覆盖工作目录选择、明暗背景、底部像素、fit／resize、双实例、输入与 trusted wheel。两者自行创建并清理临时 profile／服务，不使用 9001／9002 或真实产品数据库。
 
-浏览器自适应视口的默认组件回归为 `frontend/tests/browserSurfaceLayout.test.ts`（由 `frontend test` 自动发现），覆盖持续 resize、隐藏／激活、fixed 与 fill 及租约边界。额外原生几何回归可直接运行 `node desktop/test/run-browser-app.cjs browser-layout.electron.cjs`：使用独立源码 Vite 和真实 webview，不重建共享产物、不依赖 Playwright，检查宿主／guest 内实际尺寸、跨页自适应和 fixed／persistent 隔离。该文件同时保留原有 Playwright blank-window 启动模式。
+浏览器自适应视口的默认组件回归为 `frontend/tests/browserSurfaceLayout.test.ts`（由 `frontend test` 自动发现），覆盖持续 resize、隐藏／激活、fixed 与 fill 及租约边界。
 
 图文标注新增默认测试 `browserAnnotations.test.ts`、`browserAnnotationImage.test.ts` 和网页图标投影测试 `browserGuestFaviconState.test.ts`，由 `frontend test` 自动发现。标注以稳定 UUID 关联 Tag 与截图；发送准备完成后对实际解码字节计算 SHA-256，并将 `<digest>.png/.jpg` basename、附件序号、评论和页面来源写入用户正文，与引擎 `[Image file: .../<digest>.<ext>]` 明确对应。此契约基于当前引擎按原始字节落盘，不能改为对 Base64 字符串计算；metadata 只负责产品还原，不是模型可见关联。覆盖多 Tag、同字节重复图、普通图片混发、删除、草稿、历史／编辑／撤回以及重试请求冻结。
 
@@ -350,7 +350,7 @@ npm --prefix backend test -- src/services/side-chat.test.ts src/routes/sessions.
 
 ## 浏览器脚本、说明书与缩略图退役回归
 
-接口和支持边界见 [浏览器脚本接口](../guide/browser-script-api.zh.md)。浏览器 MCP 仅公开 `js`；真实每调用 Worker、对象 API、主进程命令分发与技能附件必须一起验证，不能只检查工具名称。`desktop build` 会执行 `sync-browser-manual.cjs --check`，生成附件需先用 `node desktop/scripts/sync-browser-manual.cjs --write` 同步。
+接口和支持边界见 [浏览器脚本接口](../guide/browser-script-api.zh.md)。浏览器 MCP 仅公开 `use`；真实每调用 Worker、对象 API、主进程命令分发与技能附件必须一起验证，不能只检查工具名称。`desktop build` 会执行 `sync-browser-manual.cjs --check`，生成附件需先用 `node desktop/scripts/sync-browser-manual.cjs --write` 同步。
 
 本轮引擎新增 HTTP `mcps[].timeout_s` 和逐请求取消契约；先完成引擎自身的验证并把引擎与 SDK 一起发布，再把平台包与 SDK 升级到该版本，然后执行产品构建／测试。内置浏览器顶层 `timeout_s: 150` 覆盖脚本最大 120 秒与传输余量，其他 MCP 仍保留引擎 30 秒默认值。
 

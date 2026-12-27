@@ -10,7 +10,7 @@ The conversation area no longer shows browser thumbnails. A browser page is show
 
 ## Model tool and execution lifecycle
 
-The `anywhere-browser` MCP publishes only `js({ code, title, timeout_ms? })`; `title` describes the operation in the user's language. The default execution time limit is 60 seconds and the maximum is 120 seconds. Each call creates a new Worker; the Worker is reclaimed after execution completes, an error, a timeout, a cancellation, a disconnected request or an expired account, and further browser commands are refused. Script calls within the same product session are admitted serially; different sessions are independent.
+The `anywhere-browser` MCP publishes only `use({ code, title, timeout_ms? })`; `title` describes the operation in the user's language. The default execution time limit is 60 seconds and the maximum is 120 seconds. Each call creates a new Worker; the Worker is reclaimed after execution completes, an error, a timeout, a cancellation, a disconnected request or an expired account, and further browser commands are refused. Script calls within the same product session are admitted serially; different sessions are independent.
 
 JavaScript supports top-level await, dynamic import of the official bootstrap, explicit text and image output, and the result of the last expression. The browser API is reinitialized on every call; variables and module caches are not kept across calls. The Worker receives no account credentials, vault password, full host environment or main-process objects. The Worker/VM is not presented as an operating-system security sandbox; browser operations MUST still pass the signed binding held by the main process, command-argument validation, tab ownership, generation, and the resource-lease checks.
 
