@@ -14,7 +14,7 @@
  *     onto their BSD counterparts, the same recipe `ssh-device-rust-start.test.ts`
  *     and `ssh-device-transport.rust-upload.test.ts` use;
  *   · the Device binary — `bin/anywhere-device` in the archive is a Node script
- *     that speaks the real Device v11 protocol: the HTTP envelopes
+ *     that speaks the real Device protocol, paired by `DEVICE_PROTOCOL_VERSION`: the HTTP envelopes
  *     (`/v1/device/identity`, `POST /v1/device`) and the private IPC framing
  *     (4-byte big-endian length + JSON) that `RustReverseRuntime` runs over the
  *     same SSH channel. It records what it was asked; the test asserts on that.
@@ -23,7 +23,7 @@
  * binary on this machine has no `--ssh-reverse-stdio`, so the dual binding is
  * proved against a producer that answers with genuine contract envelopes. The
  * host-key check, `uploadRustRuntime`, `startRemoteRustRuntime`, the tunnel,
- * `connectDeviceV11`, `createRustSshReverseRuntime` and `ssh-device-host.ts`
+ * `connectDeviceDetail`, `createRustSshReverseRuntime` and `ssh-device-host.ts`
  * itself all run for real.
  *
  * WHY THE DEVICE WRITES ITS OBSERVATIONS TO A FILE. It is a grandchild of this
@@ -46,9 +46,12 @@ const run = promisify(execFile);
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 /**
  * The real contract module the simulated Device loads to compute request fingerprints. The backend
- * compiles to CommonJS (see `config.ts`), so `__dirname` locates it, as `ssh-device-installer-fixture.ts` does.
+ * compiles to CommonJS (see `tsconfig.json`), so `require.resolve` is available. It is resolved through the
+ * package's own `exports` rather than by naming a file inside `dist`, and what it names is the real entry
+ * module; the simulated Device `import`s that absolute path, so this must be the file, not the bare specifier.
+ * The package is ESM, so the named import below yields `requestFingerprint` directly.
  */
-const protocolModule = path.resolve(__dirname, "../../node_modules/@anywhere-x/device-protocol/dist/v11.js");
+const protocolModule: string = require.resolve("@anywhere-x/device-protocol");
 const target = "linux-x64-glibc";
 /** Poll a cheap in-process fact until it holds or the deadline passes; returns as soon as it holds. */
 async function until(fact: () => boolean, what: string, ms = 5_000): Promise<void> {
@@ -67,7 +70,7 @@ export interface DeviceRequest {
   method?: string;
   /** The product the `initialize` frame named. */
   productId?: string;
-  /** The `DeviceRequestV11`, for `dispatch` and HTTP. */
+  /** The `DeviceRequest`, for `dispatch` and HTTP. */
   request?: Record<string, unknown>;
 }
 
@@ -161,6 +164,9 @@ const credentialFile = option('--credential-sha256-file'), profileFile = option(
 const reverse = args.includes('--ssh-reverse-stdio');
 const { requestFingerprint } = await import(process.env.DEVICE_PROTOCOL_MODULE);
 if (listen !== '127.0.0.1:0' || !deviceId || !credentialFile || !profileFile || !reverse) process.exit(2);
+// The prelude above sets this in the environment; it is read here because a variable in that prelude is not
+// visible to this module. The contract takes the version as a number, and rejects it as a string.
+const DEVICE_PROTOCOL_VERSION = Number(process.env.DEVICE_PROTOCOL_VERSION);
 // The host only ever gives the Device a SHA-256 of the bearer; a bearer is accepted iff it hashes to it.
 const credentialDigest = readFileSync(credentialFile, 'utf8').trim();
 const accepts = (bearer) => typeof bearer === 'string' && createHash('sha256').update(bearer).digest('hex') === credentialDigest;
@@ -176,7 +182,7 @@ const facts = (probe) => ({ protocol_version: DEVICE_PROTOCOL_VERSION, device_id
   directories: { home: process.env.DEVICE_HOME },
   directory_status: { home: 'available', tmp: 'missing', desktop: 'unsupported', downloads: 'unsupported',
     documents: 'missing', pictures: 'unknown', music: 'error', movies: 'unsupported' },
-  credential_directories: { status: 'available', paths: [] }, sandbox: 'none', sandbox_reason: 'simulated producer',
+  sandbox: 'none', sandbox_reason: 'simulated producer',
   scan_no_follow_symlinks: true, request_dedupe: false,
   admission_clock: { domain: 'device_runtime_monotonic', clock_id: 'clock-' + instance, sample_id: 'sample-' + probe.request_id,
     runtime_instance_id: instance, probe_request_id: probe.request_id, device_sent_at: new Date().toISOString(),
@@ -200,7 +206,7 @@ const server = createServer(async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     let request; try { request = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(400, { error: { code: 'INVALID_ARGUMENT', detail: 'not JSON' } }); }
     record({ transport: 'http', request });
-    // The bearer travels in the request envelope's authorization.device_auth.credential, as the v11
+    // The bearer travels in the request envelope's authorization.device_auth.credential, as the
     // contract defines; the Device judges it there, in reply, never by an HTTP header.
     return json(200, reply(request, 'http'));
   }

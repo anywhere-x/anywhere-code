@@ -15,7 +15,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { DEVICE_CONTRACT_DIGEST, generateKeyPair, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
+import { assertDeviceFacts, generateKeyPair, jwtAuth, AnywhereClient, registerProduct, sealValue } from "@anywhere-x/engine-sdk";
 import { SseParser, connectSessionUpdates, observeSession } from "@anywhere-x/engine-sdk/browser";
 import { startEngine } from "@anywhere-x/engine-runtime";
 import Database from "better-sqlite3";
@@ -1041,9 +1041,8 @@ async function fixedLocalQuestion(t, { baseUrl, headers, connection, registratio
       device: { id: "local", type: "ws", root: localShare.root_path, endpoint: localShare.ws.endpoint,
         token: sealValue(credential, discovery.public_key_pem) } });
     const facts = await deviceWith(localShare.device_token).capabilities();
-    assert.equal(facts.kind, "run");
     assert.equal(facts.os, "darwin");
-    assert.equal(facts.contract_digest, DEVICE_CONTRACT_DIGEST);
+    assertDeviceFacts(facts);
     const offset = proxy.calls.length;
     proxy.watchQuestionSession(session.engine_session_id);
     stream = observeProductQuestion(baseUrl, headers, session, t.signal);
@@ -1283,7 +1282,7 @@ test("product routes four Engine and Device placements and preserves mixed works
           endpoint: localShare.ws.endpoint, token: sealValue(localShare.device_token, discovery.public_key_pem),
         } });
         const facts = await ws.capabilities();
-        assert.equal(facts.contract_digest, DEVICE_CONTRACT_DIGEST);
+        assertDeviceFacts(facts);
         const bytes = Buffer.from(cell.label);
         const written = await ws.files.write(file, bytes, { createNew: true });
         assert.equal(written.size, bytes.length);

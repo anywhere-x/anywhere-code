@@ -391,13 +391,18 @@ export async function exercise({ port, fixture, password, signal,
     }
     const identity = await tlsIdentity(ca);
     const seen = await status();
-    const { DEVICE_CONTRACT_DIGEST } = await import("@anywhere-x/device-protocol/v11");
+    const { assertDeviceFacts, assertDeviceIdentity } = await import("@anywhere-x/device-protocol");
     const { data: facts } = identity;
-    requireFact(identity.status === 200 && facts?.device_id === deviceId && typeof facts.runtime_instance_id === "string" && facts.runtime_instance_id
-      && facts.protocol_version === 11 && facts.contract_digest === DEVICE_CONTRACT_DIGEST, "The guest TLS Runtime reported an unexpected identity");
-    requireFact(seen.online === true && seen.capabilities?.device_id === deviceId && seen.capabilities?.kind === "run"
-      && seen.capabilities.runtime_instance_id === facts.runtime_instance_id && seen.capabilities.contract_digest === DEVICE_CONTRACT_DIGEST,
-      "The Engine did not reach the same TLS Runtime instance");
+    // Both sides speak the version this build pairs with: the anonymous TLS handshake is a contract identity and the
+    // Engine's observation is contract facts. Each is checked as a whole, so a digest of the contract is not reported.
+    requireFact(identity.status === 200, "The guest TLS Runtime did not answer its identity over TLS");
+    assertDeviceIdentity(facts);
+    assertDeviceFacts(seen.capabilities);
+    requireFact(seen.online === true && seen.capabilities.device_id === deviceId && facts.device_id === deviceId,
+      "The guest TLS Runtime reported an unexpected identity");
+    // The contract does not tie a fact's instance to its envelope, so the same-instance check stays explicit on both sides.
+    requireFact(typeof facts.runtime_instance_id === "string" && facts.runtime_instance_id
+      && seen.capabilities.runtime_instance_id === facts.runtime_instance_id, "The Engine did not reach the same TLS Runtime instance");
     const files = await api("/api/files/list", { deviceId, path: root });
     requireFact(files.deviceId === deviceId && files.path === root && Array.isArray(files.entries), "Product could not list the guest data root");
     await sameCatalogue(before);

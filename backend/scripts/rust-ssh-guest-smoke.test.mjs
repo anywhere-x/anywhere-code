@@ -11,16 +11,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
-import { DEVICE_CONTRACT_DIGEST } from "@anywhere-x/device-protocol/v11";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 import { exercise } from "./rust-ssh-guest-smoke.mjs";
 
 const host = "127.0.0.1";
 const device = { id: "fixture-row", device_id: "fixture-runtime" };
+const instance = "fixture-instance";
 const connection = { connection_id: "fixture-engine", connection_revision: "1", kind: "builtin_local", state: "active",
   endpoint: `http://${host}:9876` };
 const fixture = { ssh: { host, port: 2222, username: "fixture" }, root: "/fixture/root", pin: `SHA256:${"A".repeat(43)}` };
+
+// What a paired Runtime answers. These are the product-shaped answers the smoke under test validates with the
+// protocol's own contract (`assertDeviceIdentity` for the anonymous handshake, `assertDeviceFacts` for the Engine's
+// observation). They are written out literally and deliberately do not call that contract: the fixture must not
+// prove itself with the validator it is feeding. Pairing is by protocol version alone, so no digest is reported.
+// The facts are the contract's complete shape: a directory is listed iff its status is `available`.
+const directories = ["home", "tmp", "desktop", "downloads", "documents", "pictures", "music", "movies"];
+const identity = { device_id: device.device_id, runtime_instance_id: instance, protocol_version: DEVICE_PROTOCOL_VERSION };
+const facts = { ...identity, runtime_version: "0.0.0-fixture", os: "linux", arch: "x64", shell: "/bin/sh",
+  directories: {}, directory_status: Object.fromEntries(directories.map(name => [name, "unknown"])),
+  sandbox: "none", sandbox_reason: "SSH guest smoke fixture", scan_no_follow_symlinks: false, request_dedupe: false,
+  admission_clock: { domain: "device_runtime_monotonic", clock_id: instance, sample_id: "fixture-sample",
+    runtime_instance_id: instance, probe_request_id: "fixture-probe", device_sent_at: "2026-01-01T00:00:00.000Z",
+    sample_expires_at: "2026-01-01T00:05:00.000Z", precision_ms: 1, max_rate_error_ppm: 1000,
+    default_admission_horizon_ms: 30000, max_admission_horizon_ms: 300000 } };
 
 async function listen(t, server) {
   const sockets = new Set();
@@ -45,8 +61,7 @@ function tlsFixture(t) {
     "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", keyPath, "-out", certPath], { stdio: "ignore", timeout: 5_000 });
   const cert = readFileSync(certPath, "utf8");
   const server = httpsServer({ key: readFileSync(keyPath), cert }, (_req, res) => {
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ device_id: device.device_id,
-      runtime_instance_id: "fixture-instance", protocol_version: 11, contract_digest: DEVICE_CONTRACT_DIGEST }));
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(identity));
   });
   return { cert, server };
 }
@@ -89,8 +104,7 @@ async function setup(t, { start = () => {}, stop = () => ({}), liveTls = false, 
           installed = true;
           return reply(res, { ...device, created: true });
         case "/api/devices/status": return reply(res, { devices: [{ ...device, type: "http", online: running,
-          ...(running ? { capabilities: { ...device, kind: "run", runtime_instance_id: "fixture-instance",
-            contract_digest: DEVICE_CONTRACT_DIGEST } } : { error_code: offlineCode(stopCount) }) }] });
+          ...(running ? { capabilities: facts } : { error_code: offlineCode(stopCount) }) }] });
         case "/api/files/list": return reply(res, { deviceId: device.device_id, path: fixture.root, entries: [] });
         case "/api/devices/https-start/check-host":
           if (body.action === "stop") events.push(busy ? "stop-busy" : "stop-check");
