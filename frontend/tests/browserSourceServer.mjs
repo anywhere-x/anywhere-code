@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
@@ -8,11 +8,9 @@ import { createServer, loadConfigFromFile, normalizePath } from 'vite';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 
+/** The port the fixture server listens on when started as a command without `--port`. */
 function configuredPort() {
-  if (!process.env.CHAT_TEST_URL) return 19002;
-  const url = new URL(process.env.CHAT_TEST_URL);
-  assert.ok(url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname) && url.port, 'CHAT_TEST_URL must name an explicit loopback HTTP test port');
-  return Number(url.port);
+  return 19002;
 }
 
 /** Source-only browser fixtures own every business API. This server never proxies to a product backend. */
@@ -25,7 +23,12 @@ export async function startBrowserSourceServer({ port = configuredPort(), onUnex
   const cacheDir = path.join(temporary, 'vite-cache');
   const unexpectedRequests = [];
   const httpServer = createHttpServer();
-  const closeHttp = () => httpServer.listening ? new Promise((resolve, reject) => httpServer.close(error => error ? reject(error) : resolve())) : Promise.resolve();
+  // `close()` waits for every connection to end, and a keep-alive connection that nobody closes
+  // would hold it open for ever. Drop them first.
+  const closeHttp = () => httpServer.listening ? new Promise((resolve, reject) => {
+    httpServer.close(error => error ? reject(error) : resolve());
+    httpServer.closeAllConnections?.();
+  }) : Promise.resolve();
   let server;
   try {
     // A snapshot prevents an unrelated build-config edit from restarting this isolated test server.
@@ -45,7 +48,10 @@ export async function startBrowserSourceServer({ port = configuredPort(), onUnex
       optimizeDeps: {
         ...config.optimizeDeps,
         // Component fixtures intentionally install ElementPlus independently of the production named UI installer.
-        include: [...new Set([...(config.optimizeDeps?.include || []), 'vue', 'pinia', 'element-plus', 'element-plus/es/components/index.mjs'])],
+        // Every dependency any browser suite imports, so that Vite prebundles them all before the first
+        // suite runs: a dependency Vite discovers later makes it re-optimize the whole deps directory, and a
+        // suite fetching a module at that moment fails to import it.
+        include: [...new Set([...(config.optimizeDeps?.include || []), 'vue', 'pinia', 'vue-router', 'element-plus', 'element-plus/es/components/index.mjs'])],
       },
       server: {
         ...config.server,
@@ -128,6 +134,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = process.argv.slice(2);
   assert.ok(args.length === 0 || args.length === 2 && args[0] === '--port', 'usage: node tests/browserSourceServer.mjs [--port PORT]');
   const port = args.length ? Number(args[1]) : configuredPort();
+  // A test runner that starts this server as a child process cannot see its exit code, so an API request
+  // that no fixture intercepted is recorded in a file the runner reads after the run; the file exists only
+  // when at least one such request happened. Cleared on every clean shutdown so a stale record never fails a
+  // later run.
+  const leakFile = process.env.ANYWHERE_FIXTURE_API_LEAK_FILE;
+  if (leakFile) await rm(leakFile, { force: true });
   let starting, shuttingDown;
   const shutdown = () => {
     shuttingDown ??= (async () => {
@@ -146,8 +158,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   starting = startBrowserSourceServer({ port, onUnexpectedRequest(record) {
     console.error('UNEXPECTED_FIXTURE_API', record);
     process.exitCode = 1;
+    if (leakFile) void appendFile(leakFile, `${JSON.stringify(record)}\n`);
     void shutdown();
   } });
   const fixture = await starting;
-  if (!shuttingDown) console.log(`Browser fixture source server ready: CHAT_TEST_URL=${fixture.origin}`);
+  if (!shuttingDown) console.log(`Browser fixture source server ready: ${fixture.origin}`);
 }

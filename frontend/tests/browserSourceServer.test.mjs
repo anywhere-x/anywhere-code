@@ -111,7 +111,7 @@ test('CLI owned shutdown releases only its own cache and listener', async () => 
     const origin = await new Promise((resolve, reject) => {
       const deadline = setTimeout(() => reject(new Error(`source server readiness timeout: ${stderr}`)), 10000);
       const read = () => {
-        const match = /CHAT_TEST_URL=(http:\/\/127\.0\.0\.1:\d+)/.exec(stdout);
+        const match = /Browser fixture source server ready: (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout);
         if (match) { clearTimeout(deadline); child.stdout.off('data', read); resolve(match[1]); }
       };
       child.stdout.on('data', read);
