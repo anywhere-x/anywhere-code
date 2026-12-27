@@ -27,7 +27,7 @@ export async function registerConfigFixture(engineBase: string, name: string, fe
 
 /** Local Shell requires the Engine-owned Device process and a restartable private profile. */
 export async function startRustLocalConfigFixture(startModel: () => Promise<{ baseUrl: string; close(): Promise<void> }>) {
-  const binary = (await rustExecutables()).engine;
+  const { engine: binary, device } = await rustExecutables();
   const root = realpathSync(mkdtempSync(join(tmpdir(), "anywhere-permission-")));
   const deviceRoot = join(root, "workspace"), home = join(root, "home");
   let engine: EngineProcess | undefined;
@@ -56,7 +56,7 @@ export async function startRustLocalConfigFixture(startModel: () => Promise<{ ba
     config = {
       server: { deployment_mode: "single", local_devices: "allow", transport_key: generateKeyPair().privatePem,
         master_keys: { active: "fixture", keys: [{ kid: "fixture", key: randomBytes(32).toString("base64") }] },
-        local_runtime: { profile_dir: join(root, "local-runtime"), scope: {
+        local_runtime: { device_executable: device, profile_dir: join(root, "local-runtime"), scope: {
           operations: ["capabilities", "exec", "file.stat", "process.status", "process.log", "process.wait", "process.terminate"],
           read_roots: [filesystemRoot], write_roots: [filesystemRoot], deny_roots: [], allow_unsandboxed: false,
         } },

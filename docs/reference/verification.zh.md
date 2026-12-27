@@ -72,7 +72,7 @@ npm --prefix backend test -- src/db/index.test.ts src/services/engine/runtime.te
 
 ### 同代首发、回执恢复和子任务选模
 
-后端 `npm --prefix backend test` 收集 `engine-session-context`、`sessions.rollback.engine`、`sessions.next-config-fidelity.engine`、`sessions.subagent-fidelity`、`sessions.subagent-wire.engine` 和 `sessions.subagent-product-path.engine`。真实引擎用例启动已安装的配对，经 `@anywhere-x/engine` 按产品同样的方式解析，在临时数据目录中核对回退后丢回执只观察、产品 `/chat` 派遣的实际出站模型请求、模型级与档位级参数、子 Run 持久结案，以及父代理只读入一次子任务结果。`npm --prefix frontend test` 覆盖首页导航和按原编号查询的发送意图。按下文独立浏览器环境运行 `node frontend/tests/sendIntent.browser.mjs`，验证首页丢回执后仍进入已创建的会话，普通会话通过 SSE 将原输入从队列移入时间线，期间不弹重发确认框、不发生第二次提交。该用例同时覆盖编辑回退。
+后端 `npm --prefix backend test` 收集 `engine-session-context`、`sessions.rollback.engine`、`sessions.next-config-fidelity.engine`、`sessions.subagent-fidelity`、`sessions.subagent-wire.engine` 和 `sessions.subagent-product-path.engine`。真实引擎用例启动已安装的配对，按产品同样的方式解析，引擎经 `@anywhere-x/engine`、Device 经 `@anywhere-x/device`，在临时数据目录中核对回退后丢回执只观察、产品 `/chat` 派遣的实际出站模型请求、模型级与档位级参数、子 Run 持久结案，以及父代理只读入一次子任务结果。`npm --prefix frontend test` 覆盖首页导航和按原编号查询的发送意图。按下文独立浏览器环境运行 `node frontend/tests/sendIntent.browser.mjs`，验证首页丢回执后仍进入已创建的会话，普通会话通过 SSE 将原输入从队列移入时间线，期间不弹重发确认框、不发生第二次提交。该用例同时覆盖编辑回退。
 
 macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时安装，运行 `./package-mac.sh --check-app`。它检查包内运行时、真实窗口和正常退出。正式发布包和其他平台分别按各自入口验收。
 
@@ -83,7 +83,7 @@ macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时�
 在 staging 用本轮的 `anywhere-engine`、`anywhere-device` 和锁文件指定版本的 SDK 验证。命令使用已安装的后端 npm 依赖启动 `backend/src/index.ts`，自行创建临时 profile 和回环端口。后端从自身 `node_modules` 解析 SDK，并运行仓内的 Responses Mock（`backend/test-fixtures/mock-model.mjs`）。
 
 ```sh
-# 后端与脚本自己经 @anywhere-x/engine 解析已安装的引擎与设备，无需设置。
+# 后端与脚本自己解析已安装的引擎与设备（引擎经 @anywhere-x/engine，设备经 @anywhere-x/device），无需设置。
 # 要改用冻结版构建时，成对指定测试专用变量（产品不读取它们）：
 #   ANYWHERE_TEST_ENGINE_BIN=<frozen>/anywhere-engine ANYWHERE_TEST_DEVICE_BIN=<frozen>/anywhere-device
 (cd backend && node --import tsx --test scripts/rust-engine-smoke.mjs)
@@ -108,7 +108,7 @@ macOS arm64 安装自检使用已核对 Engine、Device 和 SDK 配对的临时�
 
 固定 HTTP MCP 问答复用同一矩阵。macOS 上由引擎的 `cluster_support/run.mjs --device-endpoint-public` 用 `ANYWHERE_TEST_WS_PRODUCT_SMOKE_ENTRY` 接入此脚本，使用同轮 Engine、Rust Run Device 与冻结 SDK。引擎夹具再传入 `ANYWHERE_SMOKE_ENGINE_REPLY_NODE`。两条产品 WS 保持在 A，B 接收聊天及 SSE，C 接收首次与重复答复。回环见证代理转发到真实产品 MCP 路由，验证空工作区时固定使用隐藏 Local、回调身份及三类凭据隔离。首次答复恢复原 Run，重复答复返回 `BLOCK_NOT_FOUND`，原工具调用只结算一次。源码 smoke 保留原四格与历史断言，三节点问答的实跑证据由冻结后的联合验收记录。
 
-本机用例验证健康、默认用户登录态和内置产品凭据，再经产品 API 创建会话、向仓内 Responses Mock 发送消息，读取已提交的时间线和上下文，并在同 profile 重启后重读。只读宿主用例通过临时可信宿主入口接入单独的 Rust 引擎，核对认证身份声明中的 Local 策略许可、实际绑定和可用性。按 CF-13，显式配置的 LocalRuntime 在当前平台无法建立时，引擎启动失败。远端用例验证错签拒绝、只读身份探针、独立配置下发授权及 Local 禁用状态。在隔离 profile 合成未知版本或结构不符的库并以正式 `backend/src/index.ts` 启动，验证启动在 `product_database` 阶段退出 1 且不生成 WAL／SHM／备份／引擎目录、旧库字节与权限保持不变且锁已释放，移开旧库后正式启动可初始化全新 v1 基线库并收紧权限。引擎与设备是本轮平台包里已安装的配对：入口包指名与引擎并排发行的设备，因此二者不可能来自不同的构建。
+本机用例验证健康、默认用户登录态和内置产品凭据，再经产品 API 创建会话、向仓内 Responses Mock 发送消息，读取已提交的时间线和上下文，并在同 profile 重启后重读。只读宿主用例通过临时可信宿主入口接入单独的 Rust 引擎，核对认证身份声明中的 Local 策略许可、实际绑定和可用性。按 CF-13，显式配置的 LocalRuntime 在当前平台无法建立时，引擎启动失败。远端用例验证错签拒绝、只读身份探针、独立配置下发授权及 Local 禁用状态。在隔离 profile 合成未知版本或结构不符的库并以正式 `backend/src/index.ts` 启动，验证启动在 `product_database` 阶段退出 1 且不生成 WAL／SHM／备份／引擎目录、旧库字节与权限保持不变且锁已释放，移开旧库后正式启动可初始化全新 v1 基线库并收紧权限。引擎与 Device 是本轮已安装的配对，各来自自己的平台包、经各自的入口包 `@anywhere-x/engine` 与 `@anywhere-x/device` 解析；两者一起安装，因此测试不会把二者混成不同的构建。
 
 普通流水定向联测沿用同一源码 smoke 入口。在隔离 profile 中启动真实产品后端和 Rust SQLite 引擎，通过双账号、产品会话绑定和 SDK 验证同一份流水 JSON 的动态 MCP 工具声明、完整参数定义、输入配置和归属边界。历史记录由夹具写入临时库。`contextPanel.browser.mjs` 通过 API 夹具验证两种行均由通用载荷原文查看器展示。
 
@@ -412,7 +412,7 @@ node frontend/tests/runtimeRetries.browser.mjs
 
 永久删除仅允许已归档会话，产品通过 `deleteSession` 获取并持久保存回执后执行本地清理。回执缺失时保留产品目录项，批量操作只移除服务端确认的成功行。默认归档保留期由引擎定义为 7 天；后端内嵌运行时与桌面 YAML 显式开启 `server.allow_archive_delete`，不重复定义保留期默认值。
 
-后端默认 Vitest 套件的 `src/routes/sessions.batch.test.ts` 保留真实 Route → 会话上下文中间件 → SDK facade → 隔离 SDK stub，检查单会话 `id`、跨连接与用户隔离、失败不更新目录，以及引擎成功后产品提交失败的安全重试；请求闸门覆盖归档期间的迟到状态、提示词兜底与事件流。`sessions.scanroot.test.ts` 覆盖终端/删除锁，`local-launch-order.test.ts` 与桌面的 `desktop-config.test.ts` 同时检查两种启动方式启用提前删除。
+后端默认 Vitest 套件的 `src/routes/sessions.batch.test.ts` 保留真实 Route → 会话上下文中间件 → SDK facade → 隔离 SDK stub，检查单会话 `id`、跨连接与用户隔离、失败不更新目录，以及引擎成功后产品提交失败的安全重试；请求闸门覆盖归档期间的迟到状态、提示词兜底与事件流。`sessions.scanroot.test.ts` 覆盖终端/删除锁，`local-launch-order.test.ts` 检查产品唯一的启动方式（它自己启动引擎）启用提前删除。
 
 前端默认入口自动发现 `sessionArchiveActions.test.ts`，覆盖真实归档组件与侧栏处理器；`batchResults.test.ts`、`engineSessionRouting.test.ts`、`routeSessionOwnership.test.ts`、`sessionMetadataVisibility.test.ts`、`sessionStatusMerge.test.ts` 覆盖成功回执、部分失败、归档内容不可路由和状态隔离。已有 `archivedSessions.browser.mjs` 和 `sessionStatus.browser.mjs`（调用 `sidebarSessionActionsChecks`）覆盖归档页恢复/永久删除及侧栏归档成功后的离开行为，不新增独立浏览器入口。浏览器专项仍使用下文声明的独立 Vite 与 `PLAYWRIGHT_MODULE`，不访问真实 profile。`engineConnections.fixture-server.mjs` 的 API 夹具只服务本轮构建页面，可供内置浏览器隔离检查，不代理生产后端；`engineFixtureServer.test.mjs` 验证夹具回执与失败不改状态。此类人工运行时检查与自动 Playwright 回归分别报告。
 
@@ -454,7 +454,7 @@ CHAT_TEST_URL=http://127.0.0.1:19186 node frontend/tests/sessionStatus.browser.m
 npm --prefix shared/local-engine-identity test
 ```
 
-真实产品消费者的 `backend/src/services/engine/local-launch-order.test.ts` 已纳入后端默认测试。它只替换 SDK 执行与操作目录，保留真实桌面配置、后端 runtime 和共享 owner，使用临时目录验证两种启动顺序和二者重启后的相同 transport/master/kid。`desktop/test/desktop-config.test.ts` 检查 YAML/环境注入；默认 package 套件中的冷包测试验证共享 CJS 与类型声明随 tarball 安装，包内不依赖源码链接。所有测试只使用临时 profile。
+真实产品消费者的 `backend/src/services/engine/local-launch-order.test.ts` 已纳入后端默认测试。它只替换 SDK 执行、操作目录和 Device 入口包的回答，保留真实后端 runtime 和共享 owner，使用临时目录验证产品唯一的启动器 `startEmbeddedEngine` 的行为：首次启动只发布一次身份，之后每次启动、停下再启动，都复用同一份 transport/master/kid；引擎数据旁的身份记录丢失时，启动和传输读取一样拒绝重建；每次启动都命名产品事先确定的 Device 可执行文件。桌面壳不启动引擎。`desktop/test/lifecycle-spawn.test.ts` 检查后端子进程的 YAML/环境注入；默认 package 套件中的冷包测试验证共享 CJS 与类型声明随 tarball 安装，包内不依赖源码链接。所有测试只使用临时 profile。
 
 真实后端入口回归 `backend/src/services/engine/backend-entry.integration.test.ts` 已纳入默认测试：从 `src/index.ts` 启动真实 SDK Runtime 和引擎，不设置首次初始化开关，验证全新目录首次启动、同根重启、失败启动留下的空 profile，以及缺失、损坏和链接身份的拒绝。文件系统初始化资格在启动写入前取样，产品库历史在发布本地身份前检查；启动脚本不创建数据目录或生成密钥。
 
@@ -474,7 +474,7 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 下列各项是默认“产品全绿”的必需范围，以逻辑、状态机、协议和隔离集成为主；不要求安装或启动 Playwright。对话区域重点覆盖事件归约、分组、稳定身份、流式转持久化、历史分页、审批、恢复以及滚动目标计算。真实布局、动画、滚动几何或 Electron 隔离有相关改动时，另跑后文对应的既有运行时回归；只有明确验收全部现存入口时才扩展到全部浏览器套件。不要新增 Playwright 依赖作为日常测试前置条件。
 
-命令失败保留错误及真实退出码，修复后复跑完整所属入口。没有任何环境变量指名引擎或设备程序：每个入口都经 `@anywhere-x/engine` 解析已安装的配对，因此选一轮就是安装它的平台包。下列 macOS 主树命令使用 `PRODUCT_VERIFY_ELECTRON_DIST`（传给 `ELECTRON_OVERRIDE_DIST_PATH`）指向 Electron `dist` 根目录：`desktop/node_modules/electron/index.js` 会按 `path.txt` 拼接相对可执行路径（macOS 为 `Electron.app/Contents/MacOS/Electron`），因此不得指向 `Contents/MacOS`；执行前须用 `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` 预检解析输出为实际可执行的 Electron 44.4.4 arm64 二进制。独立 `test:app` 在已配置 Electron `path.txt` 和 `dist` 的隔离副本运行。
+命令失败保留错误及真实退出码，修复后复跑完整所属入口。没有任何环境变量指名引擎或设备程序：每个入口都解析已安装的配对，引擎经 `@anywhere-x/engine`、Device 经 `@anywhere-x/device`，因此选一轮就是安装它的平台包。下列 macOS 主树命令使用 `PRODUCT_VERIFY_ELECTRON_DIST`（传给 `ELECTRON_OVERRIDE_DIST_PATH`）指向 Electron `dist` 根目录：`desktop/node_modules/electron/index.js` 会按 `path.txt` 拼接相对可执行路径（macOS 为 `Electron.app/Contents/MacOS/Electron`），因此不得指向 `Contents/MacOS`；执行前须用 `ELECTRON_OVERRIDE_DIST_PATH="$PRODUCT_VERIFY_ELECTRON_DIST" node -p "require('./desktop/node_modules/electron')"` 预检解析输出为实际可执行的 Electron 44.4.4 arm64 二进制。独立 `test:app` 在已配置 Electron `path.txt` 和 `dist` 的隔离副本运行。
 
 ```sh
 (
@@ -634,7 +634,7 @@ npm --prefix backend test -- src/routes/sessions.standalone.test.ts src/routes/s
 npm --prefix backend test -- src/services/engine/backend-entry.integration.test.ts src/services/engine/reverse-device-selection.integration.test.ts src/routes/ws-device-files.test.ts
 ```
 
-Rust 集成夹具为后端进程配置临时 profile、隔离的 home 与回环监听器。配套 Rust 产物就是已安装的那一对，经 `@anywhere-x/engine` 按产品完全相同的方式解析，测试与产品不可能漂移到不同的二进制；冻结版构建按次用测试专用的 `ANYWHERE_TEST_ENGINE_BIN` 与 `ANYWHERE_TEST_DEVICE_BIN` 指名，产品从不读取它们。改用 Rust 夹具后的结果由联合验收记录。
+Rust 集成夹具为后端进程配置临时 profile、隔离的 home 与回环监听器。配套 Rust 产物就是已安装的那一对，按产品完全相同的方式解析，引擎经 `@anywhere-x/engine`、Device 经 `@anywhere-x/device`，测试与产品不可能漂移到不同的二进制；冻结版构建按次用测试专用的 `ANYWHERE_TEST_ENGINE_BIN` 与 `ANYWHERE_TEST_DEVICE_BIN` 指名，产品从不读取它们。改用 Rust 夹具后的结果由联合验收记录。
 
 前端 `workspaceBinding.test.ts`、`workspaceBindingStore.test.ts`、`workspaceSelection.test.ts` 和 `fileTreeLifecycle.test.ts` 由默认 `test` 自动发现。工作区必须使用引擎明确声明的设备和目录；有效 inventory 为空时不再用上一设备拼接新的 cwd。与 `projectAgent` 既有读取边界一致，没有 workspace identity 表示尚无位置声明，保留已授权 metadata 和 pending，不能仅凭匹配 requestId 将它当作位置确认。有 identity 但缺可用设备的显式 unknown 才进入现有仲裁：未匹配提交 ACK 时保留用户尚未确认的完整选择，包括尚未进入 inventory 的手填目录；无 pending 或匹配 ACK 后应用空绑定，清空当前目录，文件树和 Git 不得向猜测的设备发起读取。旧目录的迟到结果不得恢复文件树；同会话显式打开的文件标签继续保留自身 device/path、dirty 内容和保存位置。
 

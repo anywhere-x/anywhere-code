@@ -13,6 +13,9 @@ vi.mock('@anywhere-x/engine-runtime', async (importOriginal) => ({
 }));
 // Which executable is started is resolved elsewhere; here it is a fixed path the assertions can name.
 vi.mock('./executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }));
+// The Device executable is settled once at startup, before the engine is started, and is resolved elsewhere;
+// here it is the fixed absolute path the product hands the engine, as the start's configuration must name it.
+vi.mock('../local-device-runtime', () => ({ requirePreparedLocalDeviceExecutable: () => '/fixture/bin/anywhere-device' }));
 vi.mock('../../config', () => ({ productConfig: { get dataRoot() { return state.root; } }, setRuntimeEngineUrl: (...args: unknown[]) => state.setUrl(...args) }));
 import { startEmbeddedEngine, stopEmbeddedEngine } from './runtime';
 import { followAddress, freshStart } from './runtime.test-support';
@@ -34,10 +37,14 @@ it('gives the embedded engine its own SDK Local Runtime profile and explicit hos
   const options = state.start.mock.calls[0][0];
   expect(options.config.server.local_devices).toBe('allow');
   expect(options.config.server.local_runtime).toEqual({
+    device_executable: '/fixture/bin/anywhere-device',
     profile_dir: path.join(state.root, 'engine', 'local-runtime'),
     scope: { operations: [...DEVICE_OPERATION_GRANTS], read_roots: [path.parse(state.root).root], write_roots: [path.parse(state.root).root], deny_roots: [], allow_unsandboxed: true },
   });
+  // The shape the engine's configuration documents: the device executable first, then the profile and the scope.
+  expect(Object.keys(options.config.server.local_runtime)).toEqual(['device_executable', 'profile_dir', 'scope']);
   expect(options.config.server.local_runtime.profile_dir).not.toContain('runtime-profiles');
+  expect(path.isAbsolute(options.config.server.local_runtime.device_executable)).toBe(true);
   await startEmbeddedEngine(freshStart); expect(state.start).toHaveBeenCalledOnce();
   await stopEmbeddedEngine(); expect(state.stop).toHaveBeenCalledOnce();
 });

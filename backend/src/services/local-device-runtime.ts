@@ -27,11 +27,12 @@ let stopping: Promise<void> | undefined;
 
 /**
  * The executable of the product's own local Device: the desktop app's under engine/bin, or the one
- * the installed engine platform package ships beside the engine, named by the entry package.
+ * the installed Device platform package ships, named by the entry package `@anywhere-x/device`.
  *
  * A development checkout has no engine/bin of its own: its engine and device are npm packages. The
- * entry package names the device that was installed together with the engine, so the product starts
- * that pair and never guesses a location.
+ * Device comes from its own platform package, `@anywhere-x/device-<os>-<cpu>`, resolved through the
+ * entry package; the engine platform package carries the engine only. The product names that
+ * executable to the engine and never guesses a location.
  *
  * No environment variable designates the program. The refusal of a missing or unusable package is
  * the entry package's own structured error and is passed through unchanged.
@@ -39,7 +40,7 @@ let stopping: Promise<void> | undefined;
 export async function localDeviceExecutable(): Promise<string> {
   const bundled = path.join(productRoot, 'engine', 'bin', process.platform === 'win32' ? 'anywhere-device.exe' : 'anywhere-device');
   if (isExecutableFile(bundled)) return bundled;
-  const { deviceExecutable } = await import('@anywhere-x/engine');
+  const { deviceExecutable } = await import('@anywhere-x/device');
   return deviceExecutable();
 }
 

@@ -13,18 +13,18 @@ interface EngineEntry {
 
 /**
  * 用真实生产/asar 模块位置执行编译结果，不启动 Electron。
- * `engine` 是注入给 `@anywhere-x/engine` 的替身：产品代码通过 require 取它，测试据此断言它是否被调用。
+ * `engine` 是注入给 `@anywhere-x/device` 的替身：产品代码通过 require 取它，测试据此断言它是否被调用。
  */
 function pathsAt(directory: string, resourcesPath?: string, platform = process.platform, env: NodeJS.ProcessEnv = {},
   engine?: EngineEntry | (() => never)): typeof Paths {
   const exports = {};
   const runtimeProcess = Object.assign(Object.create(process), { resourcesPath, env });
   Object.defineProperty(runtimeProcess, "platform", { value: platform });
-  // Only the engine entry package is intercepted; the built-in modules paths.ts needs come from Node.
+  // Only the Device entry package is intercepted; the built-in modules paths.ts needs come from Node.
   const real = createRequire(path.join(directory, "paths.js"));
   const require = (name: string) => {
-    if (name === "@anywhere-x/engine") {
-      if (!engine) throw Object.assign(new Error("the engine entry package must not be loaded on this path"), { code: "UNEXPECTED_ENGINE_IMPORT" });
+    if (name === "@anywhere-x/device") {
+      if (!engine) throw Object.assign(new Error("the Device entry package must not be loaded on this path"), { code: "UNEXPECTED_DEVICE_IMPORT" });
       return typeof engine === "function" ? engine() : engine;
     }
     return real(name);
@@ -35,7 +35,7 @@ function pathsAt(directory: string, resourcesPath?: string, platform = process.p
   return exports as typeof Paths;
 }
 
-/** A recording stand-in for `@anywhere-x/engine`: counts calls, remembers the options, returns what it is told. */
+/** A recording stand-in for `@anywhere-x/device`: counts calls, remembers the options, returns what it is told. */
 function fakeEngine(result: string | Error) {
   const calls: Array<{ platform?: string; arch?: string } | undefined> = [];
   const engine: EngineEntry = { deviceExecutable: async options => { calls.push(options); if (result instanceof Error) throw result; return result; } };
@@ -43,8 +43,8 @@ function fakeEngine(result: string | Error) {
 }
 
 function missingPlatformPackage(platform: string, arch: string) {
-  const name = `@anywhere-x/engine-${platform}-${arch}`;
-  return Object.assign(new Error(`Missing ${name}. Install the engine platform package for ${platform}/${arch}.`), { code: "ERR_ENGINE_PLATFORM_PACKAGE_MISSING" });
+  const name = `@anywhere-x/device-${platform}-${arch}`;
+  return Object.assign(new Error(`Missing ${name}. Install the device platform package for ${platform}/${arch}.`), { code: "ERR_DEVICE_PLATFORM_PACKAGE_MISSING" });
 }
 
 function executableAt(root: string, relative: string, mode = 0o700) {
@@ -80,9 +80,9 @@ test("a packaged app names the Device under its own engine/bin and does not cons
 });
 
 // No environment variable names a program. A development checkout has no engine/bin of its own, so
-// the shell takes the Device from the platform package through @anywhere-x/engine. The entry package
+// the shell takes the Device from its own platform package through @anywhere-x/device. The entry package
 // resolves and verifies that package itself; paths.ts must neither rewrite nor re-check it.
-test("in a development checkout the Device is the platform package's, through @anywhere-x/engine, passed through unchanged", async t => {
+test("in a development checkout the Device is its platform package's, through @anywhere-x/device, passed through unchanged", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-platform-paths-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dist = path.join(root, "desktop", "dist");
@@ -104,16 +104,16 @@ test("a missing platform package is reported by the entry package's own error, n
   const dist = path.join(root, "desktop", "dist");
   const fake = fakeEngine(missingPlatformPackage(process.platform, process.arch));
   await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fake.engine).resolveDeviceExecutable(false), error => {
-    assert.equal((error as NodeJS.ErrnoException).code, "ERR_ENGINE_PLATFORM_PACKAGE_MISSING");
-    assert.match((error as Error).message, new RegExp(`@anywhere-x/engine-${process.platform}-${process.arch}`));
+    assert.equal((error as NodeJS.ErrnoException).code, "ERR_DEVICE_PLATFORM_PACKAGE_MISSING");
+    assert.match((error as Error).message, new RegExp(`@anywhere-x/device-${process.platform}-${process.arch}`));
     return true;
   });
   // An invalid platform package (manifest of another platform, or a digest mismatch) is likewise the entry package's refusal.
-  const invalid = Object.assign(new Error("Invalid @anywhere-x/engine: its manifest does not describe this platform."), { code: "ERR_ENGINE_PLATFORM_PACKAGE_INVALID" });
+  const invalid = Object.assign(new Error(`Invalid @anywhere-x/device-${process.platform}-${process.arch}: its manifest does not describe this platform.`), { code: "ERR_DEVICE_PLATFORM_PACKAGE_INVALID" });
   await assert.rejects(pathsAt(dist, undefined, process.platform, {}, fakeEngine(invalid).engine).resolveDeviceExecutable(false),
-    { code: "ERR_ENGINE_PLATFORM_PACKAGE_INVALID" });
+    { code: "ERR_DEVICE_PLATFORM_PACKAGE_INVALID" });
   // If the entry package itself cannot be installed, the resolver fails loudly instead of guessing a location.
-  const unloaded = Object.assign(new Error("Cannot find module '@anywhere-x/engine'"), { code: "MODULE_NOT_FOUND" });
+  const unloaded = Object.assign(new Error("Cannot find module '@anywhere-x/device'"), { code: "MODULE_NOT_FOUND" });
   await assert.rejects(pathsAt(dist, undefined, process.platform, {}, () => { throw unloaded; }).resolveDeviceExecutable(false), { code: "MODULE_NOT_FOUND" });
 });
 

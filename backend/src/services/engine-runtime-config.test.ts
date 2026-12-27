@@ -22,6 +22,9 @@ vi.mock('../config', () => ({
 }))
 // Which executable is started is resolved elsewhere; here it is a fixed path the assertions can name.
 vi.mock('./engine/executable', () => ({ resolveEngineExecutable: async () => '/fixture/anywhere-engine' }))
+// The Device executable is settled once at startup, before the engine is started, and is resolved elsewhere;
+// here it is the fixed absolute path the product hands the engine, as the start's configuration must name it.
+vi.mock('./local-device-runtime', () => ({ requirePreparedLocalDeviceExecutable: () => '/fixture/bin/anywhere-device' }))
 import { startEmbeddedEngine as startWithProfile, stopEmbeddedEngine } from './engine/runtime'
 import { followAddress } from './engine/runtime.test-support';
 const startEmbeddedEngine = () => startWithProfile({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress })
@@ -81,9 +84,13 @@ it('passes configured components to the SDK and preserves the master key on rest
   expect(first.config.components).toEqual(state.components)
   expect(state.upgrade).not.toHaveBeenCalled()
   expect(first.config.server.local_devices).toBe('allow')
+  expect(first.config.server.local_runtime.device_executable).toBe('/fixture/bin/anywhere-device')
   await stopEmbeddedEngine()
   await startEmbeddedEngine()
   expect(state.start.mock.calls[1][0].config.server.master_keys).toEqual(first.config.server.master_keys)
+  // A start after a stop names the same Device executable as the one before: the path does not change within a process.
+  expect(state.start.mock.calls[1][0].config.server.local_runtime.device_executable).toBe('/fixture/bin/anywhere-device')
+  expect(state.start.mock.calls[1][0].config.server.local_runtime).toEqual(first.config.server.local_runtime)
   expect(first.config.server).not.toHaveProperty('deployment_id')
   expect(first.config.server).not.toHaveProperty('node_id')
   expect(state.start.mock.calls[1][0].config.server.transport_key).toBe(first.config.server.transport_key)

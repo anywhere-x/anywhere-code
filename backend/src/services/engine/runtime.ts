@@ -9,6 +9,7 @@ import { EngineStartupError, upgradeEngineDatabase, startEngine, stopEngine, typ
 import path from "node:path";
 
 import { productConfig, setRuntimeEngineUrl } from "../../config";
+import { requirePreparedLocalDeviceExecutable } from "../local-device-runtime";
 import { resolveEngineExecutable } from "./executable";
 import { localEngineIdentity } from "./local-identity";
 
@@ -134,6 +135,7 @@ async function launchEngine(launch: EngineLaunch): Promise<EngineProcess> {
         host: "127.0.0.1",
         local_devices: "allow",
         local_runtime: {
+          device_executable: requirePreparedLocalDeviceExecutable(),
           profile_dir: path.join(dataDir, "local-runtime"),
           scope: { operations: [...DEVICE_OPERATION_GRANTS], read_roots: [path.parse(dataDir).root],
             write_roots: [path.parse(dataDir).root], deny_roots: [], allow_unsandboxed: true },

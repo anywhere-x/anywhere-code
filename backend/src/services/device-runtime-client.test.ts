@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ db: undefined as Database.Database | undefined
   device: vi.fn<() => Promise<string>>() }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
 // The product names its Device through the entry package; it stands in for the whole lookup here.
-vi.mock("@anywhere-x/engine", () => ({ deviceExecutable: () => state.device() }));
+vi.mock("@anywhere-x/device", () => ({ deviceExecutable: () => state.device() }));
 vi.mock("./ssh-device-host", () => ({ sshDeviceEndpoint: state.sshEndpoint }));
 vi.mock("@anywhere-x/engine-sdk", async importOriginal => ({
   ...await importOriginal<typeof import("@anywhere-x/engine-sdk")>(),
@@ -188,9 +188,9 @@ describe("product Device transport factory", () => {
   it("reports the entry package's refusal before invoking the SDK", async () => {
     configureProductLocalRuntimeScope(wholeHost);
     localSdkFixture();
-    state.device.mockRejectedValueOnce(Object.assign(new Error("Missing @anywhere-x/engine platform package."), { code: "ERR_ENGINE_PLATFORM_PACKAGE_MISSING" }));
+    state.device.mockRejectedValueOnce(Object.assign(new Error("Missing @anywhere-x/device platform package."), { code: "ERR_DEVICE_PLATFORM_PACKAGE_MISSING" }));
     await expect(localProductDevice(native("/work"), directAuth)).rejects.toMatchObject({
-      code: "ERR_ENGINE_PLATFORM_PACKAGE_MISSING",
+      code: "ERR_DEVICE_PLATFORM_PACKAGE_MISSING",
     });
     expect(state.create).not.toHaveBeenCalled();
   });

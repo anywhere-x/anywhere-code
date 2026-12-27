@@ -16,7 +16,8 @@ function isExecutableFile(file: string): boolean {
  * The engine executable the product starts, resolved the same way as its local Device
  * (`localDeviceExecutable`): the desktop app's own copy under <product root>/engine/bin when that
  * layout is present, otherwise the one the installed engine platform package names, through the
- * entry package `@anywhere-x/engine`.
+ * entry package `@anywhere-x/engine`. The Device has its own platform package and entry package,
+ * `@anywhere-x/device`: the engine platform package carries the engine alone.
  *
  * A development checkout has no engine/bin of its own: its engine and device are npm packages. A
  * packaged App ships them under engine/bin and installs no platform package, so the two never

@@ -1012,19 +1012,40 @@ describe("a start renews a leaf that is near its end, and only then", () => {
     expect(scripts).toEqual(["status", "start"]);
   }, 30_000);
 
-  it("exactly the boundary is left alone, and one second past it is renewed: 30 days, a third of a leaf's life", async () => {
-    const atBoundary = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    // openssl prints whole seconds, so "exactly 30 days" is rounded up to the next second: still not less.
-    atBoundary.setUTCSeconds(atBoundary.getUTCSeconds() + 1);
-    const text = (d: Date) => `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} `
+  // The renewal window is 30 days, a third of a leaf's life, and its two sides are each one test. The
+  // product renews when less than that is left, so a leaf with exactly the window left is left alone.
+  // openssl prints a certificate's end in whole seconds, so "exactly 30 days" cannot be written down at
+  // all: the two instants below are that moment plus and minus a fixed margin, each aligned to a whole
+  // second so the text encodes it without losing anything. What the margin is to within half a second
+  // depends on the sub-second part of the clock, which is why it is counted in seconds and not in ms.
+  //
+  // The margin is 60 seconds because the instant is fixed when the fixture is built and read later, when
+  // the product decides: in between stand a real CA, a listener and a real script execution, which under a
+  // full parallel run take an amount of time nobody controls. The first version left whatever the
+  // sub-second part of the clock happened to be, as little as 1ms, and a leaf with the window left was
+  // renewed at random. The margin is far above that spread, and a four-thousandth of the window (60
+  // seconds in 30 days), so each side still speaks about the boundary itself and not about some other
+  // distance from it.
+  const renewWindowMs = 30 * 24 * 60 * 60 * 1000, boundaryMarginMs = 60_000;
+  /** A whole-second instant `offsetMs` from the window's end, as openssl prints `notAfter`. */
+  const notAfterAt = (offsetMs: number): string => {
+    const d = new Date(Math.round((Date.now() + renewWindowMs + offsetMs) / 1000) * 1000);
+    return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} `
       + `${String(d.getUTCDate()).padStart(2, " ")} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")} ${d.getUTCFullYear()} GMT`;
-    const justOutside = await startRun(statusLine({ leafNotAfter: text(atBoundary) }));
-    expect(justOutside.scripts).toEqual(["status", "start"]);
-    const justInside = new Date(atBoundary.getTime() - 2_000);
-    const renewed = await startRun(statusLine({ leafNotAfter: text(justInside) }), {}, { deviceId: "other.device" });
+  };
+
+  it("a leaf with the full 30-day window left is not renewed: the start is sent at once", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: notAfterAt(+boundaryMarginMs) }));
+    expect(outcome.proof).toMatchObject({ deviceId: "fixture.1", runtimeInstanceId: "inst-1" });
+    expect(scripts).toEqual(["status", "start"]);
+  }, 30_000);
+
+  it("a leaf just inside the 30-day window is renewed, and one that does not confirm is put back", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: notAfterAt(-boundaryMarginMs) }), {}, { deviceId: "other.device" });
     // The renewal was begun (the leaf is inside the window) and its Runtime did not confirm, so it was put back.
-    expect(renewed.scripts.slice(0, 3)).toEqual(["status", "renew", "renew-rollback"]);
-  }, 60_000);
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
+    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+  }, 30_000);
 
   it("a leaf with 20 days left is renewed, the new leaf is confirmed from here, and no start follows it", async () => {
     const { outcome, scripts, seen, live } = await startRun(statusLine({ leafNotAfter: nearItsEnd }));

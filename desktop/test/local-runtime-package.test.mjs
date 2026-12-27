@@ -35,7 +35,7 @@ test('cold Electron app root loads the desktop SDK and shared identity, and reso
   const packed = await packLocalProductionPackages([...all.values()], path.join(temporary, 'tarballs'));
   consumer.dependencies = Object.fromEntries(packed.map(entry => [entry.name, 'file:' + entry.tarball]));
   await fs.writeFile(path.join(app, 'package.json'), JSON.stringify(consumer));
-  for (const name of ['desktop-config.js', 'paths.js']) await fs.copyFile(path.join(desktop, 'dist-test/src', name), path.join(app, 'desktop/dist', name));
+  await fs.copyFile(path.join(desktop, 'dist-test/src', 'paths.js'), path.join(app, 'desktop/dist', 'paths.js'));
   // No optional dependency is installed, so there is no platform package: like a packaged App, this root can
   // only name a program from its own engine/bin. Nothing in the environment names one.
   const env = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', npm_config_cache: cache, npm_config_userconfig: path.join(temporary, 'npmrc') };
@@ -47,17 +47,15 @@ test('cold Electron app root loads the desktop SDK and shared identity, and reso
   await fs.writeFile(device, 'path resolution fixture', { mode: 0o700 });
   const probe = `
     const assert = require('node:assert/strict');
-    const fs = require('node:fs');
     const path = require('node:path');
     process.resourcesPath = path.dirname(process.cwd());
-    const { writeEngineConfig } = require('./desktop/dist/desktop-config.js');
     const { resolveDeviceExecutable } = require('./desktop/dist/paths.js');
-    const profile = path.join(process.cwd(), 'profile');
-    const { configPath } = writeEngineConfig(profile, 12345);
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    const identity = JSON.parse(fs.readFileSync(path.join(profile, 'engine', 'local-identity.json'), 'utf8'));
-    assert.equal(config.server.port, 12345);
-    assert.deepEqual(config.server.master_keys.keys, [identity.master_key]);
+    // The shell starts no engine and writes no engine config: the backend starts the engine and owns its
+    // identity. The two production packages the cold App root must still load are read directly, so that a
+    // root installed without optional dependencies can load the shared identity and the device protocol.
+    const identity = require('@anywhere-code/local-engine-identity');
+    assert.equal(typeof identity.ensureLocalEngineIdentity, 'function');
+    assert.equal(typeof require('@anywhere-x/device-protocol').DEVICE_PROTOCOL_VERSION, 'number');
     resolveDeviceExecutable(true).then(device => console.log(device));
   `;
   const node = await execute(process.execPath, ['-e', probe], { cwd: app, env, timeout: 15000 });

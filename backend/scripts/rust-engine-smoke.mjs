@@ -40,14 +40,16 @@ const answer = "Hello, how can I help you?";
  * The engine and device this smoke run starts its fixture engines from.
  *
  * The product names no program through its environment and resolves its own pair, so this run
- * does the same through `@anywhere-x/engine`. A run against another build, such as a frozen engine,
+ * does the same: the engine through `@anywhere-x/engine`, the Device through `@anywhere-x/device`.
+ * A run against another build, such as a frozen engine,
  * names that pair through the test-only `ANYWHERE_TEST_ENGINE_BIN` and
  * `ANYWHERE_TEST_DEVICE_BIN`, which are read here and nowhere else. They are a pair or neither.
  */
 async function smokePair() {
   const engine = process.env.ANYWHERE_TEST_ENGINE_BIN?.trim(), device = process.env.ANYWHERE_TEST_DEVICE_BIN?.trim();
   if (!engine && !device) {
-    const { engineExecutable, deviceExecutable } = await import("@anywhere-x/engine");
+    const { engineExecutable } = await import("@anywhere-x/engine");
+    const { deviceExecutable } = await import("@anywhere-x/device");
     return { engine: await engineExecutable(), device: await deviceExecutable() };
   }
   assert.ok(engine && device, "ANYWHERE_TEST_ENGINE_BIN and ANYWHERE_TEST_DEVICE_BIN name a pair: set both or neither");

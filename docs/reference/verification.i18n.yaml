@@ -21,11 +21,11 @@
   en: c5e54e20231e0b96
   zh: 72665954d2376ce5
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/same-generation-first-send-receipt-recovery-and-subtask-model-selection:
-  en: 0a18e5c05b39277c
-  zh: 44c45d9272d084bc
+  en: bd4b9aafe53cbb65
+  zh: a6f7af9ca75ffa74
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/source-backend-and-rust-engine-smoke-tests:
-  en: 77b7e3c370420dbc
-  zh: e4d77b68669781d6
+  en: a3f3d9415637fd6a
+  zh: 692fda2a3f7f5414
 /product-verification-guide/acceptance-entry-points-for-the-rust-engine/local-rust-terminal:
   en: ddfa8098200e381c
   zh: c85ab485801ca3ba
@@ -60,17 +60,17 @@
   en: ba08a5d120e9f1a7
   zh: c30279b1522ad230
 /product-verification-guide/session-archive-restore-and-early-deletion-regression:
-  en: 669256c3d43fc6ce
-  zh: dc621f47b7de79a5
+  en: 723534299a583411
+  zh: 49baf61d2fe152b1
 /product-verification-guide/single-pass-scrolling-of-sidebar-session-titles:
   en: 897d9085b83ad836
   zh: d34e46d7c4f10a01
 /product-verification-guide/local-launch-identity-sharing-regression:
-  en: 819460abae5d9ad7
-  zh: 860192784cb638ec
+  en: 77632a5ecd5f1329
+  zh: b1f721736179bc08
 /product-verification-guide/package-level-tests-builds-and-static-checks:
-  en: 8f098e93f224f892
-  zh: 856d9c809c47207e
+  en: a906a99f8acef770
+  zh: daa0208bf9f78093
 /product-verification-guide/desktop-startup-and-keystroke-storage-regression:
   en: 1cdf2e0181b81776
   zh: 6ed516f162fe0f5b
@@ -81,8 +81,8 @@
   en: 182cdb8f7aa93a42
   zh: 7f45463008c48d11
 /product-verification-guide/no-project-work-location-for-a-new-session/local-channels-legacy-direct-ssh-and-pinned-http-mcp:
-  en: 642a4a715bf70008
-  zh: b4121c622d88d1c6
+  en: e3dc1bc0df2462f8
+  zh: 9b3dc378808d4f23
 /product-verification-guide/user-message-and-run-footer-timestamps:
   en: 77a7a5bd0007e576
   zh: 1d8e60bc4fd87ba5

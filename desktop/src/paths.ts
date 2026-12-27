@@ -27,16 +27,16 @@ export const backendEntry = (): string =>
  *
  * The Device comes from exactly one of two places, as the backend resolves it. A packaged app ships
  * its own copy under `engine/bin`. A development checkout takes it from the npm platform package of
- * the running operating system and architecture, through `@anywhere-x/engine`, which names the
- * Device shipped beside the engine. No environment variable designates a program, and nothing here
- * searches the PATH or a source tree.
+ * the running operating system and architecture, `@anywhere-x/device-<os>-<cpu>`, resolved through
+ * the entry package `@anywhere-x/device`; the engine platform package carries the engine only. No
+ * environment variable designates a program, and nothing here searches the PATH or a source tree.
  */
 export async function resolveDeviceExecutable(isPackaged: boolean): Promise<string> {
   if (isPackaged) {
     const executable = path.join(repoRoot(), "engine", "bin", process.platform === "win32" ? "anywhere-device.exe" : "anywhere-device");
     return requireExecutable(executable, "应用内的设备可执行文件");
   }
-  const { deviceExecutable } = await import("@anywhere-x/engine");
+  const { deviceExecutable } = await import("@anywhere-x/device");
   return deviceExecutable();
 }
 

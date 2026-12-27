@@ -41,12 +41,14 @@ const sha256File = async (path) => createHash("sha256").update(await readFile(pa
  * same family the harness's tests read and are read here and nowhere else: the product never sees
  * them, and it names no program through its environment. They are a pair or neither, because an
  * engine beside a device from another build proves nothing about either. With neither set, the run
- * exercises the pair the checkout installed, through `@anywhere-x/engine`.
+ * exercises the pair the checkout installed: the engine through `@anywhere-x/engine`, the Device
+ * through `@anywhere-x/device`.
  */
 async function smokePair() {
   const engine = process.env.ANYWHERE_TEST_ENGINE_BIN?.trim(), device = process.env.ANYWHERE_TEST_DEVICE_BIN?.trim();
   if (!engine && !device) {
-    const { engineExecutable, deviceExecutable } = await import("@anywhere-x/engine");
+    const { engineExecutable } = await import("@anywhere-x/engine");
+    const { deviceExecutable } = await import("@anywhere-x/device");
     return { engine: await engineExecutable(), device: await deviceExecutable() };
   }
   assert.ok(engine && device, "ANYWHERE_TEST_ENGINE_BIN and ANYWHERE_TEST_DEVICE_BIN name a pair: set both or neither");

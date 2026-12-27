@@ -2,9 +2,9 @@
  * The real Rust engine and device a test starts, from the same place the product takes them.
  *
  * The product names no program through its environment, and neither does this by default: a
- * development checkout resolves its pair through the entry package `@anywhere-x/engine`, exactly as
- * `services/engine/executable` and `localDeviceExecutable` do, so a test and the product can never
- * drift to different binaries.
+ * development checkout resolves its engine through the entry package `@anywhere-x/engine` and its
+ * Device through `@anywhere-x/device`, exactly as `services/engine/executable` and
+ * `localDeviceExecutable` do, so a test and the product can never drift to different binaries.
  *
  * A probe of another build, such as a frozen engine the product must stay compatible with, names
  * that pair one of two ways. A test passes it to `selectRustExecutables` before the first lookup, or
@@ -40,12 +40,13 @@ export function selectRustExecutables(pair: RustExecutables): void {
   resolved = Promise.resolve({ engine: resolve(pair.engine), device: resolve(pair.device) });
 }
 
-/** The engine and the device shipped beside it, resolved once per test process. */
+/** The engine and the Device of the installed pair, each from its own platform package, resolved once per test process. */
 export function rustExecutables(): Promise<RustExecutables> {
   const designated = designatedPair();
   if (designated) return (resolved ??= Promise.resolve(designated));
   resolved ??= (async () => {
-    const { engineExecutable, deviceExecutable } = await import('@anywhere-x/engine');
+    const { engineExecutable } = await import('@anywhere-x/engine');
+    const { deviceExecutable } = await import('@anywhere-x/device');
     const [engine, device] = await Promise.all([engineExecutable(), deviceExecutable()]);
     return { engine, device };
   })();

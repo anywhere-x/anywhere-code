@@ -6,8 +6,8 @@ import { buildChildEnv } from "./env-filter";
 import { captureShellEnvironment } from "./shell-environment";
 
 /**
- * The desktop host starts the Rust engine before the Node backend, whose bootstrap needs a ready
- * engine. The host resolves the executable for each launch, and the backend uses Electron's own Node ABI.
+ * The desktop host starts one service, the Node backend, which starts this machine's engine itself
+ * and uses Electron's own Node ABI. The host resolves no engine.
  */
 
 /** spawn result: process handle + recent stdout/stderr, so a startup failure can show the real cause. */
@@ -29,10 +29,10 @@ const FAILURE_DETAIL_CHARS = 2500;
  * - Windows keeps background services in the inherited console and hides their windows.
  */
 const managedSpawnOptions = () => ({ detached: process.platform !== "win32", windowsHide: true });
-const managedChildren = new WeakMap<ChildProcess, "engine" | "backend">();
+const managedChildren = new WeakSet<ChildProcess>();
 
-function registerManagedChild(child: ChildProcess, label: "engine" | "backend"): void {
-  managedChildren.set(child, label);
+function registerManagedChild(child: ChildProcess, label: "backend"): void {
+  managedChildren.add(child);
   child.on("error", (err) => {
     console.error(`[${label}] spawn 失败: ${err.message}`);
   });
@@ -94,45 +94,6 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 // write a shutdown command into an arbitrary interactive child's stdin.
 const managedShutdown = new WeakMap<ChildProcess, () => void>();
 
-const ENGINE_HOST = "127.0.0.1";
-
-export function spawnEngine(
-  executable: string,
-  configPath: string,
-  enginePort: number,
-  extraEnv: Record<string, string> = {},
-): SpawnedChild {
-  if (!path.isAbsolute(executable) || !path.isAbsolute(configPath)) {
-    throw new Error("Engine executable and config paths must be absolute");
-  }
-  const windows = process.platform === "win32";
-  const args = ["--config", configPath, "--host", ENGINE_HOST, "--port", String(enginePort)];
-  if (windows) args.push("--parent-control");
-  // Product-owned browser credentials are never forwarded to the engine.
-  const engineEnv = { ...extraEnv };
-  for (const key of Object.keys(engineEnv)) {
-    if (/^ANYWHERE_DESKTOP_BROWSER_(?:BRIDGE|TOKEN)$/.test(key.toUpperCase())) delete engineEnv[key];
-  }
-
-  const env = childEnv(engineEnv);
-  // The Desktop engine's product-managed Device tunnels are local, never HTTP proxy targets.
-  const bypass = [...new Set([...(env.no_proxy ?? env.NO_PROXY ?? "").split(",").filter(Boolean), ENGINE_HOST, "localhost", "::1"])].join(",");
-  env.no_proxy = env.NO_PROXY = bypass;
-  const child = spawn(executable, args, {
-    cwd: path.dirname(configPath),
-    env,
-    stdio: [windows ? "pipe" : "ignore", "pipe", "pipe"],
-    ...managedSpawnOptions(),
-  });
-  if (windows && child.stdin) {
-    const control = child.stdin;
-    control.on("error", (error: NodeJS.ErrnoException) => console.error("[engine] parent control failed:", error.code ?? "IO_ERROR"));
-    managedShutdown.set(child, () => control.end("shutdown\n"));
-  }
-  registerManagedChild(child, "engine");
-  return { proc: child, recentOutput: attachOutputCapture(child, "engine") };
-}
-
 /**
  * The backend is the one service the shell starts. It starts this machine's engine itself and
  * reports the product origin on the port given here; no engine address or launch mode is handed to it.
@@ -180,65 +141,6 @@ export function spawnBackend(
   });
   registerManagedChild(child, "backend");
   return { proc: child, recentOutput: attachOutputCapture(child, "backend") };
-}
-
-const ENGINE_READY_TIMEOUT_MS = 60_000;
-const ENGINE_READY_LINE = /^Engine started: (https?:\/\/\S+?)(?:\s|\(|$)/;
-
-/** Observe the fixed loopback address from this child's stdout, even if a foreign listener takes the port. */
-export function waitEngine(spawned: SpawnedChild, port: number, signal?: AbortSignal): Promise<void> {
-  const { proc, recentOutput } = spawned;
-  const expected = `http://${ENGINE_HOST}:${port}`;
-  return new Promise((resolve, reject) => {
-    let pending: string | undefined = "";
-    const timer = setTimeout(() => {
-      const detail = extractFailureDetail(recentOutput());
-      fail(new Error(`引擎未在 ${ENGINE_READY_TIMEOUT_MS / 1000}s 内就绪：${expected}${detail ? `\n\n${detail}` : ""}`));
-    }, ENGINE_READY_TIMEOUT_MS);
-    function cleanup() {
-      clearTimeout(timer);
-      proc.stdout?.off("data", onStdout);
-      proc.off("error", fail);
-      proc.off("close", onClose);
-      signal?.removeEventListener("abort", onAbort);
-    }
-    function fail(error: unknown) {
-      cleanup();
-      reject(error);
-    }
-    function onAbort() { fail(signal!.reason); }
-    // A failed process may still have diagnostics buffered in stderr when it emits exit.
-    function onClose(code: number | null, exitSignal: NodeJS.Signals | null) {
-      fail(new Error(formatProcessFailure("引擎", code, exitSignal, recentOutput())));
-    }
-    function onStdout(chunk: Buffer | string) {
-      const parts = chunk.toString().split("\n");
-      const tail = parts.pop()!;
-      for (const part of parts) {
-        const line = pending === undefined ? undefined : pending + part;
-        pending = "";
-        if (line === undefined || line.length > OUTPUT_CAPTURE_CHARS) continue;
-        const match = ENGINE_READY_LINE.exec(line);
-        if (!match) continue;
-        if (match[1] !== expected) {
-          fail(new Error(`引擎就绪地址与固定监听地址不一致：预期 ${expected}`));
-          return;
-        }
-        cleanup();
-        resolve();
-        return;
-      }
-      if (pending !== undefined) {
-        pending = pending.length + tail.length > OUTPUT_CAPTURE_CHARS ? undefined : pending + tail;
-      }
-    }
-
-    if (signal?.aborted) return onAbort();
-    proc.once("error", fail);
-    proc.once("close", onClose);
-    proc.stdout?.on("data", onStdout);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 export const DESKTOP_LOOPBACK_HEADER = "x-anywhere-desktop-loopback";
@@ -321,9 +223,8 @@ function killTreeWindows(pid: number | undefined): boolean {
 
 /**
  * Request a graceful stop, wait for exit (5s by default), then force group/tree cleanup if needed.
- * The engine holds the node instance lock, so a leftover process blocks the next start.
- * On POSIX its graceful signal goes only to the engine, which closes its Local Device over stdin.
- * Forced cleanup still targets the detached group, or the process tree on Windows.
+ * On POSIX the graceful signal reaches the detached process group; forced cleanup targets the same
+ * group, or the process tree on Windows.
  */
 const pendingStops = new WeakMap<ChildProcess, Promise<void>>();
 export function terminate(child: ChildProcess | undefined, opts: TerminateOptions = {}): Promise<void> {
@@ -373,17 +274,10 @@ async function terminateChild(child: ChildProcess, opts: TerminateOptions): Prom
     return;
   }
 
-  const isEngine = managedChildren.get(child) === "engine";
   try {
-    if (isEngine) {
-      // The Engine owns its Local Device. A group SIGTERM would kill the worker before stdin EOF.
-      child.kill("SIGTERM");
-    } else {
-      killGroup(child, "SIGTERM");
-    }
-  } catch (error) {
-    if (!isEngine) return; /* 保留通用进程的已退出处理 */
-    console.error("[engine] graceful stop signal failed:", (error as NodeJS.ErrnoException).code ?? "IO_ERROR");
+    killGroup(child, "SIGTERM");
+  } catch {
+    /* 保留通用进程的已退出处理 */
   }
   if (await gracefulOrTimeout()) return;
   try {

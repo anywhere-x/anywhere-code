@@ -4,8 +4,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import Database from "better-sqlite3";
 import { CURRENT_SCHEMA_VERSION, SCHEMA_SQL } from "../../db/schema";
-import { createRustBackendFixture, freeFixturePort } from "../../../test-fixtures/rust-backend";
-import { writeEngineConfig } from "../../../../desktop/src/desktop-config";
+import { createRustBackendFixture } from "../../../test-fixtures/rust-backend";
 
 it("real backend initializes without a flag, restarts unchanged, and refuses a lost identity beside engine.db", async () => {
   const fixture = createRustBackendFixture("entry-fixture");
@@ -41,21 +40,20 @@ it("real backend initializes without a flag, restarts unchanged, and refuses a l
   } finally { await fixture.cleanup(); }
 }, 60_000);
 
-it.each(["empty", "desktop-owned"])("real backend recovers a failed first launch with an empty product baseline and %s engine directory", async layout => {
+it("real backend recovers a failed first launch with an empty product baseline and an empty engine directory", async () => {
   const fixture = createRustBackendFixture("retry-fixture");
   try {
+    // The engine directory exists and holds nothing: the backend itself creates the identity in it on
+    // its first start. No other launcher creates an engine directory ahead of the backend.
     fs.mkdirSync(path.join(fixture.root, "engine"), { recursive: true });
-    if (layout === "desktop-owned") writeEngineConfig(fixture.root, await freeFixturePort());
     const db = new Database(path.join(fixture.root, "product.db"));
     try {
       db.exec(SCHEMA_SQL);
       expect(db.pragma("user_version", { simple: true })).toBe(CURRENT_SCHEMA_VERSION);
     } finally { db.close(); }
     const identityPath = path.join(fixture.root, "engine", "local-identity.json");
-    const original = layout === "desktop-owned" ? fs.readFileSync(identityPath) : undefined;
     await fixture.launch(true);
     expect(fs.existsSync(identityPath)).toBe(true);
-    if (original) expect(fs.readFileSync(identityPath)).toEqual(original);
     expect(await fixture.stop()).toBe(0);
   } finally { await fixture.cleanup(); }
 }, 30_000);
