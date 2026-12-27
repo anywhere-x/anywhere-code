@@ -224,6 +224,21 @@ say(rc == 0 and err == "" and v.get("renewed") is True and v.get("running") is T
 r = res(".renew-"); say(len(r) == 1 and sorted(os.listdir(r[0])) == ["restore.json", "tls.pem.previous"], "E8 the residue holds exactly the restore record and the previous leaf")
 say(tls_leaf_live() == v["leafSha256"], "E8 the live listener presents the new leaf")
 rc, out, err, _ = sh("renew-commit", RB, A, Adev, stdin=RQ); clean("E8 renew-commit", rc, out, err, 0); say(len(res(".renew-")) == 0, "E8 no residue after commit")
+# E9: the product did NOT see the new leaf. renew-rollback must put the previous leaf back, restart the listener
+# if it had been running, and leave no residue — the mirror of G6 for the certificate instead of the version.
+leaf1 = der(os.path.join(STATE, "tls.pem"))
+rc, out, err, _ = sh("renew", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("renewed") is True and v["leafSha256"] != leaf1 and len(res(".renew-")) == 1, "E9 the renewal (the product is about to reject the leaf)", "exit=%s %s" % (rc, err.strip()[:60]))
+rc, out, err, _ = sh("renew-rollback", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("renewed") is False and v.get("running") is True and v.get("leafSha256") == leaf1, "E9 the product did not see the new leaf: renew-rollback puts the previous leaf back", "exit=%s stdout=%r stderr=%r" % (rc, out.strip()[:120], err.strip()[:120]))
+say(len(res(".renew-")) == 0, "E9 no residue after the rollback")
+say(tls_leaf_live() == leaf1, "E9 the live listener presents the previous leaf again")
+say(len(listeners()) == 1 and der(os.path.join(STATE, "tls.pem")) == leaf1, "E9 exactly one listener is running and the file on disk is the previous leaf")
+# E10: renew-rollback with nothing to roll back is not a failure. It reports the state and changes nothing: the
+# next operation settles a leftover, and an operation that finds none must leave well enough alone.
+rc, out, err, _ = sh("renew-rollback", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("renewed") is False and v.get("running") is True and v.get("leafSha256") == leaf1, "E10 renew-rollback with no residue reports the state and succeeds", "exit=%s stdout=%r stderr=%r" % (rc, out.strip()[:120], err.strip()[:120]))
+say(len(res(".renew-")) == 0 and der(os.path.join(STATE, "tls.pem")) == leaf1 and tls_leaf_live() == leaf1 and len(listeners()) == 1, "E10 it changed nothing: same leaf on disk, same leaf presented, one listener, no residue")
 # ---------------------------------------------------------------- uninstall
 print("[uninstall]")
 for f in ("workspace/notes.txt", "process.log"): os.makedirs(os.path.dirname(os.path.join(ROOT, f)), exist_ok=True); open(os.path.join(ROOT, f), "w").write("user data")
