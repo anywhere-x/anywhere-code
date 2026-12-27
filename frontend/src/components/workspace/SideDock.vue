@@ -268,10 +268,11 @@ onBeforeUnmount(() => { dismissTabMenu(); tabDrag.value = null; tabStripObserver
 /* A native horizontal scrollbar must not increase the strip's cross size inside the 40px header. */
 .sd-tabs { display: flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: 0; min-height: 0; height: 100%; padding-block: var(--space-0-5); box-sizing: border-box; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .sd-tabs::-webkit-scrollbar { display: none; }
-.sd-tab-item { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; max-width: min(220px, 100%); border-radius: var(--radius-sm); color: var(--color-text-tertiary); }
+.sd-tab-item { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; max-width: 100%; border-radius: var(--radius-sm); color: var(--color-text-tertiary); }
 .sd-tab-item:hover { background: var(--color-bg-hover); color: var(--color-text-secondary); }
 .sd-tab-item.active { background: var(--color-bg-primary); color: var(--color-text-primary); }
-.sd-tab { display: flex; align-items: center; gap: var(--space-1-25); min-width: 0; padding: var(--space-1-5) var(--space-2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
+/* Cap the intrinsic width before the strip is sized, reserving the close button and its margin. */
+.sd-tab { box-sizing: border-box; max-width: calc(220px - var(--size-6) - var(--space-1)); display: flex; align-items: center; gap: var(--space-1-25); min-width: 0; padding: var(--space-1-5) var(--space-2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; }
 .sd-tab-icon { width: 16px; height: 16px; flex: 0 0 16px; object-fit: contain; }
 .sd-tab-label { overflow: hidden; text-overflow: ellipsis; }
 .sd-close, .sd-add { display: inline-flex; align-items: center; justify-content: center; width: var(--size-6); height: var(--size-6); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-tertiary); cursor: pointer; flex-shrink: 0; }

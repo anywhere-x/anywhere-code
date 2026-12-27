@@ -44,7 +44,8 @@ try {
     appStorage.removeItem('anywhere.browser.viewport');
     const width = ref(650), height = ref(700);
     const Surface = electronMode ? (await import('/src/components/workspace/BrowserGuestSurface.vue')).default : null;
-    const app = createApp({ setup: () => () => h('div', {}, [h('div', { style: { marginLeft: '400px', width: `${width.value}px`, height: `${height.value}px`, display: 'flex' } }, [h(Dock, { modelValue: 'browser', panels: [{ id: 'browser', kind: 'browser', tabId: 'browser-layout-tab', guestId: 'browser-layout', title: 'Browser', icon: 'browser', stable: true }] }, { panel: ({ active }) => h(Panel, { sessionId: 'browser-layout', tabId: 'browser-layout-tab', guestId: 'browser-layout', active }) })]), Surface ? h(Surface, { sessionId: 'browser-layout' }) : null]) });
+    const title = ref('Browser');
+    const app = createApp({ setup: () => () => h('div', {}, [h('div', { style: { marginLeft: '400px', width: `${width.value}px`, height: `${height.value}px`, display: 'flex' } }, [h(Dock, { modelValue: 'browser', panels: [{ id: 'browser', kind: 'browser', tabId: 'browser-layout-tab', guestId: 'browser-layout', title: title.value, icon: 'browser', stable: true }] }, { panel: ({ active }) => h(Panel, { sessionId: 'browser-layout', tabId: 'browser-layout-tab', guestId: 'browser-layout', active }) })]), Surface ? h(Surface, { sessionId: 'browser-layout' }) : null]) });
     app.use(createPinia());
     app.use(ElementPlus);
     app.use((await import('/src/i18n/index.ts')).i18n);
@@ -73,12 +74,26 @@ try {
     embedded.browserGuestIntents.set('browser-layout', guestIntent);
     window.fixture = {
       width,
+      title,
       height,
       placements: (await import('/src/composables/browserGuestPlacement.ts')).browserGuestPlacements,
       stableCalls: window.fixtureStableCalls ?? [],
     };
   }, electronMode);
   if (electronMode) await page.locator('.browser-guest-surface[data-phase="ready"]').waitFor({ state: 'visible' });
+  // A page can replace its short initial title after navigation.
+  for (const width of [1100, 360, 200]) {
+    const title = 'Long browser page title '.repeat(10).trim();
+    await page.evaluate(({ width, title }) => {
+      window.fixture.width.value = width;
+      window.fixture.title.value = title;
+    }, { width, title });
+    const close = await page.getByRole('button', { name: `关闭 ${title}`, exact: true }).boundingBox();
+    const add = await page.getByRole('button', { name: '新建标签页', exact: true }).boundingBox();
+    const gap = add.x - close.x - close.width;
+    assert.ok(gap >= 0 && gap <= 10, `width ${width}: gap after last close button was ${gap}px`);
+  }
+  await page.evaluate(() => { window.fixture.title.value = 'Browser'; window.fixture.width.value = 650; });
   async function geometry(width, height, { fit = true } = {}) {
     await page.evaluate(({ width, height }) => { window.fixture.width.value = width; window.fixture.height.value = height; }, { width, height });
     await page.waitForFunction(fit => {
