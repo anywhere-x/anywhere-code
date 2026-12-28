@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "check:i18n": "node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs",
+    "check:shared-doc": "node scripts/check-shared-testing-doc.mjs",
     "test:i18n": "node --test .agents/skills/bilingual-docs/tests/*.test.mjs"
   }
 }

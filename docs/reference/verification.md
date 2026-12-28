@@ -286,7 +286,7 @@ Image-text annotation adds the default tests `browserAnnotations.test.ts`, `brow
 The browser regression for the real Tag / history hover and for high-DPI Canvas framing is part of `test:browser`; it starts the isolated source server itself, so no port has to be prepared and no service is contacted on 9001 / 9002:
 
 ```sh
-npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/browserAnnotationImage.spec.mjs
+npm --prefix frontend run test:browser -- tests/browserAnnotations.spec.mjs tests/browserAnnotationImage.spec.mjs
 ```
 
 `browserAnnotations` uses only synthetic screenshots and API and verifies the real composer Tag, comment / framed-image hover, associated images not entering the gallery twice, edit restore, deletion and refusing to send when an image is missing. `browserAnnotationImage` covers the high-DPI Canvas framing in the right-hand comment component.
@@ -294,7 +294,7 @@ npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/br
 The regression for images in a draft, on the real `ChatView` and the real IndexedDB, is `tests/composerDraftImages.spec.mjs`, likewise part of `test:browser`:
 
 ```sh
-npx --prefix frontend playwright test tests/composerDraftImages.spec.mjs
+npm --prefix frontend run test:browser -- tests/composerDraftImages.spec.mjs
 ```
 
 `composerDraftImages` verifies the same thing for a pasted image and for a browser-annotated screenshot: once the image is in the composer and persisted, leaving the session (which unmounts `ChatView`) and coming back restores the text, the image bytes and the annotation binding in full. It asserts through the product's own `loadComposerDraftState` on the stored draft rather than on the record's JSON shape. The save at the moment of leaving must complete before the images are cleared from memory, which the registration order of `ChatView`'s unmount hook guarantees, the same way `HomeView` does.
@@ -364,7 +364,7 @@ node frontend/tests/run.mjs runtimeSettingsState.test.ts runtimeSettings.test.ts
 
 ```sh
 npm --prefix backend test -- src/services/runtime-policy.test.ts src/routes/sessions.config.test.ts
-npx --prefix frontend playwright test tests/runtimeRetries.spec.mjs
+npm --prefix frontend run test:browser -- tests/runtimeRetries.spec.mjs
 ```
 
 ## Session archive, restore and early-deletion regression
@@ -559,7 +559,7 @@ The frontend's `workspaceBinding.test.ts`, `workspaceBindingStore.test.ts`, `wor
 `standaloneWorkspace.spec.mjs` covers the real pages across the home page, creation, first send, navigation / refresh and follow-up chat with isolated API fixtures; it does not connect to a real profile, and an unknown workspace produces no file / Git request. It is part of `test:browser`; on its own:
 
 ```sh
-npx --prefix frontend playwright test tests/standaloneWorkspace.spec.mjs
+npm --prefix frontend run test:browser -- tests/standaloneWorkspace.spec.mjs
 ```
 
 ## User message and Run Footer timestamps

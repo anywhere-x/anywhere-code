@@ -316,7 +316,7 @@ npm --prefix desktop run test:terminal-surface
 真实 Tag／历史 hover 与高 DPI Canvas 画框的浏览器回归属于 `test:browser`；它自己启动隔离的源码服务器，不需要事先准备端口，也不访问 9001／9002 上的服务：
 
 ```sh
-npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/browserAnnotationImage.spec.mjs
+npm --prefix frontend run test:browser -- tests/browserAnnotations.spec.mjs tests/browserAnnotationImage.spec.mjs
 ```
 
 `browserAnnotations` 只使用合成截图与 API，验证真实输入框 Tag、评论／框选图 hover、关联图不重复进 gallery、编辑恢复、删除和缺图拒发。`browserAnnotationImage` 覆盖右侧评论组件的高 DPI Canvas 画框。
@@ -324,7 +324,7 @@ npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/br
 草稿里的图片在真实 `ChatView` 与真实 IndexedDB 上的回归是 `tests/composerDraftImages.spec.mjs`，同属 `test:browser`：
 
 ```sh
-npx --prefix frontend playwright test tests/composerDraftImages.spec.mjs
+npm --prefix frontend run test:browser -- tests/composerDraftImages.spec.mjs
 ```
 
 `composerDraftImages` 分别对直接粘贴的图片和浏览器标注截图验证同一件事：图片进入输入框并落盘后离开会话（这会卸载 `ChatView`），再切回来时文字、图片字节和标注绑定都要完整恢复。它通过产品自己的 `loadComposerDraftState` 读取已存草稿来断言，而不是检查记录的 JSON 形状。离开会话那一刻的保存必须在图片被清出内存之前完成，这是 `ChatView` 卸载钩子的注册顺序所保证的，与 `HomeView` 相同。
@@ -400,7 +400,7 @@ node frontend/tests/run.mjs runtimeSettingsState.test.ts runtimeSettings.test.ts
 
 ```sh
 npm --prefix backend test -- src/services/runtime-policy.test.ts src/routes/sessions.config.test.ts
-npx --prefix frontend playwright test tests/runtimeRetries.spec.mjs
+npm --prefix frontend run test:browser -- tests/runtimeRetries.spec.mjs
 ```
 
 <a id="session-archive-restore-and-early-deletion-regression"></a>
@@ -612,7 +612,7 @@ Rust 集成夹具为后端进程配置临时 profile、隔离的 home 与回环�
 `standaloneWorkspace.spec.mjs` 用隔离 API 夹具覆盖真实页面跨首页、创建、首发、跳转/刷新和续聊的回归，不连接真实 profile，未知工作区不产生文件/Git 请求。它属于 `test:browser`；单独运行：
 
 ```sh
-npx --prefix frontend playwright test tests/standaloneWorkspace.spec.mjs
+npm --prefix frontend run test:browser -- tests/standaloneWorkspace.spec.mjs
 ```
 
 <a id="user-message-and-run-footer-timestamps"></a>

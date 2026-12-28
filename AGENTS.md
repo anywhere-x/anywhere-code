@@ -16,9 +16,10 @@
 
 ## 验证入口
 
+- 测试的通用规则在 [docs/testing.zh.md](docs/testing.zh.md)：零个用例不算通过、证据文件怎么读、运行期间输入不变、别人的改动不动、什么可以提交、报告必须写什么、怎么修缺陷。它与引擎仓库各带一份逐字节相同的拷贝（附录除外），由 `npm run check:shared-doc` 守住，提交钩子在 `docs/testing.md` 被暂存时自动运行；附录 B 是本仓库的入口和文件目录。下面只写本仓库特有的规矩。
 - 测试前先读 [验证说明](docs/reference/verification.md)，按其中现成入口执行；不要重新探索、临时拼装 Python 环境或修改测试代码适配本机路径。
 - Rust 引擎验收先在同级引擎运行 `npm run test:env` 和引擎测试。需要实际引擎的后端和桌面验收使用本轮构建、与 SDK 匹配的 Rust 产物及隔离的数据根。导入时的 Python 验证入口只作行为对照。
-- 产品浏览器测试用 `@playwright/test` 运行：`npm --prefix frontend run test:browser` 跑全部，单个套件用 `npx --prefix frontend playwright test tests/<name>.spec.mjs`。Playwright 与 `@playwright/test` 是 `frontend` 的 devDependency，`npm ci` 即有，不读 `PLAYWRIGHT_MODULE`；浏览器二进制首次用 `npx --prefix frontend playwright install chromium` 安装，测试运行本身不得自动下载浏览器。runner 自己起隔离的源码服务器（`frontend/tests/browserSourceServer.mjs`，固定端口 19002），不需要外部 dev 服务器，不读 `CHAT_TEST_URL`，不连接 9001／9002。保留的浏览器测试都是行为测试，不锁 DOM 层级、CSS 类名或实现细节；不借引擎旧版本、不改 `chromium.launch()`。
+- 产品浏览器测试用 `@playwright/test` 运行：`npm --prefix frontend run test:browser` 跑全部，单个套件用 `npm --prefix frontend run test:browser -- tests/<name>.spec.mjs`。不要写成 `npx --prefix frontend playwright test …`：`npx --prefix` 只改找包的位置、不改工作目录，加载不到 `frontend/playwright.config.ts`，测试会因没有 `baseURL` 和源码服务器而全部失败，输出还会落到仓库根目录未忽略的 `test-results/`。Playwright 与 `@playwright/test` 是 `frontend` 的 devDependency，`npm ci` 即有，不读 `PLAYWRIGHT_MODULE`；浏览器二进制首次用 `npx --prefix frontend playwright install chromium` 安装，测试运行本身不得自动下载浏览器。runner 自己起隔离的源码服务器（`frontend/tests/browserSourceServer.mjs`，固定端口 19002），不需要外部 dev 服务器，不读 `CHAT_TEST_URL`，不连接 9001／9002。保留的浏览器测试都是行为测试，不锁 DOM 层级、CSS 类名或实现细节；不借引擎旧版本、不改 `chromium.launch()`。
 - 浏览器回归不访问真实会话、profile、保险箱与数据库；不能运行会停止既有服务的 `start.sh`，不能终止用户开发进程。
 - 引擎 `npm test` 会删除并重建共享 SDK `dist`。先完成引擎构建/验证，再运行产品构建及依赖 SDK 的测试；两者不得并行。产品最终验证期间也不修改源码或夹具，不让多轮构建互相覆盖产物。
 

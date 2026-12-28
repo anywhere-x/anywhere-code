@@ -7,6 +7,9 @@
 # keeps out of its files cannot leave through the history instead.
 # When a paired document is staged it also runs the bilingual pairing check, so a change to one
 # side that was not re-recorded is refused rather than discovered later.
+# When docs/testing.md is staged it also runs the shared-document check: the part of that document
+# before the appendices must stay identical to the copy in the engine repository, and the check
+# proves the local copy still matches the digest recorded beside it.
 # To add rules that must stay private, create .git/info/forbidden-text — git never commits that path.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +25,7 @@ cat > "$hook" <<'HOOK'
 # Installed by scripts/install-forbidden-text-hook.sh.
 #   1. check-forbidden-text over the staged files, and over the identity this commit is made under
 #   2. the bilingual pairing check, when a paired document is among the staged files
+#   3. the shared-document check, when docs/testing.md is among the staged files
 root=$(git rev-parse --show-toplevel)
 python3 "$root/scripts/check-forbidden-text.py" "$root" --staged --identity || exit 1
 # A pairing is X.md, X.zh.md and X.i18n.yaml: the record carries no language suffix, so both
@@ -39,6 +43,15 @@ if [ "$paired" = 1 ]; then
   (cd "$root" && npm run --silent check:i18n) || {
     echo "commit refused: a paired document changed and its pairing record is out of step." >&2
     echo "  re-record it with the repository's pairing script (see CONTRIBUTING), then stage the record too." >&2
+    exit 1
+  }
+fi
+# docs/testing.md is carried by this repository and the engine repository so each can be developed
+# on its own; its common part must not fork. The check reads only this repository.
+if git diff --cached --name-only --diff-filter=ACMR | grep -qx 'docs/testing.md'; then
+  (cd "$root" && npm run --silent check:shared-doc) || {
+    echo "commit refused: the common part of docs/testing.md differs from its recorded digest." >&2
+    echo "  make the same change in both repositories, run the check script with --write in each, and commit both." >&2
     exit 1
   }
 fi
