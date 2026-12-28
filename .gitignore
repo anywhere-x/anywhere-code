@@ -11,6 +11,7 @@ backend/src/data/*
 /anywhere-dev/
 .supreme/
 .harness/
+.verify-logs/
 *.db
 *.db-journal
 *.db-wal
