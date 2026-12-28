@@ -93,13 +93,12 @@ export function commandOf(request: ApprovalRequestView | null): string {
 function anywhereApprovalCommand(request: ApprovalRequestView): { command: string; args: Record<string, unknown> } | null {
   const tool = request.toolName.toLowerCase();
   if (!tool.includes("anywhere-app") || (!tool.includes("use_with_approval") && !tool.includes("use-with-approval"))) return null;
-  const outer = request.arguments ?? {};
-  const command = typeof outer.command === "string" ? outer.command : "";
-  const nested = outer.args;
-  const args = nested && typeof nested === "object" && !Array.isArray(nested)
-    ? nested as Record<string, unknown>
-    : outer;
-  return command ? { command, args } : { command: "product_operation", args };
+  const fields = request.arguments ?? {};
+  const command = typeof fields.command === "string" ? fields.command : "";
+  if (!command) return null;
+  const args: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) if (key !== "command") args[key] = value;
+  return { command, args };
 }
 
 function anywhereApprovalQuestion(request: ApprovalRequestView): string {

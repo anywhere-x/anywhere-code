@@ -1333,6 +1333,15 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(prompt).toContain("从任意地方发起任务，在任意地方执行");
     expect(prompt).toContain("DispatchSubagent 和 SendSubagentMessage 的 task_title 都用短语");
     expect(prompt).toContain("<anywhere_ai_message>");
+    // The model writes only the body: the reply rule names `message`, forbids the envelope tags and XML escaping.
+    const replyRule = prompt.split("\n").find(line => line.includes("send_message") && line.includes("message 只写正文"));
+    expect(replyRule).toBeTruthy();
+    expect(replyRule).toContain("上述标签");
+    expect(replyRule).toContain("不做 XML 转义");
+    expect(prompt).toContain("<anywhere_ai_message>"); // the tags the reply rule refers to are named on the line above
+    // The product tools take a flat input; the prompt must say so and must not teach the retired envelope.
+    expect(prompt).toContain("没有 args 这一层");
+    expect(prompt).not.toContain("{command, args}");
     expect(prompt).toContain("不能代替用户授权");
     expect(prompt).toContain("request_environment_variables");
     expect(prompt).not.toContain("create_session 必填");

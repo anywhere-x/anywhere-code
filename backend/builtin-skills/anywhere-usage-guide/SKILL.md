@@ -6,15 +6,15 @@ description: Anywhere 使用与资源配置手册。用户询问当前项目、�
 # Anywhere 使用与资源配置
 
 Anywhere 在用户选择的设备工作目录中读写文件、执行命令，并通过模型和 MCP 完成任务。
-只有主智能体能使用 `anywhere-app`。按本轮工具清单选择入口，参数统一为 `{command, args}`：
+只有主智能体能使用 `anywhere-app`。按本轮工具清单选择入口，入参是平铺的一层：`command` 写命令名，该命令自己的字段与 `command` 并排放在顶层，没有 `args` 这一层。命令不带字段时只传 `command`。
 
-- `use`：查询和提问等命令。例如查询当前项目，传 `{"command":"read_session","args":{"target":"current","include_messages":false}}`。`project_id` 为 `null` 表示没有关联项目，仍可有独立工作目录。
+- `use`：查询和提问等命令。例如查询当前项目，传 `{"command":"read_session","target":"current","include_messages":false}`。`project_id` 为 `null` 表示没有关联项目，仍可有独立工作目录。
 - `use_with_approval`：创建会话、发送消息、打断执行等需要审批的命令。创建会话时必须选择已有项目并传入 `project_id`，创建或发送前核对目标。
 
 需要用户决定时，通过 `use` 发起提问。例如：
 
 ```json
-{"command":"ask_user_question","args":{"title":"确认范围","questions":[{"id":"scope","title":"要处理哪些文件？","type":"text"}]}}
+{"command":"ask_user_question","title":"确认范围","questions":[{"id":"scope","title":"要处理哪些文件？","type":"text"}]}
 ```
 
 单选 `single_select` 和多选 `multi_select` 还需提供 `options` 字符串数组。`text` 不传 `options`。

@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { generateKeyPairSync } from "node:crypto";
 import { applyObservationFrame, applyObservationOpening, emptyObservation, AnywhereClient, deviceFileUri, probeProductIdentity, registerProduct, signProductJwt } from "@anywhere-x/engine-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { productCommand } from "../../test-fixtures/product-command";
+import { nestedProductCommand, productCommand } from "../../test-fixtures/product-command";
+import { FLAT_SHAPE_ERROR } from "../services/product-tools";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
@@ -93,13 +94,29 @@ it("real product Route → real MCP → engine SSE → product answer → origin
           return { text: "Environment confirmed" };
         }
         return { tool: { id: "env-form", name: "anywhere-app__use",
-          arguments: { command: "request_environment_variables", args: { scope: "device", device_id: "fixture-device", keys: ["ENV_A", "ENV_B"] } } } };
+          arguments: { command: "request_environment_variables", scope: "device", device_id: "fixture-device", keys: ["ENV_A", "ENV_B"] } } };
       }
-      if (wire.includes("interrupt-probe")) return { tool: { id: "interrupt-question", name: "anywhere-app__use", arguments: { command: "ask_user_question", args: releaseQuestion } } };
+      if (wire.includes("retired-shape-probe")) {
+        // The three two-level shapes a model actually sent in production, then the flat correction.
+        const sequence = [
+          { id: "retired-hidden", arguments: { args: { command: "list_models" } } },
+          { id: "retired-envelope", arguments: { command: "list_models", args: {} } },
+          { id: "retired-repeated", arguments: { command: "list_models", args: { command: "list_models", args: {} } } },
+          { id: "flat-list-models", arguments: { command: "list_models" } },
+        ];
+        // Record what the Engine writes back for each call so the step logic is checked against fact,
+        // not assumption: one refusal happens before dispatch, two after the product refuses.
+        if (turn.input.some(item => item.type === "function_call_output" && item.call_id === "flat-list-models")) return { text: "Models listed" };
+        const seen = new Set(turn.input.filter(item => item.type === "function_call_output").map(item => String(item.call_id)));
+        const next = sequence.find(step => !seen.has(step.id));
+        if (!next) return { text: "Models listed" };
+        return { tool: { id: next.id, name: "anywhere-app__use", arguments: next.arguments } };
+      }
+      if (wire.includes("interrupt-probe")) return { tool: { id: "interrupt-question", name: "anywhere-app__use", arguments: { command: "ask_user_question", ...releaseQuestion } } };
       if (wire.includes("cross-question-probe")) {
         const output = turn.input.find(item => item.call_id === "cross-question" && item.type === "function_call_output");
         if (output) return { text: String(output.output).includes('"answer":"staging"') ? "Cross answer received" : "Wrong answer" };
-        return { tool: { id: "cross-question", name: "anywhere-app__use", arguments: { command: "ask_user_question", args: releaseQuestion } } };
+        return { tool: { id: "cross-question", name: "anywhere-app__use", arguments: { command: "ask_user_question", ...releaseQuestion } } };
       }
       if (wire.includes("manual-xml-probe")) {
         appTurns.push({ wire, model: turn.model });
@@ -117,7 +134,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         }
         const target = /<product_session_id>([^<]+)<\/product_session_id>/.exec(wire)?.[1];
         const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use_with_approval")?.name;
-        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", args: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm" } } } };
+        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", product_session_id: target, message: "orchid-reply-to-sender", model: "qm" } } };
       }
       if (/orchid-(search-probe|followup|override)/.test(wire)) {
         appTurns.push({ wire, model: turn.model });
@@ -130,11 +147,19 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         return { text: "收到回答，继续执行。" };
       }
       const question = turn.tools?.find(entry => entry.name === "anywhere-app__use") as
-        { name?: string; parameters?: { properties?: { args?: { description?: string } } } } | undefined;
-      questionHelp = question?.parameters?.properties?.args?.description;
+        { name?: string; description?: string; parameters?: unknown } | undefined;
+      questionHelp = question?.description ?? "";
+      if (question) {
+        const parameters = question.parameters as { required?: string[]; properties?: Record<string, unknown>; additionalProperties?: boolean };
+        // What the real model request carries: `command` is the only declared property, other fields are free.
+        expect(parameters.required).toEqual(["command"]);
+        expect(Object.keys(parameters.properties ?? {})).toEqual(["command"]);
+        expect(parameters.additionalProperties).toBe(true);
+        expect(parameters).not.toHaveProperty("properties.args");
+      }
       const tool = question?.name;
       if (!tool) throw new Error("The question MCP tool is missing from the real model request");
-      return { tool: { id: "question-call", name: tool, arguments: { command: "ask_user_question", args: releaseQuestion } } };
+      return { tool: { id: "question-call", name: tool, arguments: { command: "ask_user_question", ...releaseQuestion } } };
     }),
   });
   const info = { engine_base: engineFixture.engineBase, model_base: engineFixture.modelBase };
@@ -226,9 +251,11 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }
       return false;
     });
-    for (const field of ["ask_user_question", "title", "questions", "single_select", "multi_select", "options"]) {
-      expect(questionHelp).toContain(field);
+    // The real model request carries the flat declaration and points at the skill for the field list.
+    for (const expected of ['"command"', "app-control.md", "beside it at the top level"]) {
+      expect(questionHelp).toContain(expected);
     }
+    expect(questionHelp).not.toContain('"args"');
     expect(pending!.block_id).toMatch(/^b-/);
     expect(pending!.block).toEqual({ kind: "question", payload: releaseQuestion });
     const waiting = await fetch(`${state.base}/api/sessions/status`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({ session_ids: [productSid] }) });
@@ -305,6 +332,29 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         FROM view_agent WHERE session_id=? AND agent_id='agent_default'`).get(sid);
       expect(applied).toEqual({ ok: 1 });
     } finally { engineDb.close(); }
+    // The retired two-level shape on the real Engine: the Engine never dispatches the one with no top-level
+    // `command`; the envelope reaches the product, which refuses it and names the fix; the flat call then runs.
+    expect((await send("chat", { request_id: "retired-shape-message", model_id: "qm", content: "retired-shape-probe",
+      permission: { preset: "full_ask" } })).status).toBe(200);
+    await until(async () => (await client.readSessionTimeline(sid)).items.some(item => item.kind === "assistant_message" && item.text === "Models listed"));
+    const retiredDb = new Database(join(engineFixture!.root, "engine", "engine.db"), { readonly: true, fileMustExist: true });
+    try {
+      const modelCalls = (retiredDb.prepare("SELECT content FROM journal WHERE session_id=? AND type='model.call' AND content LIKE '%retired-%' ORDER BY seq").all(sid) as Array<{ content: string }>)
+        .map(row => JSON.parse(row.content));
+      console.log("RETIRED-PROBE model turns:", modelCalls.map(call => JSON.stringify((call.message?.tool_calls ?? []).map((tc: { id: string; arguments: unknown }) => [tc.id, tc.arguments]))));
+      console.log("RETIRED-PROBE outputs seen by last model turn:", JSON.stringify((modelCalls.at(-1)?.message?.tool_calls ?? []).length,
+        ((() => { try { return []; } catch { return []; } })())));
+      const dispatched = (retiredDb.prepare("SELECT content FROM journal WHERE session_id=? AND type='tool.dispatched' AND content LIKE '%retired-%'")
+        .all(sid) as Array<{ content: string }>).map(row => JSON.parse(row.content).call_id);
+      expect(dispatched).toEqual(["retired-envelope", "retired-repeated"]);
+      const ended = retiredDb.prepare("SELECT content FROM journal WHERE session_id=? AND type='tool.ended' AND content LIKE '%retired-%' ORDER BY seq")
+        .all(sid) as Array<{ content: string }>;
+      const refusal = ended.map(row => JSON.parse(row.content)).find((row: { call_id: string }) => row.call_id === "retired-envelope");
+      expect(refusal.outcome).toBe("failed");
+      expect(refusal.message.content).toBe(FLAT_SHAPE_ERROR);
+      expect(ended.map(row => (JSON.parse(row.content) as { outcome: string }).outcome)).toEqual(["failed", "failed", "failed"]);
+    } finally { retiredDb.close(); }
+
     const unattended = await client.createSessionNext({ main_agent_id: "agent_default", request_id: "unattended-session" });
     const usid = unattended.session_id, productUsid = "product-question-unattended";
     expect(productUsid).not.toBe(usid);
@@ -652,13 +702,12 @@ it("the product MCP advertises session controls and the structured question cont
     expect(listed._meta).toEqual({ protocol: "anywhere-v2", product_toolbox: "Anywhere" });
     expect(listed.tools.map(tool => tool.name)).toEqual(["use", "use_with_approval"]);
     const schema = listed.tools[0].inputSchema;
-    expect(schema.required).toEqual(["command", "args"]);
-    expect(Object.keys(schema.properties!)).toEqual(["command", "args"]);
-    expect(schema.additionalProperties).toBe(false);
+    // Flat by design: only `command` is declared; a command's own fields sit beside it undeclared.
+    expect(schema.required).toEqual(["command"]);
+    expect(Object.keys(schema.properties!)).toEqual(["command"]);
+    expect(schema.additionalProperties).toBe(true);
     expect(schema.properties?.command.enum).toContain("ask_user_question");
-    expect(schema.properties?.args.description).toContain("single_select");
-    expect(schema.properties?.args.description).toContain("options");
-    const wrongEntry = await client.callTool({ name: "use_with_approval", arguments: { command: "ask_user_question", args: releaseQuestion }, _meta: identity("alice-session") });
+    const wrongEntry = await client.callTool({ name: "use_with_approval", arguments: { command: "ask_user_question", ...releaseQuestion }, _meta: identity("alice-session") });
     expect(wrongEntry.isError).toBe(true);
     expect(wrongEntry._meta).toBeUndefined();
     const payload = { ...releaseQuestion, questions: [
@@ -666,7 +715,7 @@ it("the product MCP advertises session controls and the structured question cont
       { id: "checks", title: "Which checks?", type: "multi_select", options: ["tests", "lint"] },
       { id: "notes", title: "Release notes?", type: "text" },
     ] };
-    const result = await client.callTool({ name: "use", arguments: { command: "ask_user_question", args: payload }, _meta: identity("alice-session") });
+    const result = await client.callTool({ name: "use", arguments: { command: "ask_user_question", ...payload }, _meta: identity("alice-session") });
     expect(result.isError).not.toBe(true);
     expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload } });
     expect(JSON.stringify(result).includes("block_id")).toBe(false);
@@ -685,7 +734,8 @@ it("accepts the shipped ask_user_question examples from the skill and reference 
       for (const call of calls) {
         const result = await client.callTool({ ...call, _meta: identity("alice-session") });
         expect(result.isError).not.toBe(true);
-        expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: call.arguments.args } });
+        const fields = Object.fromEntries(Object.entries(call.arguments).filter(([key]) => key !== "command"));
+        expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: fields } });
       }
     }
   });
@@ -705,11 +755,37 @@ it("no account credential, a cross-account session or a missing engine identity 
   });
 });
 
+it("the retired two-level shape is refused with the fix named, and creates no wait", async () => {
+  await withClient("alice", async client => {
+    const meta = identity("alice-session");
+    // Each shape is one the product Engine actually received from a model.
+    const retired: Array<{ name: string; arguments: Record<string, unknown> }> = [
+      { ...nestedProductCommand("list_models"), arguments: { args: { command: "list_models" } } },                 // command hidden inside args
+      nestedProductCommand("ask_user_question", releaseQuestion),                                                  // command + args envelope
+      { ...nestedProductCommand("ask_user_question", releaseQuestion),                                             // the envelope repeated inside itself
+        arguments: { command: "ask_user_question", args: { command: "ask_user_question", args: releaseQuestion } } },
+    ];
+    for (const call of retired) {
+      const result = await client.callTool({ ...call, _meta: meta });
+      expect(result.isError, JSON.stringify(call.arguments)).toBe(true);
+      expect(result._meta, JSON.stringify(call.arguments)).toBeUndefined();
+      expect((result.content as Array<{ text: string }>)[0].text).toBe(FLAT_SHAPE_ERROR);
+      expect(FLAT_SHAPE_ERROR).toContain('beside it at the top level');
+    }
+    // The flat equivalent of each is accepted: the fields reach the command unwrapped.
+    const flat = await client.callTool({ ...productCommand("ask_user_question", releaseQuestion), _meta: meta });
+    expect(flat.isError).not.toBe(true);
+    expect(flat._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: releaseQuestion } });
+  });
+});
+
 it("invalid structured questions and legacy arguments fail without creating a wait", async () => {
   const choice = releaseQuestion.questions[0];
   const invalid: Array<Record<string, unknown>> = [
     {},
     { question: "Legacy question", options: ["a"] },
+    { header: "域名", question: "绑定哪个域名？", answers: ["用 IP 访问", "绑定域名"], multi: false, required: true },
+    { questions: [{ options: [{ description: "delete", id: "d" }], question: "How?", title: "T" }] },
     { ...releaseQuestion, title: "" },
     { ...releaseQuestion, title: " \n " },
     { ...releaseQuestion, title: 42 },
@@ -729,6 +805,8 @@ it("invalid structured questions and legacy arguments fail without creating a wa
       { id: "q", title: "Missing options", type: "single_select" },
       { id: "q", title: "Missing options", type: "multi_select" },
       { ...choice, options: [] }, { ...choice, options: "a" },
+      // A model wrote options as objects with their own description; an option is the sentence itself.
+      { ...choice, options: [{ id: "keep", description: "Leave it" }] },
       { ...choice, options: [42] }, { ...choice, options: [""] }, { ...choice, options: [" "] },
       { ...choice, options: ["prod", "prod"] }, { ...choice, options: ["prod", " prod "] },
       { ...choice, type: "multi_select", options: ["tests", "tests"] },

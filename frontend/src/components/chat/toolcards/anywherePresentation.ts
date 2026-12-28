@@ -12,12 +12,16 @@ export function toolObject(value: unknown): Record<string, unknown> | null {
   catch { return null; }
 }
 
-/** The timeline carries the engine's qualified MCP name and the product command envelope. */
+/** The timeline carries the engine's qualified MCP name and the product command's flat input:
+ *  `command` selects the command and its own fields sit beside it. `args` is everything except `command`. */
 export function anywhereOperation(name: string | undefined, input: unknown) {
   if (name !== "anywhere-app.use" && name !== "anywhere-app.use_with_approval") return null;
-  const envelope = toolObject(input);
-  const command = typeof envelope?.command === "string" ? envelope.command : "";
-  return { command, args: objectOf(envelope?.args) };
+  const fields = toolObject(input);
+  const command = typeof fields?.command === "string" ? fields.command : "";
+  if (!command) return null;
+  const args: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields!)) if (key !== "command") args[key] = value;
+  return { command, args };
 }
 
 export function anywhereOperationTitle(name: string | undefined, input: unknown): string | undefined {

@@ -152,12 +152,11 @@ describe("ensureBuiltinSkillsMaterialized", () => {
       await server.connect(host);
       await client.connect(peer);
       const { tools } = await client.listTools();
+      // The model-facing declaration names every command in `command`; the field list is not repeated there.
       const published = tools.flatMap(tool => {
-        const fields = tool.inputSchema.properties as { command: { enum: string[] }; args: { description: string } };
-        return fields.command.enum.map(command => {
-          expect(fields.args.description).toContain(command);
-          return `${tool.name}/${command}`;
-        });
+        const fields = tool.inputSchema.properties as { command: { enum: string[] } };
+        expect(Object.keys(tool.inputSchema.properties as object)).toEqual(["command"]);
+        return fields.command.enum.map(command => `${tool.name}/${command}`);
       });
       expect(published).toHaveLength(productCommands.length);
       const documented = examples.map(entry => `${entry.name}/${entry.arguments.command}`);
@@ -165,8 +164,11 @@ describe("ensureBuiltinSkillsMaterialized", () => {
       for (const { name, arguments: input } of examples) {
         const advertised = tools.find(tool => tool.name === name)!;
         const tool = productCommands.find(item => item.name === input.command)!;
+        // The example passes the flat declaration, and its fields beside `command` satisfy the command's own schema.
         expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
-        expect(validator.getValidator(tool.inputSchema)(input.args), input.command).toMatchObject({ valid: true });
+        expect(input, "the retired args envelope").not.toHaveProperty("args");
+        const { command, ...fields } = input;
+        expect(validator.getValidator(tool.inputSchema)(fields), command).toMatchObject({ valid: true });
       }
     } finally {
       await client.close();
