@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/reference/engine-configuration.md
 /engine-configuration-and-integration:
-  en: 05f60be5471edc73
-  zh: 5f9f8fe7877ea98a
+  en: bf36a0393cba27dd
+  zh: 9384f9b9df301d65
 /engine-configuration-and-integration/direct-product-device-calls-and-terminal:
   en: f27482d08b06b503
   zh: 2890fcfd011ffa2a
@@ -21,26 +21,26 @@
   en: c9ca84ae94ef2ffc
   zh: c48e86222112f35d
 /engine-configuration-and-integration/web-development-environment:
-  en: 9fb60b85108ad4e6
-  zh: 677c905aeaa255d0
-/engine-configuration-and-integration/web-development-environment/engine-side-requirements:
-  en: 0ff5cf1d596b8110
-  zh: c229343e2b4b97ba
+  en: db25861097951565
+  zh: 0f70630d33edb384
+/engine-configuration-and-integration/web-development-environment/how-the-engine-is-configured:
+  en: a891eb2ae7acad12
+  zh: 89f4d68284051e13
 /engine-configuration-and-integration/web-development-environment/product-side-environment-variables:
-  en: 89da4a648c3b5936
-  zh: 1f6c640170d9b3a2
+  en: 05ad2cbcdc30fa51
+  zh: 2a9ebc5adc79fe0a
 /engine-configuration-and-integration/web-development-environment/electron-source-development-and-release-boundary:
-  en: 76f2d2918fd586fc
-  zh: 8eeef42668c955a8
+  en: 47a14763c6821bee
+  zh: 462ecf430948e72c
 /engine-configuration-and-integration/backend-responsibilities:
-  en: 58ee7c2d06bbccf2
-  zh: 9d3fa0eba38e361c
+  en: be0dd687f0d73c83
+  zh: cdb412c2733c6575
 /engine-configuration-and-integration/frontend-read-path:
   en: 97caaff42c93f0d8
   zh: 83a7e5c1ca246bb1
 /engine-configuration-and-integration/capability-decisions:
-  en: 37517e4b78703e65
-  zh: 05c3fec5e31f9bbe
+  en: 43c60189818d1333
+  zh: bc26a95e83599d10
 /engine-configuration-and-integration/known-limitations:
   en: 8fe6069638a39679
   zh: 5e742f99f3431d18

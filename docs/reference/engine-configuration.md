@@ -3,7 +3,7 @@
 English | [中文](engine-configuration.zh.md)
 
 > This repository holds the product side only. The engine and the device programs are not built here: they come from the npm platform packages `@anywhere-x/engine-<os>-<cpu>` and `@anywhere-x/device-<os>-<cpu>`, resolved through the entry packages `@anywhere-x/engine` and `@anywhere-x/device`.
-> Web development starts the engine yourself; Electron source development lets the desktop host start the engine and the backend.
+> The product starts its own Engine: the backend launches this machine's Engine as its child process, in every launch mode (web development, Electron source development and the packaged App alike). There is nothing to start by hand and no Engine address to configure.
 > The product talks to the engine through the SDK over HTTP + JSON + SSE.
 > Development and verification commands are in the root README.
 
@@ -111,71 +111,58 @@ Product permanent deletion applies to archived sessions only. The SDK `deleteSes
 
 ## Web development environment
 
-Web development uses three processes, none hosting another:
+Web development uses three processes. The frontend and the backend are started by the developer; the Engine is started by the backend itself and is its child process:
 
 | Process | Started by | Default address |
 |---|---|---|
-| Engine (anywhere) | The developer, or an existing instance | `http://127.0.0.1:8787` |
-| Product backend | `cd backend && npm run dev` | `http://127.0.0.1:9001` |
+| Product backend | `cd backend && npm run dev`, or `./start.sh` from the repository root | `http://127.0.0.1:9001` |
+| Engine (anywhere) | The backend, as its own child process | Chosen by the Engine at start: a free loopback port, reported to the backend |
 | Frontend | `cd frontend && npm run dev` | `http://127.0.0.1:9002` |
 
-### Engine-side requirements
+### How the Engine is configured
 
-The engine deployment configuration MUST contain the two entries below, or product registration and key sealing both fail (the environment-variable fallback path does **not** have them; they can only be written in the configuration file):
+No Engine deployment file is written by hand. The backend composes the Engine's configuration itself on every start and hands it to the Engine through `@anywhere-x/engine-runtime`, which writes it to disk for the Engine to read; a developer who only runs the product never edits one. What the backend puts in it is fixed:
 
-```yaml
-server:
-  master_keys:              # 解开产品送来的 $enc 信封
-    active: current
-    keys:
-      - kid: current
-        key: ${ANYWHERE_MASTER_KEY}      # base64 的 32 字节
-auth:
-  bootstrap_token: ${ANYWHERE_BOOTSTRAP_TOKEN}   # 产品注册接口的引导令牌
-```
+| Section | What the product writes | Why |
+|---|---|---|
+| `server.deployment_mode` | `single` | One process, an SQLite store and an in-process message bus |
+| `server.host` | `127.0.0.1` | Loopback only. No port is written, and `@anywhere-x/engine-runtime` then asks the Engine for a free one (port `0`) |
+| `server.transport_key` | The profile's transport private key | Signs the product's requests to the Engine |
+| `server.master_keys` | The profile's master key and its key id | Unseals the `$enc` envelopes the product sends |
+| `server.local_devices` | `allow` | The product works on this computer's files through the local device |
+| `server.local_runtime` | The local device executable, its profile directory and the host scope | Tells the Engine where the device program is; required whenever `local_runtime` is configured |
+| `server.allow_archive_delete` | `true` | Lets the product delete archived sessions before the retention period ends |
+| `auth.allow_product_registration` | `true` | Admits the product's registration of this profile; open registration requires a loopback listener |
+| `components` | An SQLite store and an in-process bus, unless the product YAML names others | The product's own storage choice for the Engine |
 
-Devices are not in the deployment configuration (the engine deployment configuration only describes "how the engine is set up", and a `devices`/`provider` section is rejected by the loader as an unknown configuration section); a local device to be used on the request side is admitted by `server.local_devices: allow`.
+The keys come from the profile's identity record, `engine/local-identity.json` under the product data root, which the product creates on the first start and never regenerates for an existing profile.
+
+The transport key and the master key are written to that launch configuration in clear text, so the configuration file exists only for as long as the Engine needs to read it: the Engine reads it once at start, before it announces readiness, and the backend removes the file as soon as the Engine is up. Nothing under the profile keeps a second copy of the key material, and removing `engine/local-identity.json` is the rotation.
+
+The standalone Engine's own configuration, for a deployment that is not run by the product, is the engine repository's subject; the product does not read it and this document does not describe it.
 
 ### Product-side environment variables
 
 | Variable | Meaning |
 |---|---|
-| `ANYWHERE_ENGINE_URL` | Engine address (standalone service). Default `http://localhost:9000` |
-| `ANYWHERE_BOOTSTRAP_TOKEN` | The real value of the engine's `auth.bootstrap_token`, **used exactly once, when the product is first registered** |
+| `ANYWHERE_ENGINE_URL` | Engine address. The product does not reach its Engine through a configured address: every start overwrites it with the address the Engine it just launched reports. It need not be set |
 | `ANYWHERE_PRODUCT_CONFIG` | Names a product YAML explicitly; otherwise the user configuration and code defaults are used — see the root README |
 | `ANYWHERE_PRODUCT_DATA_ROOT` | Product data root (this is where the SQLite product.db lives); a backend without an explicit root always defaults to `~/.anywhere-code-dev`; only the packaged app defaults to `~/.anywhere-code` and passes it to the backend explicitly, and `NODE_ENV` does not decide the profile |
 | `ANYWHERE_DEFAULT_USER_ID` | Optional identity override; defaults to the current system login account (it becomes the JWT `sub`) |
 | `PORT` | Backend listen port, default 9001 |
 
 ```sh
-cd backend
-ANYWHERE_ENGINE_URL=http://127.0.0.1:8787 \
-ANYWHERE_BOOTSTRAP_TOKEN=<引擎部署配置里的真值> \
-npm run dev
+cd backend && npm run dev
 ```
 
-A successful start looks like this (measured):
+Start the backend with no Engine settings at all. On every start it opens the profile's product database, starts this machine's Engine, registers the product with it once for a new profile, binds the product's durable connection to the address the Engine reports, and only then listens. The first start of a profile and every later one take the same path; there is no separate first-time registration step and no second start that reuses an earlier registration.
 
-```
-自动注册引擎: http://127.0.0.1:8787 ...
-引擎注册成功: product=prod-xxxxxxxxxxxx
-产品后端已启动: http://127.0.0.1:9001
-```
-
-The second start reuses the registration and does not register again:
-
-```
-已注册引擎: http://127.0.0.1:8787 (product: prod-xxxxxxxxxxxx)
-```
-
-Credentials are stored in the product table `product_credentials` (the `product_code` column holds the engine's `product_id`).
-When the engine database is reset and the credential becomes invalid, the product backs it up to `product_credentials_history` and then registers again —
-**the private key is returned by the engine exactly once and cannot be reissued if lost**, so this fallback path cannot be omitted.
+The product's credential for the Engine is held in the profile's encrypted credential vault under the built-in connection in the product database, and is used for every request; a later start does not register again. An existing profile whose identity record is missing is refused rather than given a new key, because a new key could not read what the old one sealed.
 
 ### Electron source development and release boundary
 
 Build `backend` / `frontend` first, then rebuild `better-sqlite3` for the Electron ABI, and run the desktop `npm run dev`. The backend starts this machine's engine itself; the desktop shell starts only the backend. A packaged App uses the engine under `engine/bin/`; a development checkout takes it from the npm platform package of the running operating system and architecture, through `@anywhere-x/engine`. The engine platform package carries the engine alone. The Device comes from its own platform package, `@anywhere-x/device-<os>-<cpu>`, resolved through the entry package `@anywhere-x/device`; the backend then tells the engine where it is through `server.local_runtime.device_executable`, which the engine requires whenever `local_runtime` is configured. No environment variable names an engine or a device program.
-The source `start.sh`, the unpackaged desktop app and the development backend default to `~/.anywhere-code-dev` under the current user's home directory; the packaged app defaults to the current user's `~/.anywhere-code`. Each profile's `product.db` is at its root, the embedded engine under `engine/`, and the local device under `devices/local/`; desktop KV, the vault and logs all belong to the selected profile. Directories are created by the application, and relative data paths in YAML are resolved from the repository root. `ANYWHERE_PRODUCT_DATA_ROOT` may override the root explicitly, and both the source and the packaged desktop app pass it to the backend explicitly. A backend without an explicit root always uses `~/.anywhere-code-dev`; `NODE_ENV=production` only takes part in choosing the repository YAML, does not choose the app profile, and does not make the backend read `~/.anywhere-code/product.yaml`. Launch modes within the same data root reuse the persistent key material and do not generate mutually incompatible separate keys; different profiles are isolated from each other and neither delete nor rebuild existing keys. A standalone deployed engine keeps its original default behaviour of `engine.db` under the current cwd. The product configuration reads only the selected profile, never reads other profiles implicitly, and the desktop app does not force a non-existent production YAML.
+The source `start.sh`, the unpackaged desktop app and the development backend default to `~/.anywhere-code-dev` under the current user's home directory; the packaged app defaults to the current user's `~/.anywhere-code`. Each profile's `product.db` is at its root, the embedded engine under `engine/`, and the local device under `devices/local/`; desktop KV, the vault and logs all belong to the selected profile. The Engine's launch configuration, `engine/engine-config.json`, is written beside the database on every start and removed as soon as the Engine is serving, so it is not expected to be found in a running profile; the key material itself lives in `engine/local-identity.json`. Directories are created by the application, and relative data paths in YAML are resolved from the repository root. `ANYWHERE_PRODUCT_DATA_ROOT` may override the root explicitly, and both the source and the packaged desktop app pass it to the backend explicitly. A backend without an explicit root always uses `~/.anywhere-code-dev`; `NODE_ENV=production` only takes part in choosing the repository YAML, does not choose the app profile, and does not make the backend read `~/.anywhere-code/product.yaml`. Launch modes within the same data root reuse the persistent key material and do not generate mutually incompatible separate keys; different profiles are isolated from each other and neither delete nor rebuild existing keys. A standalone deployed engine keeps its original default behaviour of `engine.db` under the current cwd. The product configuration reads only the selected profile, never reads other profiles implicitly, and the desktop app does not force a non-existent production YAML.
 
 The desktop installer delivers the matching Rust Engine, Device and Node SDK. Build and verification entry points are in the [product README](../README.md).
 
@@ -207,16 +194,16 @@ declares only the parameters actually consumed.
 
 | Layer | Location | Responsibility |
 |---|---|---|
-| Connection | `services/engine/connection.ts` | Credential read/write/verify/register/rotate; JWT client (`getClient(userId)`) |
+| Connection | `services/engine/connection.ts` | The Engine's current address (`engineBaseUrl()`), read from what the last start reported; a request-scoped client (`getClient(userId)`). Registration, rotation and the plaintext writes of the old singleton credential are retired: the legacy entry points exist only to refuse |
 | Sealing | `services/engine/seal.ts` | `$enc` sealing (RSA-OAEP-SHA256 + AES-256-GCM, TTL cache, idempotent) |
 | Event stream | `services/engine/stream-proxy.ts` | `POST /api/sessions/updates/subscribe` passes through the target agent's observation events. An update commit carries the cursor and acknowledges the original frame after writing |
 | SSE write | `services/engine/sse-write.ts` | Safe write + backpressure wait (a generic part independent of the engine) |
 | Read-path forwarding | `routes/timeline.ts` | `POST /api/sessions/timeline/read` reads the first screen, an earlier history page or a complete Run for the target agent. The subagent directory is delivered with the main agent's snapshot |
-| Session write path | `routes/sessions.ts` + `_sessionHelpers.ts` | 22 endpoints go through the SDK; request configuration is assembled from 13 keys |
+| Session write path | `routes/sessions.ts` + `_sessionHelpers.ts` | 29 endpoints (8 reads, 21 writes) go through the SDK; the request configuration is assembled by `_sessionHelpers.ts` |
 | Devices and files | `routes/files.ts`, `routes/devices.ts`, `services/device-*.ts` | Product directory, user authorisation, unified Device interface; the connection factory chooses LocalDevice or the HTTP DeviceClient, and the business layer is transport-agnostic |
 | Git inspection | `routes/git.ts`, `services/device-runtime-client.ts` | Uses the same Device.exec to run a fixed platform script on the target device; the product's own system platform is never taken as the device platform |
 | Interactive terminal | `routes/terminals.ts`, `services/local-device-runtime.ts` | The product persists session ownership, name and order; the device owns the PTY and its lifecycle, and xterm.js provides the frontend terminal emulation |
-| Permission / tool catalogues | `services/engine-catalogs.ts` | 8 built-in permission groups + 22 built-in tool names (a local copy of the protocol's closed set) |
+| Permission / tool catalogues | `services/engine-catalogs.ts` | 8 built-in permission groups + 19 built-in tool names (a local copy of the protocol's closed set) |
 | Session state | `routes/sessions.ts` → `client.sessionStatuses` | Batch-reads agent/waits/children after per-user authorisation; the product saves only the read-completion cursor, and running state is not stored in the product database |
 
 ## Frontend read path
@@ -246,7 +233,7 @@ The detailed boundary and verification entry points are in [Skeleton and data tr
 | Session list / rename / pin / unread | Managed on the product side | The engine stores no session metadata |
 | Session deletion | Archived sessions only; calls the deployment-policy-controlled `deleteSession`, verifies the receipt, then removes the product directory entry | The product row is kept while the engine has not confirmed the clear; expiry cleanup defaults to 7 days, and early deletion is controlled by the engine switch |
 | Permission catalogue | The product maintains display information such as names and labels | Sends a `preset` reference that the engine expands in full; a composed mode uses `name + concrete permissions`, and default paths or rules are never copied as a second authority |
-| Tool catalogue | Local copy on the product side (22) | As above (the TL-02 closed set) |
+| Tool catalogue | Local copy on the product side (19) | As above (the protocol's closed set) |
 | Git inspection | Uses the device `exec` when needed | The engine has no Git capability; the product-side `GET /api/git/status` reads branch/commit/upstream/ahead-behind/change count on the target device with one `sh -c` Git query; the directory is handed to the device through `cwd`, and the command body contains no caller input |
 | Hooks dead letter / redelivery | Removed | Generic hooks have no dead-letter store; product state uses batch views and SSE and does not subscribe to state hooks |
 | `virtualfs` device | 400 `DEVICE_UNSUPPORTED` | The engine has only `local`/`http` and never degrades silently |

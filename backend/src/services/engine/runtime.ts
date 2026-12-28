@@ -6,6 +6,7 @@
  */
 import { DEVICE_OPERATION_GRANTS } from "@anywhere-x/device-protocol";
 import { EngineStartupError, upgradeEngineDatabase, startEngine, stopEngine, type EngineProcess } from "@anywhere-x/engine-runtime";
+import { rmSync } from "node:fs";
 import path from "node:path";
 
 import { productConfig, setRuntimeEngineUrl } from "../../config";
@@ -129,38 +130,81 @@ async function startAndSupervise(launch: EngineLaunch): Promise<string> {
   return started.baseUrl;
 }
 
+/**
+ * Remove the deployment file the engine was started from.
+ *
+ * `startEngine` hands the engine its configuration as a file in the data directory, and that file
+ * carries the transport private key and the master key in clear text. It is the product's own root
+ * material, and it already lives where it belongs, in `local-identity.json`; a second copy that
+ * outlives the process would break the rule that removing the identity record is the rotation.
+ *
+ * The engine reads the file once, before it announces readiness, and never opens it again - so by
+ * the time `startEngine` resolves the file has done its work. A start that fails leaves the same
+ * file behind, with the same keys in it, and nothing else removes it: the runtime package cleans up
+ * only a data directory it created itself, and the product always names its own. So the file is
+ * removed on every outcome of a launch, a failed one included, and a supervisor that keeps retrying
+ * a start that keeps failing never accumulates copies.
+ *
+ * The removal is best effort in one direction only. On a successful start the engine is already
+ * serving, so a file that cannot be removed is reported and the start still succeeds. On a failed
+ * start the start's own error is the one thrown, and the file is reported the same way. A file that
+ * is not there - the start failed before the runtime package got as far as writing it - is nothing
+ * to remove.
+ *
+ * It is synchronous on purpose. It runs once per launch, on a file of a few kilobytes, and making
+ * the caller wait for a turn of the event loop would put that turn between a failed start and the
+ * error the supervisor is waiting for: the supervisor schedules its retry from that error, and its
+ * backoff is counted in attempts, not in time. Removing the file must not be able to delay it.
+ */
+function discardLaunchConfig(dataDir: string): void {
+  const configPath = path.join(dataDir, "engine-config.json");
+  try {
+    rmSync(configPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    console.error(`[engine-runtime] the engine's launch configuration could not be removed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function launchEngine(launch: EngineLaunch): Promise<EngineProcess> {
   const { executablePath, dataDir, components, identity } = launch;
-  return startEngine({
-    executablePath,
-    dataDir,
-    config: {
-      server: {
-        deployment_mode: "single",
-        allow_archive_delete: true,
-        transport_key: identity.transport_private_key_pem,
-        host: "127.0.0.1",
-        local_devices: "allow",
-        local_runtime: {
-          device_executable: requirePreparedLocalDeviceExecutable(),
-          profile_dir: path.join(dataDir, "local-runtime"),
-          scope: { operations: [...DEVICE_OPERATION_GRANTS], read_roots: [path.parse(dataDir).root],
-            write_roots: [path.parse(dataDir).root], deny_roots: [], allow_unsandboxed: true },
+  try {
+    return await startEngine({
+      executablePath,
+      dataDir,
+      config: {
+        server: {
+          deployment_mode: "single",
+          allow_archive_delete: true,
+          transport_key: identity.transport_private_key_pem,
+          host: "127.0.0.1",
+          local_devices: "allow",
+          local_runtime: {
+            device_executable: requirePreparedLocalDeviceExecutable(),
+            profile_dir: path.join(dataDir, "local-runtime"),
+            scope: { operations: [...DEVICE_OPERATION_GRANTS], read_roots: [path.parse(dataDir).root],
+              write_roots: [path.parse(dataDir).root], deny_roots: [], allow_unsandboxed: true },
+          },
+          master_keys: { active: identity.master_key.kid, keys: [identity.master_key] },
         },
-        master_keys: { active: identity.master_key.kid, keys: [identity.master_key] },
+        // A configured declaration replaces both ports together; the engine owns validation.
+        components,
+        auth: { allow_product_registration: true },
       },
-      // A configured declaration replaces both ports together; the engine owns validation.
-      components,
-      auth: { allow_product_registration: true },
-    },
-  }).catch((error: unknown) => {
-    if (error instanceof EngineStartupError) {
-      if (error.diagnostic) console.error(`[engine-runtime] ${error.diagnostic}`);
-      throw error;
-    }
-    // The startup handler prints this error. OS and config errors may contain private data.
-    throw new Error("The embedded engine could not start.");
-  });
+      }).catch((error: unknown) => {
+        if (error instanceof EngineStartupError) {
+          if (error.diagnostic) console.error(`[engine-runtime] ${error.diagnostic}`);
+          throw error;
+        }
+        // The startup handler prints this error. OS and config errors may contain private data.
+        throw new Error("The embedded engine could not start.");
+      });
+  } finally {
+    // On success and on failure alike: the file is written before the engine is spawned, so a start
+    // that fails after that point leaves it behind, keys included. `discardLaunchConfig` never
+    // throws, so the launch's own result - its address, or its error - is what the caller receives.
+    discardLaunchConfig(dataDir);
+  }
 }
 
 /**

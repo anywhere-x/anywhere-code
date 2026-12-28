@@ -328,3 +328,143 @@ test("main.ts 的 401 处理器接入后：/me 重校验遇到 401 不会形成 
     assert.equal(meCalls(), 2);
   } finally { setUnauthorizedHandler(null); }
 });
+
+// ---- /me 得不到回答（5xx / 网络错误）不是"认证关闭"的结论 ----
+// 只有服务端的回答才能说明认证开关：200 {authEnabled:false}，或 404（该部署根本没有认证面）。
+// 反向代理替一个已宕的后端回 502/503 时，把它当成"关闭"会让用户落进应用页，随后每个请求 401，
+// 而这个结论直到手动刷新前都不会被重新审视。所以这类情况保持"未决"：loaded=false、error 说明
+// 发生了什么、下次导航再问一次。导航是用户动作，不加定时器。
+
+function meCalls(): number {
+  return fetchCalls.filter((c) => c.url === "/api/auth/me").length;
+}
+
+test("/me=503：不把认证判成关闭，isLoggedIn 不成为永久的 false 结论，error 暴露原因", async () => {
+  reset({
+    "/api/auth/me": { status: 503, body: { error: "Service Unavailable", code: "UPSTREAM_UNAVAILABLE", retryable: true } },
+  });
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  // 决策未完成，而不是"已完成：关闭"。
+  assert.equal(auth.loaded, false, "503 不是结论，loaded 不得置为 true");
+  assert.equal(auth.isLoggedIn, false);
+  // 对照：真正的"认证关闭"会给出一个已登录的本地用户；503 不会伪造这个用户。
+  assert.equal(auth.user, null);
+  assert.deepEqual(auth.error, { status: 503, code: "UPSTREAM_UNAVAILABLE" });
+});
+
+test("/me=503 后再次导航会重试一次；恢复后按真实回答落定，并清掉 error", async () => {
+  let healthy = false;
+  reset({ "/api/auth/me": { status: 0, body: null } });
+  routes.set("/api/auth/me", () => healthy
+    ? { status: 200, body: { authEnabled: true, user: { userId: "USERA", username: "USERA", displayName: "用户A" } } }
+    : { status: 503, body: { error: "Service Unavailable", code: "UPSTREAM_UNAVAILABLE", retryable: true } });
+  const { createRouter, createMemoryHistory } = await import("vue-router");
+  const { createLoginGateGuard } = await import("../src/router/authGuard");
+  const auth = useAuthStore();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "home", component: { render: () => null } },
+      { path: "/settings", name: "settings", component: { render: () => null } },
+    ],
+  });
+  router.beforeEach(createLoginGateGuard(() => auth));
+
+  await router.push({ name: "home" });
+  assert.equal(meCalls(), 1);
+  assert.equal(auth.loaded, false);
+  assert.equal(auth.isLoggedIn, false);
+
+  // 仍然是 503：每次导航重试一次，结论继续悬着。
+  await router.push({ name: "settings" });
+  assert.equal(meCalls(), 2, "一次导航重试一次 /me");
+  assert.equal(auth.loaded, false);
+  assert.equal(auth.isLoggedIn, false);
+
+  // 没有导航就没有请求：没有定时器，不会自己转。
+  for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+  assert.equal(meCalls(), 2);
+
+  // 后端恢复：下一次导航得到回答，按回答落定。
+  healthy = true;
+  await router.push({ name: "home" });
+  assert.equal(meCalls(), 3);
+  assert.equal(auth.loaded, true);
+  assert.equal(auth.authEnabled, true);
+  assert.equal(auth.isLoggedIn, true);
+  assert.equal(auth.user?.userId, "USERA");
+  assert.equal(auth.error, null);
+  // 落定之后再次导航不再请求。
+  await router.push({ name: "settings" });
+  assert.equal(meCalls(), 3);
+});
+
+test("对照 /me=200 {authEnabled:false}：判为关闭并落定，error 为空，不再重试", async () => {
+  reset({
+    "/api/auth/me": { status: 200, body: { authEnabled: false, user: { userId: "fixture-os-account", username: "fixture-os-account", displayName: "本地用户" } } },
+  });
+  const { createRouter, createMemoryHistory } = await import("vue-router");
+  const { createLoginGateGuard } = await import("../src/router/authGuard");
+  const auth = useAuthStore();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "home", component: { render: () => null } },
+      { path: "/settings", name: "settings", component: { render: () => null } },
+    ],
+  });
+  router.beforeEach(createLoginGateGuard(() => auth));
+  await router.push({ name: "home" });
+  assert.equal(auth.authEnabled, false);
+  assert.equal(auth.loaded, true);
+  assert.equal(auth.isLoggedIn, true);
+  assert.equal(auth.error, null);
+  await router.push({ name: "settings" });
+  await router.push({ name: "home" });
+  assert.equal(meCalls(), 1, "认证关闭是服务端的明确回答，落定后不再重试");
+});
+
+test("/me=404：该部署没有认证面，按关闭落定且不再重试", async () => {
+  reset({ "/api/auth/me": { status: 404, body: { error: "Cannot GET /api/auth/me", code: "" } } });
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  await auth.ensureLoaded();
+  assert.equal(auth.authEnabled, false);
+  assert.equal(auth.loaded, true, "404 是明确的'没部署认证'，这是一个结论");
+  assert.equal(auth.error, null);
+  assert.equal(meCalls(), 1);
+});
+
+test("网络错误（请求根本没完成）：与 5xx 同样保持未决，error.status=0，下次再问", async () => {
+  reset({});
+  const previousFetch = globalThis.fetch;
+  let attempts = 0;
+  globalThis.fetch = (async () => { attempts++; throw new TypeError("Failed to fetch"); }) as typeof fetch;
+  try {
+    const auth = useAuthStore();
+    await auth.ensureLoaded();
+    assert.equal(auth.loaded, false);
+    assert.equal(auth.authEnabled, false);
+    assert.equal(auth.isLoggedIn, false);
+    assert.deepEqual(auth.error, { status: 0, code: "" });
+    assert.equal(attempts, 1);
+    // 再问一次（导航触发），而不是把这个结论缓存下来。
+    await auth.ensureLoaded();
+    assert.equal(auth.loaded, false);
+    assert.equal(attempts, 2, "下次调用重新发起请求");
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("并发的 ensureLoaded 在 503 下合并为一次请求，且都看到未决状态", async () => {
+  reset({
+    "/api/auth/me": { status: 503, body: { error: "Service Unavailable", code: "UPSTREAM_UNAVAILABLE", retryable: true } },
+  });
+  const auth = useAuthStore();
+  await Promise.all([auth.ensureLoaded(), auth.ensureLoaded(), auth.ensureLoaded()]);
+  assert.equal(meCalls(), 1, "在途请求合并");
+  assert.equal(auth.loaded, false);
+  // 在途合并结束后，下一次调用会重新发起，而不是沿用那个未完成的 promise。
+  await auth.ensureLoaded();
+  assert.equal(meCalls(), 2);
+});

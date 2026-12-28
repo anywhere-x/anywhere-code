@@ -278,7 +278,10 @@ async function startupFailed(err: unknown): Promise<void> {
   if (startupFailureReported) return;
   startupFailureReported = true;
   console.error(`[startup failed] initialization did not finish: ${err}`);
-  console.error("Check that the engine is running and its endpoint is configured.");
+  // The product starts its own engine, so there is no endpoint for anyone to configure: what is
+  // left to check is the profile the engine was started in. It is named here because nothing
+  // prints it on a failed start.
+  console.error(`The product starts its own Engine from the profile at ${productDataRoot}; there is no endpoint to configure.`);
   reportBackendReadiness("failed");
   // Release device connectors before shutting down the engine or its product credential store.
   await closeSshDeviceHost();

@@ -116,7 +116,7 @@ import { groupDiscoveredResources, resourceSourcePath } from '../../utils/resour
 import { ElMessage, ElMessageBox } from 'element-plus/es/components/index.mjs'
 import type { UploadFile, UploadInstance, UploadRawFile, UploadUserFile } from 'element-plus'
 import { MagicStick, UploadFilled, Delete, Lock } from '../../icons/element'
-import { skillsApi } from '../../api'
+import { skillsApi, SKILL_UPLOAD_LIMIT_BYTES } from '../../api'
 import { skillsCache } from '../../caches/resources'
 import { applyResourceToggle } from '../../views/resourceSettings'
 import ResourcePreviewDialog from '../common/ResourcePreviewDialog.vue'
@@ -173,6 +173,8 @@ onScopeDispose(onEngineSelectionChange(() => { showSkillDetail.value = false }))
 
 /**Skill upload dialog. */
 const showSkillDialog = ref(false)
+/** The server refuses a larger body with 413; refusing it here spares the user the upload. */
+const withinSkillUploadLimit = (file: File): boolean => file.size <= SKILL_UPLOAD_LIMIT_BYTES
 const skillForm = ref({ name: '' })
 /**The selected raw file (el-upload is controlled: file-list is only for display). */
 const skillSelectedFile = ref<File | null>(null)
@@ -190,6 +192,11 @@ function onSkillFileChange(file: UploadFile) {
   const lower = file.name.toLowerCase()
   if (!lower.endsWith('.md') && !lower.endsWith('.zip')) {
     ElMessage.warning(t('settings.skills.errFileType'))
+    skillFileList.value = []
+    return
+  }
+  if (!withinSkillUploadLimit(file.raw)) {
+    ElMessage.warning(t('settings.skills.errFileTooLarge', { limit: SKILL_UPLOAD_LIMIT_BYTES / (1024 * 1024) }))
     skillFileList.value = []
     return
   }
@@ -212,13 +219,20 @@ function onSkillFileRemove() {
 }
 const savingSkill = ref(false)
 async function saveSkill() {
-  if (!skillSelectedFile.value) {
+  const file = skillSelectedFile.value
+  if (!file) {
     ElMessage.warning(t('settings.skills.errNoFile'))
+    return
+  }
+  // Checked again here, not only when the file was picked: the upload button is what sends the
+  // body, and a file that grew since it was chosen is refused before it leaves this machine.
+  if (!withinSkillUploadLimit(file)) {
+    ElMessage.warning(t('settings.skills.errFileTooLarge', { limit: SKILL_UPLOAD_LIMIT_BYTES / (1024 * 1024) }))
     return
   }
   savingSkill.value = true
   try {
-    await skillsApi.upload(skillForm.value.name.trim(), skillSelectedFile.value)
+    await skillsApi.upload(skillForm.value.name.trim(), file)
     await reloadSkills()
     showSkillDialog.value = false
     ElMessage.success(t('settings.skills.uploaded'))

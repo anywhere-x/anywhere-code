@@ -228,6 +228,45 @@ async function del(path: string, body?: unknown): Promise<void> {
   }
 }
 
+/**
+ * A multipart upload, which answers one JSON document. The body is the caller's FormData, sent as it
+ * is: no Content-Type is set, so that fetch writes the multipart boundary itself.
+ *
+ * An upload is the one request a proxy is likely to refuse on its own - a gateway in front of the
+ * product answers a body over its limit with an HTML page, not with the product's JSON envelope. A
+ * reply that is not JSON therefore gets its own readable error, naming the status, instead of the
+ * generic "request failed" that an unparsable body would otherwise become. A successful reply that is
+ * not the JSON document is a protocol failure and is never passed on as if it were the resource.
+ */
+async function uploadJson<T>(path: string, form: FormData): Promise<T> {
+  const resp = await authedFetch(`${BASE}${path}`, { method: "POST", body: form });
+  const text = await resp.text();
+  assertResponseScope(resp);
+  // An empty body is "nothing to read": the status alone decides, exactly as for the other wrappers.
+  const data: unknown = text.trim() ? parseJson(text) : {};
+  const isJson = text.trim() ? data !== undefined : true;
+  if (!isJson) {
+    if (!resp.ok) {
+      // The server refused, and said so in something other than the product's envelope, so there is
+      // no code it named: the code stays empty, as it does for an envelope without one.
+      throw new ApiError(t("api.uploadFailedStatus", { status: resp.status }), "", resp.status >= 500, resp.status);
+    }
+    // A success that is not the JSON document is a response of the wrong shape.
+    throw new ApiError(t("api.uploadFailedStatus", { status: resp.status }), "INVALID_RESPONSE", false, resp.status);
+  }
+  if (!resp.ok) raiseApiError(resp, data);
+  return data as T;
+}
+
+/** The parsed document, or undefined when the text is not JSON. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 // ===== Engine connection directory (public DTOs only) =====
 export type { EngineConnectionDTO, EngineSessionBindingDTO, EngineConnectionTestDTO, CreateEngineConnectionInput, EditEngineConnectionInput } from "../../../contracts/engine-connections";
 import type { EngineConnectionDTO, EngineConnectionTestDTO, EngineConnectionCandidateInput, CreateEngineConnectionInput, EditEngineConnectionInput, StoredEngineConnectionTestInput, EngineConnectionSelectionInput, EngineLocalDeviceInput, CreateProductEngineSessionSelection, ProductEngineSessionDTO } from "../../../contracts/engine-connections";
@@ -1106,6 +1145,8 @@ export const tools = {
       ...(sessionId ? { session_id: sessionId } : {}),
     }),
 };
+/** Largest skill package the product accepts; the server refuses a larger one with 413 FILE_TOO_LARGE. */
+export const SKILL_UPLOAD_LIMIT_BYTES = 100 * 1024 * 1024;
 export const skillsApi = {
   list: () => get<{ items: SkillItem[] }>("/skills"),
   /** Returns the skill candidates available for a working directory (globally enabled plus project-level), for the slash panel. */
@@ -1120,12 +1161,7 @@ export const skillsApi = {
     const form = new FormData();
     form.append("name", name);
     form.append("file", file);
-    return authedFetch(`${BASE}/skills/upload`, { method: "POST", body: form }).then(async (resp) => {
-      const data = await resp.json().catch(() => ({}));
-      assertResponseScope(resp);
-      if (!resp.ok) raiseApiError(resp, data);
-      return data as SkillItem;
-    });
+    return uploadJson("/skills/upload", form);
   },
   delete: (name: string) => post("/skills/delete", { name }),
   enable: (key: string, enabled: boolean) => post("/skills/enable", { key, enabled }),

@@ -103,7 +103,9 @@ test("技能上传：FormData 形状保持，401 清态与结构化/网关错误
   for (const [status, body, message, code] of [
     [401, JSON.stringify({ error: { code: "UNAUTHORIZED", message: "请重新登录" } }), "请重新登录", "UNAUTHORIZED"],
     [400, JSON.stringify({ error: { code: "INVALID_SKILL", message: "无效技能", retryable: false } }), "无效技能", "INVALID_SKILL"],
-    [502, "<html>gateway unavailable</html>", "请求失败", ""],
+    // 网关非 JSON → 可读错误：中间层自行拒绝时返回的不是产品的 JSON 信封，这时点名状态码，
+    // 而不是把它吞成泛泛的"请求失败"（曾经如此，已修）。
+    [502, "<html>gateway unavailable</html>", "上传失败: 服务端返回 502，且不是 JSON 响应", ""],
   ] as const) {
     nextResponse = () => new Response(body, { status });
     await assert.rejects(() => api.skillsApi.upload("example", file), (error: unknown) => {

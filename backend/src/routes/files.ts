@@ -1,14 +1,14 @@
 /** Product file routes use the operations of the selected device. */
-import { Router, type Request, type Response, type NextFunction } from 'express'
-import multer from 'multer'
+import { Router, type Request, type Response } from 'express'
 import type { FileEntry, FileStat } from '@anywhere-x/engine-sdk'
 import { safeStreamWrite, waitForDrainOrClose } from '../services/engine/sse-write'
 import { requireDeviceForEngine } from '../services/device-resolver'
 import { rejectRetiredSshDevice } from '../services/device-definition'
 import { engineErrorResponse, invalidArgument, sendEngineError } from '../services/engine-errors'
-import { errorMessage, requestLang, sendError } from '../i18n/errors'
+import { requestLang, sendError } from '../i18n/errors'
 import { mapWithConcurrency } from '../services/concurrency'
 import { resolveRequestUserId } from '../middleware/auth'
+import { createLimitedUpload } from '../middleware/upload-limits'
 import { readBrowserLocations } from '../services/browser-locations'
 import { normalizeDeviceRoot, requireDeviceDataRoot } from '../services/device-data-root'
 import { fileSearchRequest, searchDeviceFiles } from '../services/file-search'
@@ -140,7 +140,7 @@ async function proxyFileRead(res: Response, device: DeviceOperations, path: stri
 }
 
 export function createFilesRouter(uploadLimitBytes = DEFAULT_UPLOAD_LIMIT_BYTES): Router {
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: uploadLimitBytes } })
+  const { upload, handleUploadError } = createLimitedUpload(uploadLimitBytes)
   const router = Router()
   router.post('/search', async (req, res) => {
     const controller = new AbortController()
@@ -295,13 +295,7 @@ export function createFilesRouter(uploadLimitBytes = DEFAULT_UPLOAD_LIMIT_BYTES)
       res.json({ location: { deviceId, path }, size: written.size, content_hash: written.content_hash, modified_at: written.modified_at })
     } catch (err) { sendEngineError(res, err) }
   })
-  router.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      res.status(413).json({ error: errorMessage(req, 'FILE_TOO_LARGE', { limit: Math.floor(uploadLimitBytes / (1024 * 1024)) }), code: 'FILE_TOO_LARGE', retryable: false })
-      return
-    }
-    next(err)
-  })
+  router.use(handleUploadError)
   return router
 }
 export default createFilesRouter()

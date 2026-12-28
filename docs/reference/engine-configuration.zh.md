@@ -3,7 +3,7 @@
 [English](engine-configuration.md) | 中文
 
 > 本仓只放产品侧。引擎与设备程序不在此构建：它们来自 npm 平台包 `@anywhere-x/engine-<os>-<cpu>` 与 `@anywhere-x/device-<os>-<cpu>`，经入口包 `@anywhere-x/engine` 与 `@anywhere-x/device` 解析。
-> Web 开发自行启动引擎；Electron 源码开发由桌面宿主启动引擎与后端。
+> 产品始终自己启动引擎：无论哪种启动方式（Web 开发、Electron 源码开发还是打包 App），后端都把本机引擎作为自己的子进程拉起。不需要手工启动，也没有引擎地址需要配置。
 > 产品与引擎通过 SDK 使用 HTTP + JSON + SSE。
 > 开发和验证命令见根 README。
 
@@ -125,34 +125,37 @@ server:
 
 ## Web 开发环境
 
-Web 开发使用三个进程，互不托管：
+Web 开发使用三个进程。前端和后端由开发者启动；引擎由后端自己启动，是它的子进程：
 
 | 进程 | 谁起 | 默认地址 |
 |---|---|---|
-| 引擎（anywhere） | 开发者自己起，或已有实例 | `http://127.0.0.1:8787` |
-| 产品后端 | `cd backend && npm run dev` | `http://127.0.0.1:9001` |
+| 产品后端 | `cd backend && npm run dev`，或在仓库根执行 `./start.sh` | `http://127.0.0.1:9001` |
+| 引擎（anywhere） | 后端，作为它自己的子进程 | 引擎启动时自选：一个空闲的 loopback 端口，回报给后端 |
 | 前端 | `cd frontend && npm run dev` | `http://127.0.0.1:9002` |
 
-<a id="engine-side-requirements"></a>
+<a id="how-the-engine-is-configured"></a>
 
-### 引擎侧要求
+### 引擎是如何配置的
 
-引擎的部署配置里必须有两项，否则产品注册与密钥封存都过不去（走环境变量兜底的那条路
-**没有**这两项，只能写配置文件）：
+没有手工编写的引擎部署文件。后端在每次启动时自行组装引擎配置，经 `@anywhere-x/engine-runtime` 交给引擎，由它落盘供引擎读取；只运行产品的开发者不需要编辑任何一份。后端写进去的内容是固定的：
 
-```yaml
-server:
-  master_keys:              # 解开产品送来的 $enc 信封
-    active: current
-    keys:
-      - kid: current
-        key: ${ANYWHERE_MASTER_KEY}      # base64 的 32 字节
-auth:
-  bootstrap_token: ${ANYWHERE_BOOTSTRAP_TOKEN}   # 产品注册接口的引导令牌
-```
+| 配置段 | 后端写入什么 | 用途 |
+|---|---|---|
+| `server.deployment_mode` | `single` | 单进程，SQLite 存储与进程内消息总线 |
+| `server.host` | `127.0.0.1` | 仅 loopback。不写端口，`@anywhere-x/engine-runtime` 随后让引擎自选空闲端口（端口 `0`） |
+| `server.transport_key` | 本 profile 的传输私钥 | 为产品发往引擎的请求签名 |
+| `server.master_keys` | 本 profile 的主密钥及其密钥标识 | 解开产品送来的 `$enc` 信封 |
+| `server.local_devices` | `allow` | 产品经本机设备操作这台电脑上的文件 |
+| `server.local_runtime` | 本机设备可执行文件、它的 profile 目录和宿主范围 | 告诉引擎设备程序在哪里；只要配置了 `local_runtime` 就必须给出 |
+| `server.allow_archive_delete` | `true` | 允许产品在保留期满之前删除已归档会话 |
+| `auth.allow_product_registration` | `true` | 放行产品对本 profile 的注册；开放注册要求监听 loopback |
+| `components` | SQLite 存储与进程内总线，除非产品 YAML 另有指定 | 产品为引擎做出的存储选择 |
 
-设备不在部署配置里（引擎的部署配置只描述"引擎怎么搭起来"，出现 `devices`/`provider`
-会被装载器按未知配置段拒绝）；请求侧要用的本机设备，靠 `server.local_devices: allow` 放行。
+密钥来自产品数据根下 `engine/local-identity.json` 这份 profile 身份记录：产品在首次启动时创建它，对已有 profile 绝不重新生成。
+
+传输私钥和主密钥是以明文写进这份启动配置的，所以该配置文件只在引擎需要读取它的时候存在：引擎在启动时读取一次，读取先于就绪通告；引擎一起来，后端就删除该文件。profile 之下不保留密钥材料的第二份副本，删除 `engine/local-identity.json` 即是轮换。
+
+独立引擎自己的配置属于不由产品运行的部署，以引擎仓库为准；产品不读取它，本文也不描述它。
 
 <a id="product-side-environment-variables"></a>
 
@@ -160,37 +163,19 @@ auth:
 
 | 变量 | 说明 |
 |---|---|
-| `ANYWHERE_ENGINE_URL` | 引擎地址（独立服务）。缺省 `http://localhost:9000` |
-| `ANYWHERE_BOOTSTRAP_TOKEN` | 引擎 `auth.bootstrap_token` 的真值，**只在首次注册产品时用一次** |
+| `ANYWHERE_ENGINE_URL` | 引擎地址。产品并不通过配置的地址去连它的引擎：每次启动都用刚拉起的引擎所回报的地址覆盖它。不需要设置 |
 | `ANYWHERE_PRODUCT_CONFIG` | 显式指定产品 YAML；否则使用用户配置与代码默认值，见根 README |
 | `ANYWHERE_PRODUCT_DATA_ROOT` | 产品数据根（SQLite product.db 落这里）；后端无显式根始终默认 `~/.anywhere-code-dev`；只有打包 App 默认选 `~/.anywhere-code` 并显式传给后端，`NODE_ENV` 不决定 profile |
 | `ANYWHERE_DEFAULT_USER_ID` | 可选身份覆盖；默认当前系统登录账户（进 JWT 的 `sub`） |
 | `PORT` | 后端监听端口，缺省 9001 |
 
 ```sh
-cd backend
-ANYWHERE_ENGINE_URL=http://127.0.0.1:8787 \
-ANYWHERE_BOOTSTRAP_TOKEN=<引擎部署配置里的真值> \
-npm run dev
+cd backend && npm run dev
 ```
 
-启动成功的标志（已实测）：
+启动后端时不需要任何引擎设置。每次启动都会打开 profile 的产品库、启动本机引擎、为新 profile 向它注册一次产品、把产品的持久连接绑定到引擎回报的地址，然后才开始监听。profile 的首次启动和之后的每次启动走同一条路径：没有单独的首次注册步骤，也没有哪一次启动会复用先前的注册。
 
-```
-自动注册引擎: http://127.0.0.1:8787 ...
-引擎注册成功: product=prod-xxxxxxxxxxxx
-产品后端已启动: http://127.0.0.1:9001
-```
-
-第二次启动变成复用，不会再注册：
-
-```
-已注册引擎: http://127.0.0.1:8787 (product: prod-xxxxxxxxxxxx)
-```
-
-凭证存在产品库 `product_credentials` 表（`product_code` 列存引擎的 `product_id`）。
-引擎库被重置导致凭证失效时，会先备份到 `product_credentials_history` 再重新注册——
-**私钥只由引擎返回一次，丢了无法补发**，这条留底路径不能省。
+产品访问引擎的凭证保存在 profile 的加密凭证保险箱里，挂在产品库的内建连接之下，每个请求都用它；之后的启动不再注册。已有 profile 的身份记录缺失时会被拒绝，而不是发给它一把新钥匙，因为新钥匙读不出旧钥匙封存的内容。
 
 <a id="electron-source-development-and-release-boundary"></a>
 
@@ -198,7 +183,7 @@ npm run dev
 
 先构建 `backend` / `frontend`，再按 Electron ABI 重建 `better-sqlite3`，运行桌面
 `npm run dev`。后端始终自己启动本机引擎，桌面壳只启动后端。打包 App 使用 `engine/bin/` 下的引擎；开发检出经 `@anywhere-x/engine` 取运行所在操作系统与架构的 npm 平台包中的引擎。引擎平台包只带引擎。Device 来自它自己的平台包 `@anywhere-x/device-<os>-<cpu>`，经入口包 `@anywhere-x/device` 解析；后端再经 `server.local_runtime.device_executable` 告诉引擎它在哪里，只要配置了 `local_runtime`，引擎就要求这个键。没有任何环境变量指名引擎或设备程序。
-源码 `start.sh`、未打包桌面与开发后端默认使用当前用户主目录下的 `~/.anywhere-code-dev`，打包 App 默认使用当前用户的 `~/.anywhere-code`。每个 profile 的 `product.db` 在根目录，内嵌引擎在 `engine/`，本机设备在 `devices/local/`；桌面 KV、保险箱与日志同属所选 profile。目录由应用创建，YAML 的相对数据路径从仓库根解析。`ANYWHERE_PRODUCT_DATA_ROOT` 可明确覆盖根，源码与打包桌面都显式传给后端。后端无显式根时始终使用 `~/.anywhere-code-dev`；`NODE_ENV=production` 只参与仓库 YAML 选择，不选择 App profile，也不使后端读取 `~/.anywhere-code/product.yaml`。同一数据根内的启动方式复用持久密钥材料，不生成彼此不兼容的独立密钥；不同 profile 彼此隔离，不删除或重建存量密钥。独立部署的引擎保持原有 cwd 下 `engine.db` 默认行为。产品配置只读取所选 profile，不隐式读取其他 profile，桌面不会强制指定不存在的生产 YAML。
+源码 `start.sh`、未打包桌面与开发后端默认使用当前用户主目录下的 `~/.anywhere-code-dev`，打包 App 默认使用当前用户的 `~/.anywhere-code`。每个 profile 的 `product.db` 在根目录，内嵌引擎在 `engine/`，本机设备在 `devices/local/`；桌面 KV、保险箱与日志同属所选 profile。引擎的启动配置 `engine/engine-config.json` 在每次启动时写在数据库旁边，引擎开始服务后即被删除，所以在运行中的 profile 里不应找到它；密钥材料本身位于 `engine/local-identity.json`。目录由应用创建，YAML 的相对数据路径从仓库根解析。`ANYWHERE_PRODUCT_DATA_ROOT` 可明确覆盖根，源码与打包桌面都显式传给后端。后端无显式根时始终使用 `~/.anywhere-code-dev`；`NODE_ENV=production` 只参与仓库 YAML 选择，不选择 App profile，也不使后端读取 `~/.anywhere-code/product.yaml`。同一数据根内的启动方式复用持久密钥材料，不生成彼此不兼容的独立密钥；不同 profile 彼此隔离，不删除或重建存量密钥。独立部署的引擎保持原有 cwd 下 `engine.db` 默认行为。产品配置只读取所选 profile，不隐式读取其他 profile，桌面不会强制指定不存在的生产 YAML。
 
 桌面安装包交付配套的 Rust Engine、Device 与 Node SDK。构建和验证入口见[产品 README](../README.zh.md)。
 
@@ -237,16 +222,16 @@ npm run dev
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 连接层 | `services/engine/connection.ts` | 凭证读写/校验/注册/轮换、JWT 客户端（`getClient(userId)`） |
+| 连接层 | `services/engine/connection.ts` | 引擎当前地址（`engineBaseUrl()`），读自最近一次启动的回报；请求作用域的客户端（`getClient(userId)`）。注册、轮换以及旧单例凭证的明文写入均已退役：旧入口点只为拒绝而存在 |
 | 封存层 | `services/engine/seal.ts` | `$enc` 封存（RSA-OAEP-SHA256 + AES-256-GCM、TTL 缓存、幂等） |
 | 事件流 | `services/engine/stream-proxy.ts` | `POST /api/sessions/updates/subscribe` 透传目标代理的观察事件。提交更新携带游标，写入后确认原帧 |
 | SSE 写入 | `services/engine/sse-write.ts` | 安全写 + 背压等待（与引擎无关的通用件） |
 | 读路径转发 | `routes/timeline.ts` | `POST /api/sessions/timeline/read` 按目标代理读取首屏、较早历史页或完整 Run。子代理目录随主代理快照交付 |
-| 会话写路径 | `routes/sessions.ts` + `_sessionHelpers.ts` | 22 个端点走 SDK；请求配置 13 键装配 |
+| 会话写路径 | `routes/sessions.ts` + `_sessionHelpers.ts` | 29 个端点（8 个读、21 个写）走 SDK；请求配置由 `_sessionHelpers.ts` 装配 |
 | 设备与文件 | `routes/files.ts`、`routes/devices.ts`、`services/device-*.ts` | 产品目录、用户授权、统一 Device 接口；连接工厂选择 LocalDevice 或 HTTP DeviceClient，业务层不分传输 |
 | git 检查 | `routes/git.ts`、`services/device-runtime-client.ts` | 使用同一 Device.exec，在目标设备执行固定的平台脚本，不把产品系统平台当成设备平台 |
 | 交互终端 | `routes/terminals.ts`、`services/local-device-runtime.ts` | 产品持久化会话归属、名称和顺序；设备拥有 PTY 与生命周期，xterm.js 负责前端终端模拟 |
-| 权限/工具目录 | `services/engine-catalogs.ts` | 8 个内置权限组 + 22 个内置工具名（协议封闭集的本地副本） |
+| 权限/工具目录 | `services/engine-catalogs.ts` | 8 个内置权限组 + 19 个内置工具名（协议封闭集的本地副本） |
 | 会话状态 | `routes/sessions.ts` → `client.sessionStatuses` | 按用户鉴权后批量读取 agent/waits/children；产品只保存已读完成游标，运行态不落产品库 |
 
 <a id="frontend-read-path"></a>
@@ -281,7 +266,7 @@ ChatView / SubagentDetailPanel
 | 会话列表/改名/置顶/未读 | 产品侧自管 | 引擎不存会话元数据 |
 | 会话删除 | 仅已归档会话，调用受部署策略控制的 `deleteSession` 并核对回执后删除产品目录项 | 引擎未确认清除时保留产品行；到期清理默认 7 天，提前删除由引擎开关控制 |
 | 权限目录 | 产品侧维护名称、标签等展示信息 | 发送 `preset` 引用，由引擎完整展开；自组模式用 `name + 具体权限`，不复制默认路径或规则作为另一权威 |
-| 工具目录 | 产品侧本地副本（22 个） | 同上（TL-02 封闭集） |
+| 工具目录 | 产品侧本地副本（19 个） | 同上（协议封闭集） |
 | git 检查 | 需要时走设备 `exec` | 引擎没有 git 能力，产品侧 `GET /api/git/status` 在目标设备上用一条 `sh -c` 的 git 查询读出分支/提交/上游/领先落后/改动数；目录经 `cwd` 交给设备解析，命令正文不含调用方输入 |
 | hooks 死信/重投 | 删除 | 通用 Hook 无死信存储；产品状态使用批量视图与 SSE，不订阅状态 Hook |
 | `virtualfs` 设备 | 400 `DEVICE_UNSUPPORTED` | 引擎只有 `local`/`http`，不静默降级 |

@@ -6,18 +6,16 @@ discovered Skills (Claude Code / ZCode, ...) are read-only scans that can be sel
 */
 
 import { Router } from "express";
-import multer from "multer";
 import { listSkills, uploadSkill, deleteSkill, setResourceEnabled } from "../services/resource-service";
 import { sendError } from "../i18n/errors";
 import { scanProjectSkills } from "../services/project-resources";
 import { resolveRequestUserId } from "../middleware/auth";
+import { createLimitedUpload } from "../middleware/upload-limits";
 
 const router = Router();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  // Upload size limit 100MB (prevents memory exhaustion).
-  limits: { fileSize: 100 * 1024 * 1024 },
-});
+/** Largest skill package accepted: prevents memory exhaustion, and the frontend checks the same limit before sending. */
+export const SKILL_UPLOAD_LIMIT_BYTES = 100 * 1024 * 1024;
+const { upload, handleUploadError } = createLimitedUpload(SKILL_UPLOAD_LIMIT_BYTES);
 
 /**GET /api/skills — list every Skill (ours + discovered). */
 router.get("/", (_req, res) => {
@@ -142,5 +140,10 @@ router.post("/enable", (req, res) => {
     res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });
+
+// Mounted after every route, as an error handler must be: an upload over the limit is answered as
+// JSON, without the server's own paths. Without it multer's error would fall through to Express's
+// default HTML error page.
+router.use(handleUploadError);
 
 export default router;

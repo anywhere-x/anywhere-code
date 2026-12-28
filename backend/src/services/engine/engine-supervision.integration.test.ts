@@ -1,4 +1,6 @@
 /** The backend keeps its own engine alive: an engine killed behind its back is replaced and the product reports it. */
+import fs from "node:fs";
+import path from "node:path";
 import { expect, it } from "vitest";
 import { createRustBackendFixture } from "../../../test-fixtures/rust-backend";
 
@@ -140,6 +142,55 @@ it("a replacement is reached at its new address: the built-in connection follows
     expect(reached).not.toBe(first);
     expect(await engineAliveAt(reached)).toBe(true);
     expect(await engineAliveAt(first)).toBe(false);
+    expect(await fixture.stop()).toBe(0);
+  } finally { await fixture.cleanup(); }
+}, 200_000);
+
+// The engine is handed its deployment configuration as a file in its data directory, and that file
+// holds the transport private key and the master key in clear text. The engine reads it once, before
+// it announces readiness, and never opens it again; the product removes it as soon as the engine is
+// up, so that no copy of the root key material outlives the process that needed it. The identity
+// record beside it is where the material is meant to live, and it stays: removing it is the rotation.
+it("the engine's launch configuration, with the keys in clear text, is gone once the engine is serving", async () => {
+  const fixture = createRustBackendFixture("supervision-launch-config-fixture");
+  try {
+    await fixture.launch(true);
+    const { baseUrl } = fixture.address()!;
+    const engineDir = path.join(fixture.root, "engine");
+    const configPath = path.join(engineDir, "engine-config.json");
+
+    // The product wrote the file to start the engine: the launch cannot happen without it.
+    expect(fs.existsSync(path.join(engineDir, "engine.db"))).toBe(true);
+    expect(fs.existsSync(configPath)).toBe(false);
+    expect(fs.existsSync(path.join(engineDir, "local-identity.json"))).toBe(true);
+    // Nothing under the profile still carries the launch file, under any other name.
+    const leftovers: string[] = [];
+    const walk = (directory: string) => {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const full = path.join(directory, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name === "engine-config.json") leftovers.push(full);
+      }
+    };
+    walk(path.dirname(fixture.root));
+    expect(leftovers).toEqual([]);
+
+    // The file is gone and the engine that was started from it still serves: what it needed from
+    // the file it keeps in memory. This is the installed binary, not the source, reading a file
+    // that is no longer there.
+    const before = await health(baseUrl);
+    expect(before).toMatchObject({ ok: true, engine: { state: "healthy" } });
+    const endpoint = await builtinEndpoint(baseUrl);
+    expect(await engineAliveAt(endpoint)).toBe(true);
+    // Asked again: each request is a fresh one to the running process, which answers with the file gone.
+    expect(await engineAliveAt(endpoint)).toBe(true);
+
+    // The engine dies and is replaced: the replacement is started from the file again, and the
+    // product removes it again. A file left behind by a crash is the very copy this guards against.
+    process.kill(before.engine.pid!, "SIGKILL");
+    await recover(baseUrl, before.engine.pid!, fixture.output);
+    expect(fs.existsSync(configPath)).toBe(false);
+    expect(await engineAliveAt(await builtinEndpoint(baseUrl))).toBe(true);
     expect(await fixture.stop()).toBe(0);
   } finally { await fixture.cleanup(); }
 }, 200_000);
