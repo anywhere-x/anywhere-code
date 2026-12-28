@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEVICE_PROTOCOL_VERSION } from '@anywhere-x/device-protocol';
 import express from 'express'
 import request from 'supertest'
 import { EngineError, TransportError, type DeviceFacts } from '@anywhere-x/engine-sdk'
@@ -70,8 +71,10 @@ function app() {
 }
 function add(id: string, type = 'local', enabled = true) { state.items.push({ id, device_id: id, name: id, type, enabled }) }
 beforeEach(() => { state.items = []; state.calls = []; state.fail.clear(); state.beforeProbe.clear(); state.facts.clear(); state.agents.mockReset(); state.agents.mockResolvedValue({ agents: [] }); fetchMock.mockReset(); fetchMock.mockImplementation(async () => Response.json(engineDeclaration)) })
+// Speaks the protocol the installed SDK speaks, so the product treats it as a current Device
+// (DV-26). A literal here would make this fixture a stale Device on the next version.
 const plainHttpFacts: DeviceFacts = {
-  protocol_version: 1, device_id: 'physical-http-device',
+  protocol_version: DEVICE_PROTOCOL_VERSION, device_id: 'physical-http-device',
   runtime_instance_id: 'fixture-instance', runtime_version: 'fixture-runtime',
   os: 'linux', arch: 'x64', shell: '/bin/sh', directories: { home: '/fixture' },
   directory_status: { home: 'available', tmp: 'missing', desktop: 'unsupported', downloads: 'unsupported',

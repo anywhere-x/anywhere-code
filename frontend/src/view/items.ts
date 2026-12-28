@@ -71,6 +71,9 @@ export interface ToolCallItem extends TimelineNode {
     current_workspace_id?: string;
     list?: Array<{ id?: string; cwd?: string }>;
   };
+  /** Progress the executing call reported itself (SV-13), reduced onto the card from the live document; see `ToolCall.progressPercent`. */
+  progressPercent?: number;
+  progressLabel?: string;
 }
 
 /** Attachment reference of the current ToolMessage: device and path are declared by the producer. */

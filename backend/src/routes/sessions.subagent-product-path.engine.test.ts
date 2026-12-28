@@ -242,7 +242,12 @@ it.each([
   expect(modelNotice).toEqual(expect.stringContaining("### Available models for subagents"));
   expect(modelNotice).toEqual(expect.stringContaining(CHILD_WIRE));
   expect(modelNotice).toEqual(expect.stringContaining("Review the fixture report"));
-  expect(modelNotice).toEqual(expect.stringContaining("model-child:high"));
+  // CF-19: an entry whose display name no other selectable entry carries is listed under its
+  // display name and its `display-name:level-id` combinations; the catalogue id is shown only
+  // when the display name is shared. Every display name here is unique, so the directory names
+  // the model this case ends up on as `<wire>:<tier>`, never as a catalogue id such as
+  // `model-child:high`.
+  expect(modelNotice).toEqual(expect.stringContaining(`${wire}:${tier}`));
   const child = await loopback.requestFor(wire, since);
   // Check the child model and tier in the actual outgoing request.
   expect(child.model).toBe(wire);

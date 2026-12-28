@@ -1,5 +1,6 @@
 import type { ConversationEntry } from "@anywhere-x/conversation-data";
 import type { TimelineNode } from "@anywhere-x/conversation-skeleton";
+import type { LiveDocument } from "@anywhere-x/engine-sdk";
 import { classic } from "@anywhere-x/conversation-skeleton/classic";
 import { cardKindOf as cardKindOfRegistry } from "../components/chat/toolcards/registry";
 import { anywhereOperation, anywhereOperationTitle } from "../components/chat/toolcards/anywherePresentation";
@@ -8,6 +9,7 @@ import { hasMessage, t } from "../composables/useLocale";
 import { fileEditTitle, isFileEditTool } from "../utils/fileActionView";
 import { splitPatchEntries } from "./patchEntries";
 import { runFileChangeCards } from "./runFileChanges";
+import { withToolProgress } from "./toolProgress";
 
 /** Only product card choices, wording and extra content belong here. */
 export interface ChatViewPolicy {
@@ -59,11 +61,16 @@ export const chatViewPolicy: ChatViewPolicy = {
   },
 };
 
-export function projectChat(entries: readonly ConversationEntry[], policy: ChatViewPolicy): TimelineNode[] {
+/**
+ * `live` is the agent's live document of this same snapshot (SV-13). It is optional only for callers that project
+ * committed entries alone (tests, read-only views): the session projection always passes it, so tool progress is
+ * reduced on the one exit every card fact goes through.
+ */
+export function projectChat(entries: readonly ConversationEntry[], policy: ChatViewPolicy, live?: LiveDocument): TimelineNode[] {
   // A multi-file patch becomes one item per file before layout, so the ordinary fold rules treat
   // its files as the separate calls they read as. Facts that belong to the whole call — the run's
   // file summary above all — still read the call as it was, once.
-  const items = splitPatchEntries(entries).map(entry => {
+  const items = withToolProgress(splitPatchEntries(entries), live).map(entry => {
     if (entry.kind !== "toolCall") return entry;
     const title = anywhereOperationTitle(String(entry.name), entry.arguments);
     return title ? { ...entry, title } : entry;

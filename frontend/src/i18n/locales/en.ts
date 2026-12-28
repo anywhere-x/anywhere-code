@@ -2417,6 +2417,8 @@ const en = {
   "chat.tool.updating": "Updating",
   "chat.tool.expandFull": "Show full text",
   "chat.tool.waitingInbox": "Waiting for the inbox",
+  "chat.tool.progressAria": "Progress {percent}%",
+  "chat.tool.progressTitle": "Progress {percent}% · {label}",
   "common.copied": "Copied",
   "common.copy": "Copy",
   "settings.common.save": "Save",

@@ -2398,6 +2398,8 @@ const zhCN = {
   "chat.tool.updating": "更新中",
   "chat.tool.expandFull": "展开全文",
   "chat.tool.waitingInbox": "等待收件箱",
+  "chat.tool.progressAria": "进度 {percent}%",
+  "chat.tool.progressTitle": "进度 {percent}% · {label}",
   "common.copied": "已复制",
   "common.copy": "复制",
   "settings.common.save": "保存",

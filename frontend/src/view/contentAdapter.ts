@@ -217,5 +217,8 @@ export function toToolCallView(node: TimelineNode): ToolCall {
       ? { deadline: raw.waitRequest.deadline }
       : {}),
     ...(raw.workspaces ? { workspaces: raw.workspaces } : {}),
+    // Tool progress (SV-13) reaches the card only through the projection, which attaches it to executing calls alone.
+    ...(typeof raw.progressPercent === "number" ? { progressPercent: raw.progressPercent } : {}),
+    ...(typeof raw.progressLabel === "string" && raw.progressLabel ? { progressLabel: raw.progressLabel } : {}),
   };
 }

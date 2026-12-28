@@ -44,6 +44,12 @@ export interface ToolCall {
    * (DV-08): the current workspace id and the directory start of each workspace. Not declared on
    * failure. */
   workspaces?: WorkspacesDeclaration;
+  /**Progress the executing tool reported itself (SV-13 live `tool_progress`): a plain whole 0..100 share with
+   * no unit, shown verbatim. Present only while the card is `preparing`/`running` and the engine holds such an
+   * entry for this call; a settled card (history) never has one, and the product derives progress from nothing. */
+  progressPercent?: number;
+  /**Optional display text the tool supplied with its progress. */
+  progressLabel?: string;
 }
 
 /**Engine `workspaces` declaration (`{current_workspace_id, list: [{id, cwd}]}`). */

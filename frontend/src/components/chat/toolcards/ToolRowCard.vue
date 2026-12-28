@@ -58,6 +58,12 @@
           >{{ displayInlineDetail }}</span>
           <span v-if="waitCountdown" class="tool-state-sep" aria-hidden="true">·</span>
           <span v-if="waitCountdown" class="tool-wait-countdown">{{ waitCountdown }}</span>
+          <!-- Tool progress (SV-13): the plain share the executing tool reported, shown verbatim while it is executing and never on a
+               settled card. The number is all the product shows; the tool's own label, if any, is kept for the tooltip. -->
+          <template v-if="progressText">
+            <span class="tool-state-sep" aria-hidden="true">·</span>
+            <span class="tool-row-progress" :aria-label="progressAriaLabel" :title="progressTitle">{{ progressText }}</span>
+          </template>
         </template>
       </span>
       <!-- Long-duration readout (>3 minutes): an amber hint — a slow call deserves to be seen at a glance. -->
@@ -420,6 +426,24 @@ const waitCountdown = computed(() => {
     props.toolCall.deadline,
     nowMs.value,
   );
+});
+
+/**
+ * Tool progress (SV-13): the whole share the executing tool reported, as text (`42%`). It is read off the card, which
+ * carries it only while executing, so this adds no state of its own: a settled card has none and shows none.
+ */
+const progressText = computed(() => {
+  const percent = props.toolCall.progressPercent;
+  return typeof percent === "number" && isRunning.value ? `${percent}%` : "";
+});
+/** Accessible wording for the share (localized); the visible text stays the bare number. */
+const progressAriaLabel = computed(() => progressText.value
+  ? t("chat.tool.progressAria", { percent: props.toolCall.progressPercent })
+  : undefined);
+/** The tool's own label, if it supplied one, for the tooltip; the percentage alone otherwise. */
+const progressTitle = computed(() => {
+  const label = props.toolCall.progressLabel?.trim();
+  return label ? t("chat.tool.progressTitle", { percent: props.toolCall.progressPercent, label }) : progressText.value || undefined;
 });
 
 /** Attachment images are read only when expanded. Every update/collapse/unmount cancels the request and releases this round's blob URLs. */

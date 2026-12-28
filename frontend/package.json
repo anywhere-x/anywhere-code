@@ -20,9 +20,9 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@anywhere-x/conversation-data": "0.1.1",
-    "@anywhere-x/conversation-skeleton": "0.1.1",
-    "@anywhere-x/engine-sdk": "0.1.1",
+    "@anywhere-x/conversation-data": "0.2.0",
+    "@anywhere-x/conversation-skeleton": "0.2.0",
+    "@anywhere-x/engine-sdk": "0.2.0",
     "@anywhere-x/markdown-renderer": "0.1.0",
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/lang-css": "^6.3.1",

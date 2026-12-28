@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { rustExecutables } from "../../test-fixtures/rust-executables";
 import { startEmbeddedEngine, stopEmbeddedEngine } from "./engine/runtime";
 import { followAddress } from "./engine/runtime.test-support";
@@ -52,7 +53,9 @@ it("starts the installed Rust Engine through the product's own start and reads a
     configureProductLocalRuntimeScope({ operations: ["capabilities", "file.stat", "file.read"],
       read_roots: [workspace], write_roots: [], deny_roots: [], allow_unsandboxed: false });
     const device = await localProductDevice(workspace, { kind: "direct_device", authorization_context_id: "bundle-fixture" });
-    expect(await device.localCapabilities()).toMatchObject({ protocol_version: 1 });
+  // The Device reports the protocol the installed SDK speaks (DV-26); a literal here would pass
+  // against a stale SDK and fail on the next version for the wrong reason.
+    expect(await device.localCapabilities()).toMatchObject({ protocol_version: DEVICE_PROTOCOL_VERSION });
     expect(Buffer.from((await device.files.read("fixture.txt")).bytes).toString()).toBe("bundled device fixture\n");
   } finally {
     try { await closeLocalTerminalRuntime(); }
