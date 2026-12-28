@@ -1,6 +1,8 @@
 import { build, createServer } from "vite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { resolve, dirname } from "node:path";
@@ -44,6 +46,14 @@ async function main() {
   const temporary = await mkdtemp(resolve(tmpdir(), "anywhere-icons-vite-"));
   let server;
   try {
+    // Vite treats `port: 0` as "no port given" and falls back to its default, 5173,
+    // which any other local server may hold; ask the system for a free port and
+    // hand that one over instead.
+    const probe = createNetServer();
+    probe.listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    const { port } = probe.address();
+    await new Promise((done) => probe.close(done));
     server = await createServer({
       root: frontendRoot,
       configFile,
@@ -52,7 +62,7 @@ async function main() {
       optimizeDeps: { noDiscovery: true, include: [] },
       server: {
         host: "127.0.0.1",
-        port: 0,
+        port,
         strictPort: true,
       },
     });
