@@ -4,7 +4,7 @@
 
 ## 产品身份与数据根
 
-- 显示品牌为 `Anywhere`，机器标识为 `anywhere-code`，产品包为 `anywhere-code-{backend,frontend,desktop}`。引擎依赖包名使用 `@anywhere-x/*`，源码从同级 `../anywhere-harness` 解析。
+- 显示品牌为 `Anywhere`，机器标识为 `anywhere-code`，产品包为 `anywhere-code-{backend,frontend,desktop}`。引擎依赖包名使用 `@anywhere-x/*`，按各包锁文件里的 registry 版本安装，不从同级 `../anywhere-harness` 链接。
 - 开发启动（含 `start.sh`、源码后端与未打包 Electron）的默认数据根为当前用户主目录下的 `~/.anywhere-code-dev`，不依赖启动 cwd；打包 App 默认使用当前用户的 `~/.anywhere-code` 并显式传给后端；后端无显式根时始终使用 `~/.anywhere-code-dev`，`NODE_ENV` 不决定 profile。产品数据库、内嵌引擎、设备、保险箱、日志和桌面存储均位于所选根下。独立引擎的 `~/.anywhere` 不作为产品根。
 - `ANYWHERE_PRODUCT_DATA_ROOT` 可显式选择隔离 profile。部署环境变量统一使用 `ANYWHERE_*`。测试只使用临时目录或虚拟 home。YAML 的相对 `data_root` / `devices.local_data_root` 从仓库根解析，目录由应用创建。原生应用使用 Anywhere 身份和上述 profile 布局。
 

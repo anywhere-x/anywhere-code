@@ -217,6 +217,30 @@ test("(e) out-of-range or non-integer percent is ignored: 120, -1, 3.5, NaN, \"4
   }
 });
 
+test("(e) percent 0 is a reported share, not the absence of one", () => {
+  // 0 is the lower boundary of a valid whole share (SV-13). A falsy check would drop it and the card would look like a
+  // tool that reports nothing; the field must be present with the value 0 on the node and on the view alike.
+  const p = pipeline();
+  p.frame("live", put(liveToolCall("call-a"), 1));
+  assert.equal(Object.hasOwn(onlyTool(p.store).node, "progressPercent"), false, "no entry yet: the field is absent");
+  p.frame("live", put(progress("call-a", 0), 2));
+  const { node, view } = onlyTool(p.store);
+  assertExecuting(view);
+  assert.equal(Object.hasOwn(node, "progressPercent"), true, "the field is present, not absent");
+  assert.equal((node as { progressPercent?: number }).progressPercent, 0);
+  assert.equal(view.progressPercent, 0);
+  assert.notEqual(view.progressPercent, undefined, "0 is not read as no percentage");
+  assert.equal(view.progressLabel, undefined);
+  // A patch back to 0 after a larger share is still a reported share (the tool restarted or re-measured).
+  p.patch("live:tool_progress:call-a", { percent: 40 });
+  assert.equal(onlyTool(p.store).view.progressPercent, 40);
+  p.patch("live:tool_progress:call-a", { percent: 0 });
+  const { node: back, view: backView } = onlyTool(p.store);
+  assertExecuting(backView);
+  assert.equal(Object.hasOwn(back, "progressPercent"), true);
+  assert.equal(backView.progressPercent, 0);
+});
+
 test("(e) a patch to an invalid percent drops the display instead of showing a wrong number", () => {
   const p = pipeline();
   p.frame("live", put(liveToolCall("call-a"), 1));

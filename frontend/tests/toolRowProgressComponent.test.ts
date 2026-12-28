@@ -115,6 +115,27 @@ test("an executing row shows the reported share as text and names it for assisti
   assert.match(english, /aria-label="Progress 42%"/);
 });
 
+test("a reported share of 0% is shown as 0%, not treated as no share", async () => {
+  // The row reads the share with a typeof check, so 0 — a real measurement at the start of a copy — must render as text
+  // and carry the accessible name, exactly like any other share. It must not fall through to the "nothing to show" branch.
+  setLocale("zh-CN");
+  for (const status of ["preparing", "running"] as const) {
+    const html = await render(toolCard(status, { progressPercent: 0 }));
+    const text = rowText(html);
+    assert.match(text, /0%/, `${status}: 0% is visible`);
+    const named = html.match(/aria-label="([^"]*)"[^>]*>0%</);
+    assert.ok(named, `${status}: the 0% share carries an accessible name`);
+    assert.equal(named[1], "进度 0%");
+  }
+  setLocale("en");
+  const english = await render(toolCard("running", { progressPercent: 0 }));
+  assert.match(rowText(english), /0%/);
+  assert.match(english, /aria-label="Progress 0%"/);
+  // Contrast: a card that reports nothing still shows no percentage at all (0 and undefined are different states).
+  const none = await render(toolCard("running"));
+  assert.doesNotMatch(rowText(none), /%/);
+});
+
 test("a settled row shows no share, even if a number were left on the card", async () => {
   setLocale("zh-CN");
   for (const status of ["done", "error", "blocked", "interrupted"] as const) {
