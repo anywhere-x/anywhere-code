@@ -1,7 +1,7 @@
 /**
  * Take apart the one shape of exec the product may send for a remote script.
  *
- *   /usr/bin/env -i "HOME=$HOME" ["ANYWHERE_ACCEPT_ROOT_RISK=1"] /bin/sh -c '<script>' anywhere-device-<name> ['<arg>'…]​
+ *   /usr/bin/env -i "HOME=$HOME" ["ANYWHERE_ACCEPT_ROOT_RISK=1"] /bin/sh -c '<script>' anywhere-device-<name> ['<arg>'…]
  *
  * It is taken apart by structure, not by one regular expression: the script text runs to many lines and
  * carries quotes of its own, and the boundary between it and the script's name is the one place the

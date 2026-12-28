@@ -329,7 +329,7 @@ describe("each management call is one whole script: its text, its name, its argu
     // The exec is the script's own text under the fixed environment, with the script's name as `$0`.
     for (const [index, name] of ["storage", "install"].entries()) {
       expect(h.seen[index + 1]!.text).toBe(placeholder(name));
-      expect(h.commands[index + 1]).toBe(`/usr/bin/env -i "HOME=\$HOME" /bin/sh -c '${placeholder(name)}' anywhere-device-${name} `
+      expect(h.commands[index + 1]).toBe(`/usr/bin/env -i "HOME=$HOME" /bin/sh -c '${placeholder(name)}' anywhere-device-${name} `
         + h.seen[index + 1]!.args.map(arg => `'${arg}'`).join(" "));
     }
     // Neither the token nor the user's root, in clear, is anywhere in either request's text.

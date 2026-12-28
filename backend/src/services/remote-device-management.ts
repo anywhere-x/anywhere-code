@@ -75,7 +75,7 @@ const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
  */
 export function remoteScriptCommand(call: RemoteScriptCall): string {
   const rootRisk = call.acceptRootRisk === true ? ' "ANYWHERE_ACCEPT_ROOT_RISK=1"' : "";
-  return `/usr/bin/env -i "HOME=\$HOME"${rootRisk} /bin/sh -c ${quote(remoteScript(call.name))} anywhere-device-${call.name}`
+  return `/usr/bin/env -i "HOME=$HOME"${rootRisk} /bin/sh -c ${quote(remoteScript(call.name))} anywhere-device-${call.name}`
     + call.args.map(arg => " " + quote(arg)).join("");
 }
 
