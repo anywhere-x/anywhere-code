@@ -33,11 +33,11 @@
     "typescript": "5.7"
   },
   "dependencies": {
-    "@anywhere-x/device": "0.1.0",
-    "@anywhere-x/device-protocol": "0.1.0",
-    "@anywhere-x/engine": "0.1.0",
-    "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",
     "@anywhere-code/browser-credential": "file:../shared/browser-credential",
+    "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",
+    "@anywhere-x/device": "0.1.1",
+    "@anywhere-x/device-protocol": "0.1.1",
+    "@anywhere-x/engine": "0.1.1",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@types/js-yaml": "^4.0.9",
     "acorn": "8.18.0",
