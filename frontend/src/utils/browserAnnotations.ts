@@ -147,6 +147,17 @@ export function messageAnnotationImages(msg: MessageItem): StoredUserImage[] {
     return [{ id, name: block.filename || block.location?.filename || basename, media_type: block.mime_type, location: { deviceId, path }, ...(annotation ? { annotation } : {}) }];
   });
 }
+
+/**
+ * The blocks a user message shows as text: image attachments are left out. They are displayed
+ * by the gallery (ordinary images) or by their annotation tag's hover (a `#imgN` screenshot), so
+ * rendering them in the body as well would repeat them as a file link. A file the user `@`-referenced
+ * is Markdown inside a text block, not a file block, and is unaffected. The same rule already
+ * governs the edit refill (`userMessageEditDraft`) and the withdrawn draft (`fileBlocksOf`).
+ */
+export function messageBodyBlocks(msg: MessageItem): MessageItem["blocks"] {
+  return msg.blocks.filter(block => !(block.type === "file" && block.mime_type?.startsWith("image/")));
+}
 /** User-facing source is separate from the model's attachment association explanation. */
 export function annotationDisplayMessage(msg: MessageItem): MessageItem {
   // Self-describing tokens: strip the trailing association block the send chain appended.

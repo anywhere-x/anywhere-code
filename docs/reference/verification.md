@@ -291,6 +291,14 @@ npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/br
 
 `browserAnnotations` uses only synthetic screenshots and API and verifies the real composer Tag, comment / framed-image hover, associated images not entering the gallery twice, edit restore, deletion and refusing to send when an image is missing. `browserAnnotationImage` covers the high-DPI Canvas framing in the right-hand comment component.
 
+The regression for images in a draft, on the real `ChatView` and the real IndexedDB, is `tests/composerDraftImages.spec.mjs`, likewise part of `test:browser`:
+
+```sh
+npx --prefix frontend playwright test tests/composerDraftImages.spec.mjs
+```
+
+`composerDraftImages` verifies the same thing for a pasted image and for a browser-annotated screenshot: once the image is in the composer and persisted, leaving the session (which unmounts `ChatView`) and coming back restores the text, the image bytes and the annotation binding in full. It asserts through the product's own `loadComposerDraftState` on the stored draft rather than on the record's JSON shape. The save at the moment of leaving must complete before the images are cleared from memory, which the registration order of `ChatView`'s unmount hook guarantees, the same way `HomeView` does.
+
 `browserMcpSessionLink` is likewise part of `test:browser`: it verifies that a passive guest intent / state does not expand the sidebar, and that an explicit `tab-focus` request expands and locates the real tab only while the owning product session is in the foreground; background, disabled and expired requests MUST NOT replay after switching sessions. The two renderer fixtures' Chromium `webview` is an inert element and emits no Electron native notification by itself: after the main process pushes intent / state, `did-navigate` and `page-title-updated` MUST also be provided for the real Surface so that its local URL / title observation matches the fixture snapshot; otherwise the Surface publishes an empty title on initialization, hiding or stability reporting, the real tab falls back to the URL, and waiting for the `Fixture …` / `Lifetime …` titles then times out. Such a failure is fixed by completing the fixture's native notifications, keeping the exact title and lifecycle assertions. The check that switching back to a session does not replay a background focus MUST also save a target session's collapsed preference explicitly before leaving it; the collapsed state of the current session cannot override the expanded state another session has saved.
 
 ## Side Chat and workbench cleanup on archive

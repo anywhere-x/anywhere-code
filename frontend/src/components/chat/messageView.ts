@@ -21,7 +21,7 @@ import { extractAtomicTokens, type AtomicToken } from "../../utils/editorParser"
 import { encodeFileLink } from "../../utils/markdownLinks";
 import { t } from "../../composables/useLocale";
 import { isCompactionRequest } from "./compactionIntent";
-import { annotationDisplayMessage } from "../../utils/browserAnnotations";
+import { annotationDisplayMessage, messageBodyBlocks } from "../../utils/browserAnnotations";
 
 /** Collapsed preview: the last non-empty line of the thinking text. */
 export function lastThinkLine(text: string): string {
@@ -133,7 +133,7 @@ export function userMessageToEditorText(msg: MessageItem): string {
     const instruction = userMessageToEditorText({ ...msg, compactionIntent: false });
     return `@cmd[compact]${instruction ? ` ${instruction}` : ""}`;
   }
-  const blocks = msg.blocks;
+  const blocks = messageBodyBlocks(msg);
   const parts: string[] = [];
   for (const block of blocks) {
     if (block.type === "text" && typeof (block as TextBlock).text === "string") {
@@ -178,7 +178,7 @@ export function userMessageView(msg: MessageItem): UserMessageView {
   const body: UserRenderBlock[] = [];
   const markdown: string[] = [];
   let stillLeading = true;
-  for (const block of msg.blocks) {
+  for (const block of messageBodyBlocks(msg)) {
     if (block.type === "file") {
       stillLeading = false;
       const source = userMessageToEditorText({ blocks: [block] } as MessageItem);

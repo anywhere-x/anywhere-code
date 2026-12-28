@@ -5,7 +5,7 @@ import { annotationFromInput, annotationToken, decodeImageBytes, prepareAnnotati
 import { encodeAnnotationToken, parseAnnotationToken, annotationTokenRefs, ANNOTATION_TEXT_LIMIT } from "../src/utils/annotationToken";
 import { extractAtomicTokens } from "../src/utils/editorParser";
 import { userMessageEditDraft } from "../src/components/chat/userMessageEditDraft";
-import { userMessageView } from "../src/components/chat/messageView";
+import { userMessageView, userMessageToEditorText } from "../src/components/chat/messageView";
 import { withdrawnComposerDraft } from "../src/composables/withdrawnComposerDraft";
 import { attachmentBlocksOf } from "../src/view/contentAdapter";
 import { createSendIntents } from "../src/composables/sendIntent";
@@ -109,7 +109,25 @@ test("history replay binds screenshots purely from #imgN tokens", async () => {
   assert.equal(bound.length, 2, "both #imgN tokens bind their screenshots");
   const view = userMessageView(msg);
   assert.ok(view.markdown.includes("@annotation[#img"), "sent tokens replay verbatim in the bubble");
+  assert.equal(view.markdown.includes("](file://"), false, "screenshots are shown by their tag hover, never as body file links");
+  assert.equal(userMessageToEditorText(msg).includes("](file://"), false, "copying the message leaves image attachment paths out");
   void f;
+});
+
+test("image attachments stay out of the body; other files and @-referenced images stay in it", () => {
+  const token = encodeAnnotationToken({ kind: "browserImage", ordinal: 1, descriptor: "button#save", comment: "" });
+  const shot = { path: "/media/shot.png", device_id: "remote", mime_type: "image/png", filename: "shot.png" };
+  const ordinary = { path: "/media/photo.jpg", device_id: "remote", mime_type: "image/jpeg", filename: "photo.jpg" };
+  const doc = { path: "/media/doc.pdf", device_id: "remote", mime_type: "application/pdf", filename: "doc.pdf" };
+  // The gallery shows the ordinary image, the tag hover shows the screenshot: neither belongs in the body.
+  const mixed = { blocks: [{ type: "text", text: `看 ${token}` }, ...attachmentBlocksOf([shot, ordinary, doc])] } as MessageItem;
+  assert.deepEqual(userMessageView(mixed).body.map(block => block.kind), ["text", "annotation", "file"], "only the non-image attachment becomes a body chip");
+  assert.ok(userMessageView(mixed).markdown.includes("[doc.pdf](file://remote/media/doc.pdf)"), "a non-image attachment still renders as a link");
+  assert.deepEqual(userMessageView(mixed).body.filter(block => block.kind === "file").map(block => block.kind === "file" && block.filename), ["doc.pdf"]);
+  assert.equal(userMessageToEditorText(mixed).includes("photo.jpg"), false, "copy leaves the ordinary image out too");
+  // An image the user @-referenced is Markdown in a text block, not an attachment: it stays a clickable link.
+  const referenced = { blocks: [{ type: "text", text: "看 [diagram.png](file://remote/media/diagram.png)" }] } as MessageItem;
+  assert.deepEqual(userMessageView(referenced).body.map(block => block.kind), ["text", "file"], "an @-referenced image file stays a file chip");
 });
 
 test("edit resend validates a missing pending token before rewind", async t => {

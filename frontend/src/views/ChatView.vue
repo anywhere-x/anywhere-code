@@ -808,6 +808,22 @@ const inputText = ref(initialSessionId ? (loadDraft(draftKey(initialSessionId), 
 const composerDrafts = useComposerDrafts();
 const composerDraftTabs = composerDrafts.tabs;
 const composerActiveDraftId = composerDrafts.activeId;
+// Registered before `usePendingUserImages` registers its own unmount hook, because Vue runs same-type
+// hooks in registration order and that composable's hook clears its images. Running first means the
+// composer is already marked dead when the clearing re-triggers the auto-save watch (so that watch never
+// reaches storage) and the real draft is saved while its images are still in memory. With the old order
+// the page saved an image-less draft over the stored one on every unmount, so a pasted or annotated
+// screenshot vanished as soon as the user left the session. HomeView relies on the same ordering.
+onBeforeUnmount(() => {
+  cancelFirstScreenWait?.();
+  setViewedCompletion(null);
+  persistComposer();
+  composerRestoreGeneration++;
+  sendViewAlive = false; stopSendScope(); stopDraftScope();
+  if (draftTimer) clearTimeout(draftTimer);
+  if (store.currentSessionId) saveDraft(draftKey(store.currentSessionId), inputText.value, draftScope);
+  // The timeline component unmounts with this page and closes its own sync (the single source).
+});
 const {
   images: pendingImages,
   addFiles: addPendingImages,
@@ -2380,17 +2396,6 @@ onMounted(async () => {
   }
   await nextTick();
   await openSession(store.currentSessionId);
-});
-
-onBeforeUnmount(() => {
-  cancelFirstScreenWait?.();
-  setViewedCompletion(null);
-  persistComposer();
-  composerRestoreGeneration++;
-  sendViewAlive = false; stopSendScope(); stopDraftScope();
-  if (draftTimer) clearTimeout(draftTimer);
-  if (store.currentSessionId) saveDraft(draftKey(store.currentSessionId), inputText.value, draftScope);
-  // The timeline component unmounts with this page and closes its own sync (the single source).
 });
 </script>
 

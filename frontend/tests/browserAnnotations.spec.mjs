@@ -283,6 +283,11 @@ test("browserAnnotations", async ({ page }) => {
   await galleryOnlyOrdinary(history, 'history renderer');
   const shotImgs = await history.locator('.user-msg-bubble-content img:not(.md-inline-link-icon)').count();
   assert.equal(shotImgs, 0, 'message body has only tags, no annotation screenshot images');
+  // Each image attachment (the two bound screenshots and the ordinary image) is a file block in the
+  // engine's message. The body must not repeat any of them as a file link: the tag hover shows a
+  // screenshot, the gallery shows the ordinary image.
+  assert.equal(await history.locator('.user-msg-bubble-content .md-inline-file-link').count(), 0, 'message body has no file link for an image attachment');
+  assert.equal((await history.locator('.user-msg-bubble-content').innerText()).includes('.png'), false, 'no image attachment path is visible in the message body');
   assert.equal((await history.innerText()).includes('Browser comment (user-provided)'), false, 'wire association explanation stays out of visible message');
   await hoverExact(bubbleTags.nth(0), 'first', 'history first');
   await hoverExact(bubbleTags.nth(1), 'second', 'history second');

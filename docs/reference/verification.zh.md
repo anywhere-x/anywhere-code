@@ -321,6 +321,14 @@ npx --prefix frontend playwright test tests/browserAnnotations.spec.mjs tests/br
 
 `browserAnnotations` 只使用合成截图与 API，验证真实输入框 Tag、评论／框选图 hover、关联图不重复进 gallery、编辑恢复、删除和缺图拒发。`browserAnnotationImage` 覆盖右侧评论组件的高 DPI Canvas 画框。
 
+草稿里的图片在真实 `ChatView` 与真实 IndexedDB 上的回归是 `tests/composerDraftImages.spec.mjs`，同属 `test:browser`：
+
+```sh
+npx --prefix frontend playwright test tests/composerDraftImages.spec.mjs
+```
+
+`composerDraftImages` 分别对直接粘贴的图片和浏览器标注截图验证同一件事：图片进入输入框并落盘后离开会话（这会卸载 `ChatView`），再切回来时文字、图片字节和标注绑定都要完整恢复。它通过产品自己的 `loadComposerDraftState` 读取已存草稿来断言，而不是检查记录的 JSON 形状。离开会话那一刻的保存必须在图片被清出内存之前完成，这是 `ChatView` 卸载钩子的注册顺序所保证的，与 `HomeView` 相同。
+
 `browserMcpSessionLink` 同样属于 `test:browser`：验证被动 guest intent/state 不展开侧栏，明确的 `tab-focus` 请求仅在所属产品会话处于前台时展开并定位真实标签；后台、禁用及过期请求不得在切会话后重放。两项 renderer 夹具的 Chromium `webview` 是 inert 元素，不会自行发出 Electron 原生通知：主进程 intent/state 推送之后，还必须为真实 Surface 提供 `did-navigate` 与 `page-title-updated`，使其本地 URL／标题观察与夹具快照一致；否则 Surface 初始化时发布空标题，隐藏或稳定性上报、真实标签回退为 URL，等待 `Fixture …`／`Lifetime …` 标题随之超时。此类失败应补全夹具的原生通知来修复，保持精确的标题和生命周期断言。切回会话不重放后台焦点的检查，还必须在离开目标会话前显式保存其折叠偏好；当前会话的折叠状态不能覆盖另一会话已保存的展开状态。
 
 <a id="side-chat-and-workbench-cleanup-on-archive"></a>
