@@ -210,20 +210,21 @@ npm run dev
 `ANYWHERE_DEFAULT_USER_ID` 显式覆盖。当前用户空间不导入或兼容旧用户数据；旧目录、
 环境名、偏好、保险箱、密钥和数据库均不读取或迁移，也不删除真实旧数据。
 
-内置浏览器 MCP 保留当前引擎的平铺 `_meta.session_id = engine_session_id`；产品后端在已绑定的 chat context 中签发稳定 v2 服务 JWT，捕获完整 `{owner_user_id, connection_id, product_id, product_session_id, engine_session_id}`。desktop 验签并要求 engine metadata 与捕获值一致，只用签名 `product_session_id` 操作 guest、autofill 和发布 agent activity，renderer/IPC/cleanup 仍统一使用产品 ID。metadata 中已声明的 scope、owner、connection、product 或产品 session 冲突明确拒绝；不接受自报产品 ID 选 guest，不根据相同 engine ID 反查连接。主/子代理共享同一 session 映射，同账号同 product 同 engine ID 在不同 connection 上仍保持独立产品 guest。旧账号 only v1 JWT 和 catalogue/probe 凭据仅可发现目录，不能执行工具。create 仅创建并持久化 binding，后续正常 chat 才下发可调用配置。
+内置浏览器 MCP 保留当前引擎的平铺 `_meta.session_id = engine_session_id`；产品后端在已绑定的 chat context 中签发的浏览器凭据稳定不变，以可读文本携带账号与完整 `{owner_user_id, connection_id, product_id, product_session_id, engine_session_id}`，不签名、不过期（`Bearer anywhere-browser.<base64url JSON>`）。desktop 解码该凭据，要求 engine metadata 与其中的绑定一致，只用该 `product_session_id` 操作 guest、autofill 和发布 agent activity，renderer/IPC/cleanup 仍统一使用产品 ID。metadata 中已声明的 scope、owner、connection、product 或产品 session 冲突明确拒绝；不接受自报产品 ID 选 guest，不根据相同 engine ID 反查连接。主/子代理共享同一 session 映射，同账号同 product 同 engine ID 在不同 connection 上仍保持独立产品 guest。旧账号 only v1 JWT 和 catalogue/probe 凭据仅可发现目录，不能执行工具。create 仅创建并持久化 binding，后续正常 chat 才下发可调用配置。
 
 浏览器桥仅监听 `127.0.0.1`，首次优先端口 9003，之后优先复用当前桌面 profile 的实际端口；只有端口已占用才
 分配其他可用端口，并保存新端口供下次启动复用。端口冲突换口后，保存旧地址的会话允许失效；
 引擎只按声明配置执行，不提供地址发现、配置刷新或旧地址兼容。
 
-产品后端签发账号绑定的浏览器服务凭据，通过密封 MCP header 下发。服务密钥每次桌面启动在内存中重新生成，
+产品后端签发上述账号绑定的浏览器凭据，并通过 MCP header 下发一次，产品在提交引擎前用 `$enc` 封存该值。
+引擎把它重封为 `$secret` 写入流水，因此没有明文凭据落库；每次调用时再解封，把完全相同的文本原样带回来。
+凭据不含时间、随机数或启动密钥，所以桌面重启后引擎恢复的 Run 仍被接受——Run 首次输入时存下的凭据永不改变。
+守护桥内部 suspend/restore/delete 端点的管理密钥另行处理：它每次桌面启动在内存中重新生成，
 不落盘、不读取系统钥匙串（持久化密钥需要启动时读 macOS 登录钥匙串，adhoc 签名下会反复触发系统密码弹窗）；
 仅端口偏好以明文 JSON 保存于桌面 profile 的 `browser-service-port.json`（旧 `browser-service-state.json` 的端口仍被采纳）。
-密钥随 App 进程轮换，引擎与后端子进程由桌面主进程拉起并经环境变量获得当次密钥，重启后旧凭据立即失效。
-服务凭据明确区分用途和版本，不受登录 JWT 的 24 小时有效期约束；每次请求仍检查当前账号与
-在途 scope。退出登录或切换账号后，旧账号不能操作当前浏览器；同账号重新登录后需重新签发当次服务凭据。
-管理凭据只能探测和清理，不能执行浏览器工具；引擎子进程环境不持有浏览器签名或管理密钥。
-清理按产品 ID 销毁 guest，不撤销已签发长效 token，旧绑定凭据后续仍可能重建 guest；没有撤销 registry 或动态 binding 回调。后端与 desktop 都加载后才支持 v2；更换配置后下一次正常 chat 才重新装配，不涉及用户数据迁移，未重启的安装实例不能视为已经生效。
+每次请求仍检查当前账号与在途 scope。退出登录或切换账号后，旧账号不能操作当前浏览器；同账号重新登录后，该会话的凭据会重新签发。
+管理凭据只能探测和清理，不能执行浏览器工具；引擎子进程环境不持有浏览器凭据或管理密钥。
+清理按产品 ID 销毁 guest，不撤销已签发凭据，因此已存下的凭据后续仍可能重建 guest（没有撤销 registry 或动态 binding 回调）；凭据不签名、不过期，任一已存副本都同样如此。更换配置后下一次正常 chat 才重新装配，不涉及用户数据迁移，未重启的安装实例不能视为已经生效。
 
 浏览器桥的可达范围是桌面自身 loopback 网络空间，不因向远端引擎分享配置而变为远端可达。
 当前传输不提供旧自定义域名策略头，因此没有产品侧浏览器域名 deny 配置；文档导航仍拒绝

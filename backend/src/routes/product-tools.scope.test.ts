@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({ db: null as unknown as Database.Database, base
 vi.mock("../db", () => ({ getDb: () => state.db }));
 vi.mock("../config", async original => { const actual = await original<typeof import("../config")>(); return { ...actual, productConfig: { ...actual.productConfig, get hookCallbackBase() { return state.base; } } }; });
 import router from "./product-tools";
-import { buildProductToolsMcp } from "../services/product-tools";
+import { buildProductToolsMcp, verifyProductToolsPrincipal } from "../services/product-tools";
 let root: string, server: http.Server, services: ReturnType<typeof fixtureEngineServices>, contexts: EngineContext[];
 const question = { title: "Release", questions: [{ id: "target", title: "Target?", type: "single_select", options: ["staging", "prod"] }] };
 const owner = { owner_user_id: "alice", authentication_mode: "authenticated_user", principal_epoch: "1" } as const;
@@ -46,8 +46,10 @@ it("answers legitimate callbacks for distinct product IDs even when two deployme
   for (const context of contexts) await withClient(context, async (client, token) => {
     const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: meta() });
     expect(result.isError).not.toBe(true); expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: question } });
-    const claims = JSON.parse(Buffer.from(token.slice(7).split(".")[1], "base64url").toString());
-    expect(claims.scope).toMatchObject({ owner_user_id: "alice", connection_id: context.connection.connection_id, product_id: context.connection.product_id, product_session_id: context.target.scope === "agent_session" ? context.target.product_session_id : "", engine_session_id: "same-engine-session" });
+    // The credential is readable text; the binding it names is exactly the caller's own.
+    expect(verifyProductToolsPrincipal(token)).toEqual({ owner: "alice", scope: {
+      owner_user_id: "alice", connection_id: context.connection.connection_id, product_id: context.connection.product_id,
+      product_session_id: context.target.product_session_id, engine_session_id: "same-engine-session" } });
   });
 });
 it("rejects wrong owner, connection, deployment, product and either session namespace instead of accepting body overrides", async () => {
@@ -88,12 +90,15 @@ it("does not mint callback authority before binding exists and rejects a callbac
     expect(() => buildProductToolsMcp("alice", contexts[0])).toThrow();
   });
 });
-it("keeps credentials stable for the same callback tuple, separates other tuples, and never lets catalogue-only credentials suspend a run", async () => {
-  const first = buildProductToolsMcp("alice", contexts[0]), now = Date.now(), clock = vi.spyOn(Date, "now").mockReturnValue(now + 2000);
+it("issues one identical credential per callback tuple however much time passes, separates other tuples, and never lets catalogue-only credentials suspend a run", async () => {
+  const first = buildProductToolsMcp("alice", contexts[0]), now = Date.now(), clock = vi.spyOn(Date, "now").mockReturnValue(now + 400 * 24 * 60 * 60 * 1000);
   try {
+    // No expiry: a Run that resumes more than a year later carries exactly the same header.
     const second = buildProductToolsMcp("alice", contexts[0]), other = buildProductToolsMcp("alice", contexts[1]);
-    expect(first.headers!.Authorization === second.headers!.Authorization).toBe(true);
-    expect(first.headers!.Authorization === other.headers!.Authorization).toBe(false);
+    expect(second.headers!.Authorization).toBe(first.headers!.Authorization);
+    expect(other.headers!.Authorization).not.toBe(first.headers!.Authorization);
+    expect(() => verifyProductToolsPrincipal(first.headers!.Authorization)).not.toThrow();
+    expect(() => verifyProductToolsPrincipal(first.headers!.Authorization + "x")).toThrow();
   } finally { clock.mockRestore(); }
   await withClient(undefined, async client => {
     expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(["use", "use_with_approval"]);

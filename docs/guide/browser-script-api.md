@@ -30,7 +30,7 @@ Each new logical batch first returns the current tab list for the model to check
 
 ## Identity and internal commands
 
-A script cannot select or override the owner, product, connection, product session, engine session, scope, partition, or generation. The product session is resolved for each MCP request from the signed binding and the engine's `_meta.session_id`; the main thread captures that identity for the whole script, and every Worker command re-checks the scope and the current execution eligibility.
+A script cannot select or override the owner, product, connection, product session, engine session, scope, partition, or generation. The product session is resolved for each MCP request from the credential's binding and the engine's `_meta.session_id`; the main thread captures that identity for the whole script, and every Worker command re-checks the scope and the current execution eligibility.
 
 Internal commands share the shape `{ action, tabId?, params? }`; the main thread validates them against the registered schema and calls the existing browser guest owner. This command dispatch is no longer published directly as a model tool. Cross-session tabs, closed IDs, bare guestIds, stale generations, and late requests after a cancellation MUST be rejected.
 

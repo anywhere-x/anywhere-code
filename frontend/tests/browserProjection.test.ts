@@ -25,6 +25,7 @@ test("browser projection fences delayed IPC against live facts and retired ident
   let intentReply: (sessionId: string) => Promise<BrowserGuestIntent>;
   let createReply: () => Promise<BrowserTab>;
   let closeReply: () => Promise<boolean>;
+  const panelReports: Array<{ sessionId: string; generation: number; active: boolean }> = [];
   const intent = (key = "shared", generation = 1, tabId = `tab-${generation}`): BrowserGuestIntent => ({
     scopeId, sessionId: key, productSessionId: "product", guestId: key, tabId,
     generation, partition: `partition-${key}-${generation}`, src: "about:blank",
@@ -51,6 +52,9 @@ test("browser projection fences delayed IPC against live facts and retired ident
     guestIntent: (key: string) => intentReply(key),
     tabNew: () => createReply(),
     tabClose: () => closeReply(),
+    guestPanelActive: async (sessionId: string, generation: number, active: boolean) => {
+      panelReports.push({ sessionId, generation, active });
+    },
   } } };
   async function reset() {
     clearUserScope();
@@ -60,6 +64,7 @@ test("browser projection fences delayed IPC against live facts and retired ident
     intentReply = async key => intent(key);
     createReply = async () => ({ sessionId: "product", guestId: "shared", tabId: "tab-1", url: "about:blank", title: "", favicon: null });
     closeReply = async () => true;
+    panelReports.length = 0;
     errors.length = 0;
     adoptUserScope(`user-${sequence}`);
     await browser.refreshBrowserSnapshot();
@@ -291,6 +296,21 @@ test("browser projection fences delayed IPC against live facts and retired ident
       assert.equal(await browser.closeBrowserTab("product", "tab-2"), false);
       assert.equal(browser.guestIntentFor("shared")?.tabId, "tab-2", "real still-open page is retained");
       assert.equal(errors.length, 2);
+    });
+    await t.test("a panel visibility report for a generation Main may have replaced is never sent", async () => {
+      await reset();
+      liveIntent(intent("shared", 2));
+      // Main can retire or heal generation 2 at any moment (physical-page recovery), so a report
+      // naming a generation the projection no longer holds is stale and must not reach IPC.
+      await browser.reportGuestPanelActive("shared", 1, true);
+      await browser.reportGuestPanelActive("missing", 1, true);
+      assert.deepEqual(panelReports, [], "a stale or unknown generation is dropped before IPC");
+      await browser.reportGuestPanelActive("shared", 2, true);
+      assert.deepEqual(panelReports, [{ sessionId: "shared", generation: 2, active: true }]);
+      assert.equal(errors.length, 0, "a dropped report raises no error bar");
+      liveIntent(intent("shared", 3));
+      await browser.reportGuestPanelActive("shared", 2, false);
+      assert.equal(panelReports.length, 1, "the retired generation is dropped too");
     });
     await t.test("old scope ACK finally does not remove the new same-key in-flight request", async () => {
       await reset();

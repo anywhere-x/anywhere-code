@@ -1,34 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SignJWT } from "jose";
-import { browserTokenOwner } from "../src/browser/owner-token";
+import { BROWSER_CREDENTIAL_PREFIX, encodeBrowserCredential } from "@anywhere-code/browser-credential";
+import { browserTokenOwner, browserTokenPrincipal } from "../src/browser/owner-token";
 import { fixtureOwnerToken } from "./browser-owner-fixture";
 
-test("浏览器服务凭据只接受闭合的v1用途/算法/受众/签名/账号契约", async () => {
-  const secret = "isolated-bridge-secret-for-test-only";
-  assert.equal(await browserTokenOwner(await fixtureOwnerToken(secret, "A"), secret), "A");
-  const header = { alg: "HS256", typ: "anywhere-browser-service+jwt" };
-  const payload = { purpose: "browser-service", version: 1, sub: "A", aud: "anywhere-browser" };
-  const sign = (claims: Record<string, unknown>, protectedHeader = header, key = secret) =>
-    new SignJWT(claims).setProtectedHeader(protectedHeader).sign(new TextEncoder().encode(key));
-  for (const claims of [
-    { ...payload, aud: "wrong" }, { ...payload, aud: [payload.aud] },
-    { ...payload, purpose: "login" }, { ...payload, version: 2 }, { ...payload, version: "1" },
-    { ...payload, sub: "" }, { ...payload, sub: 42 },
-    { ...payload, iat: 1 }, { ...payload, exp: 4102444800 }, { ...payload, nbf: 0 },
-    { ...payload, extra: true },
-    ...Object.keys(payload).map(key => Object.fromEntries(Object.entries(payload).filter(([name]) => name !== key))),
-  ]) await assert.rejects(browserTokenOwner(await sign(claims), secret), /无效浏览器账号凭据/);
-  for (const protectedHeader of [{ ...header, alg: "HS384" }, { ...header, typ: "JWT" }, { ...header, kid: "unused" }]) {
-    await assert.rejects(browserTokenOwner(await sign(payload, protectedHeader), secret));
-  }
-  await assert.rejects(browserTokenOwner(await sign(payload, header, "wrong-key"), secret));
-  const token = await fixtureOwnerToken(secret, "A");
-  const [encodedHeader, , signature] = token.split(".");
-  const forged = Buffer.from(JSON.stringify({ ...payload, sub: "B" })).toString("base64url");
-  await assert.rejects(browserTokenOwner(`${encodedHeader}.${forged}.${signature}`, secret));
-  const legacy = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT" }).setSubject("A").setAudience(payload.aud).setIssuedAt().setExpirationTime("24h").sign(new TextEncoder().encode(secret));
-  await assert.rejects(browserTokenOwner(legacy, secret));
-  await assert.rejects(browserTokenOwner("not-a-token", secret));
-  await assert.rejects(browserTokenOwner(token, ""));
+// The credential is readable text with no expiry, nonce or signature. What the bridge still insists on
+// is that the text is exactly one the product grammar could have issued: right prefix, right audience,
+// a complete account and, when present, a complete binding owned by that account.
+const prefix = `Bearer ${BROWSER_CREDENTIAL_PREFIX}`;
+const encode = (fields: unknown[]) => `${prefix}${Buffer.from(JSON.stringify(fields)).toString("base64url")}`;
+const audience = "anywhere-browser-service";
+const binding = ["A", "connection", "product", "product-session", "engine-session"];
+
+test("浏览器服务凭据是可读的固定文本：同一账号恒定，不依赖任何桥密钥", async () => {
+  const token = await fixtureOwnerToken("any-launch-secret", "A");
+  // The fixture yields the bare credential; the bridge reads the whole Authorization header.
+  assert.equal(await browserTokenOwner(`Bearer ${token}`), "A");
+  assert.equal(await browserTokenOwner(`Bearer ${await fixtureOwnerToken("a-different-launch-secret", "A")}`), "A", "a restart changes nothing");
+  assert.equal(await fixtureOwnerToken("any-launch-secret", "A"), token, "the launch secret never enters the credential");
+  assert.deepEqual(browserTokenPrincipal(encodeBrowserCredential("A", {
+    owner_user_id: "A", connection_id: "connection", product_id: "product", product_session_id: "product-session", engine_session_id: "engine-session",
+  })), { userId: "A", binding: Object.fromEntries(
+    ["owner_user_id", "connection_id", "product_id", "product_session_id", "engine_session_id"].map((key, index) => [key, binding[index]])) });
+});
+
+test("拒绝非本语法、错误受众、缺账号、残缺或他人绑定的凭据", async () => {
+  for (const bad of [
+    undefined, "", "not-a-token", "Bearer ", "Basic abc", prefix, `${prefix}@@@`,
+    encode(["other-audience", "A", []]), encode([audience, "", []]), encode([audience, 42, []]),
+    encode([audience]), encode([audience, "A", [], "extra"]),
+    encode([audience, "A", "binding"]), encode([audience, "A", ["A", "connection"]]),
+    encode([audience, "A", ["B", "connection", "product", "product-session", "engine-session"]]),
+    encode([audience, "A", ["A", "connection", "product", "product-session", "bad/id"]]),
+    encode([audience, "A", ["A", "connection", "product", "product-session", ""]]),
+  ]) await assert.rejects(browserTokenOwner(bad), /无效浏览器账号凭据/, String(bad));
+  // The product-tools grammar is a different credential and is not accepted here.
+  await assert.rejects(browserTokenOwner(`Bearer anywhere-v1.${Buffer.from(JSON.stringify(["anywhere-product-tools", "A", []])).toString("base64url")}`));
 });

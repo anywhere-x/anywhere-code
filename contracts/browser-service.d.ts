@@ -1,4 +1,4 @@
-/** Product-signed browser authority. Engine metadata may confirm this binding, never select it. */
+/** Product-issued browser authority. The Engine's per-call metadata may confirm this binding, never select it. */
 export interface BrowserBindingScope {
   readonly owner_user_id: string;
   readonly connection_id: string;

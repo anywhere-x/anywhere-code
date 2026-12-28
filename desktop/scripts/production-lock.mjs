@@ -12,6 +12,9 @@ const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependenc
 const sri = /^sha(?:1|256|384|512)-[A-Za-z0-9+/]+={0,2}$/;
 const unsupported = detail => new Error(`不支持的生产依赖锁结构：${detail}`);
 const isProduction = entry => !entry.dev && !entry.optional && !entry.devOptional;
+/** Local packages both installation roots consume from the checkout. Each must be standalone: no
+ *  dependencies of its own, so packing it is one tarball and nothing else needs resolving. */
+const SHARED_LOCAL_PACKAGES = ['@anywhere-code/local-engine-identity', '@anywhere-code/browser-credential'];
 
 function v3(lock, source) {
   if (lock?.lockfileVersion !== 3 || !lock.packages?.['']) throw unsupported(`${source} 需要 npm v3 lockfile`);
@@ -60,8 +63,8 @@ export async function prepareProductionInstall({ directory, source, manifest, pr
       throw unsupported(`${label} 的 ${name} 缺少匹配的源链接或 npm pack 完整性`);
     }
     compareDeclarations(pack.manifest, previous, `${label} → ${name}`);
-    if (name !== '@anywhere-code/local-engine-identity' || Object.keys(pack.manifest.dependencies ?? {}).length) {
-      throw unsupported(`${label} 只能本地打包独立的身份模块`);
+    if (!SHARED_LOCAL_PACKAGES.includes(name) || Object.keys(pack.manifest.dependencies ?? {}).length) {
+      throw unsupported(`${label} 只能本地打包独立的共享模块`);
     }
     if (Object.keys(entries).some(location => location.startsWith(`${link.resolved}/`) || location.startsWith(`${key}/`))) {
       throw unsupported(`${label} 的 ${name} 已存在嵌套锁条目`);
@@ -149,12 +152,15 @@ export async function verifyProductionInstall({ directory, label, lock, expected
   }
 }
 
-/** Both installation roots consume the same local identity package and their own registry locks. */
+/** Both installation roots consume the same standalone local packages and their own registry locks. */
 export async function packProductIdentity(product, temporary) {
-  const identity = '@anywhere-code/local-engine-identity';
-  const directory = resolveLocalPackageDirectory(identity, path.join(product, 'backend'));
-  const manifest = await readJson(path.join(directory, 'package.json'));
-  return packLocalProductionPackages([{ name: identity, directory, manifest }], path.join(temporary, 'local'));
+  const backend = path.join(product, 'backend');
+  const packages = await Promise.all(SHARED_LOCAL_PACKAGES.map(async name => {
+    const directory = resolveLocalPackageDirectory(name, backend);
+    const manifest = await readJson(path.join(directory, 'package.json'));
+    return { name, directory, manifest };
+  }));
+  return packLocalProductionPackages(packages, path.join(temporary, 'local'));
 }
 
 export async function installProductionDependencies({ product, appDir, packed, npm }) {

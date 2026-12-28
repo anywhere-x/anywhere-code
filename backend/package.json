@@ -24,6 +24,7 @@
     "@anywhere-x/engine-sdk": "0.1.0",
     "@anywhere-x/engine-runtime": "0.1.0",
     "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",
+    "@anywhere-code/browser-credential": "file:../shared/browser-credential",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "better-sqlite3": "^13.0.3",
     "cors": "^2.8.5",

@@ -1154,7 +1154,14 @@ export class BrowserGuestManager {
     active: boolean,
   ): void {
     this.assertMainSender(sender);
-    const entry = this.requireIdentity({ sessionId, generation });
+    // Panel visibility is a pure observation of the generation the renderer is showing. A stale
+    // report is expected whenever that generation was just replaced: the native page died and
+    // `refreshEntry` healed a new generation, or the generation was retired while the report was
+    // in flight. Rejecting it only surfaced as a red error bar for a no-op. Resolving without
+    // reconcile, and ignoring an identity that no longer matches the current entry, keeps the
+    // observation from ever affecting a newer generation.
+    const entry = this.current.get(sessionId);
+    if (!entry || entry.generation !== generation) return;
     entry.panelActive = active;
     if (active) {
       const tab = this.tabs.get(entry.tabId);

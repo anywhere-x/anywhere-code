@@ -1,0 +1,16 @@
+{
+  "name": "@anywhere-code/browser-credential",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Stable browser bridge credential shared by the product backend and the desktop shell.",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": [
+    "index.cjs",
+    "index.d.ts"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.cjs"
+  }
+}

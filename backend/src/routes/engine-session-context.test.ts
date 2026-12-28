@@ -594,10 +594,11 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
         const browserMcp = sent.config.mcps.find(mcp => mcp.name === "anywhere-browser")!;
         expect(browserMcp.timeout_s).toBe(150);
         const credential = browserMcp.headers.Authorization.$enc;
-        expect(credential).toMatch(/^fixture:Bearer /);
-        const token = credential.slice("fixture:Bearer ".length);
-        tokens.push(token);
-        expect(await browserTokenPrincipal(token, "route-browser-secret")).toEqual({ userId: "local-user", binding: {
+        expect(credential).toMatch(/^fixture:Bearer anywhere-browser\./);
+        // The seal fixture prefixes the plaintext; the full Authorization header is what the Engine returns.
+        const authorization = credential.slice("fixture:".length);
+        tokens.push(authorization);
+        expect(browserTokenPrincipal(authorization)).toEqual({ userId: "local-user", binding: {
           owner_user_id: "local-user", connection_id: connection.connection_id, product_id: "prod",
           product_session_id: created.body.id, engine_session_id: "identical-engine-session",
         } });
@@ -642,7 +643,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
         const discovery = (await collectChatResources(null, "local-user")).mcps.find(mcp => mcp.name === "anywhere-browser")!;
         expect(discovery.timeout_s).toBe(150);
         const discoverAuthorization = String(discovery.headers?.Authorization);
-        expect(await browserTokenPrincipal(discoverAuthorization.slice("Bearer ".length), "route-browser-secret")).toEqual({ userId: "local-user" });
+        expect(browserTokenPrincipal(discoverAuthorization)).toEqual({ userId: "local-user" });
         const discoveryHeaders = { Authorization: discoverAuthorization, "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
         const probe = await fetch(base + "/mcp", { method: "POST", headers: discoveryHeaders, body: JSON.stringify({ jsonrpc: "2.0", id: "probe", method: "tools/list", params: {} }) });
         expect(probe.status).toBe(200);
@@ -653,10 +654,10 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
         } }) });
         expect(forbidden.status).toBe(403); expect(await forbidden.text()).toContain("已绑定会话");
         expect([...pages]).toEqual([]); expect(activities).toEqual([]);
-        for (const [index, token] of tokens.entries()) {
+        for (const [index, authorization] of tokens.entries()) {
           for (const agent of ["main", "child"]) {
             const response = await fetch(base + "/mcp", { method: "POST", headers: {
-              Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+              Authorization: authorization, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
             }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
               name: "use", arguments: {
                 code: `const { setupBrowserRuntime } = await import('anywhere:browser'); await setupBrowserRuntime({ globals: globalThis }); const browser = await agent.browsers.get('iab'); const tab = await browser.tabs.selected() ?? await browser.tabs.new(); await tab.goto(${JSON.stringify(`https://guest-${index}.example/`)});`,

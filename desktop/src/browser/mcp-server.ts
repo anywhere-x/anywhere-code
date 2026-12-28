@@ -105,29 +105,22 @@ export async function handleBrowserMcpRequest(
   if (url.pathname === "/mcp") {
     const authorization = req.headers.authorization ?? "";
     const administrator = authorization === `Bearer ${deps.token}`;
-    const credential = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-    // A previous administrator secret is not a signed owner token. Reject malformed envelopes
-    // before registering any host lifecycle listener, while valid-looking JWTs still capture
-    // their admission before asynchronous signature validation and request-body waits.
-    if (!administrator && (credential.split(".").length !== 3 || credential.split(".").some(part => !part))) {
-      res.writeHead(401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "鉴权失败" })); return true;
-    }
-    // Administrator discovery only reads the public schema. Bound script requests capture
-    // their lifecycle fence before asynchronous authentication or body reads, while probes
-    // must not initialize or touch guest/session resources at all.
-    const sessions = administrator ? undefined : browserScriptSessions(deps.host);
-    const admission = sessions?.admission() ?? 0;
+    // The administrator secret only probes or manages lifecycle; it is never an Engine credential.
+    // Decoding is synchronous, so an unusable credential is refused before registering any host
+    // lifecycle listener.
     let principal: BrowserServicePrincipal | undefined;
     if (!administrator) {
-      try {
-        if (!authorization.startsWith("Bearer ")) throw new Error();
-        principal = await browserTokenPrincipal(authorization.slice(7), deps.token);
-      } catch {
+      try { principal = browserTokenPrincipal(authorization); }
+      catch {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "鉴权失败" })); return true;
       }
     }
+    // Administrator discovery only reads the public schema. Bound script requests capture
+    // their lifecycle fence before the request-body read, while probes must not initialize or
+    // touch guest/session resources at all.
+    const sessions = administrator ? undefined : browserScriptSessions(deps.host);
+    const admission = sessions?.admission() ?? 0;
     const disconnected = new AbortController();
     const abort = () => { if (!disconnected.signal.aborted) disconnected.abort(new Error("浏览器脚本请求已断开；已发送动作的结果可能不确定")); };
     req.once("aborted", abort);

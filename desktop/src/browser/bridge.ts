@@ -8,8 +8,8 @@ import { handleBrowserMcpRequest } from "./mcp-server";
  * Browser control-plane HTTP service (127.0.0.1, persistent preferred port + Bearer token).
  *
  * Endpoints are dispatched in mcp-server.ts:
- * - `POST /mcp` — MCP streamable HTTP for engine tools, authorized by a signed product-session
- *   binding that tools/call `_meta` must confirm; the URL carries no session information.
+ * - `POST /mcp` — MCP streamable HTTP for engine tools, authorized by a stable product-issued
+ *   credential that tools/call `_meta` must confirm; the URL carries no session information.
  * - `POST /internal/session/:sid/browser/suspend` — administrator-only archive cleanup; closes
  *   all tabs and rejects scripts while the session is archived. Confirms `{ suspended: true }`.
  * - `POST /internal/session/:sid/browser/restore` — administrator-only authorization after engine
@@ -21,7 +21,10 @@ import { handleBrowserMcpRequest } from "./mcp-server";
  * uses preload IPC; the old REST control plane was removed together with the engine's built-in tools.
  *
  * The bearer secret is generated fresh on every launch and never persisted: reading it from the
- * OS keychain on start caused macOS password prompts (see service-state.ts).
+ * OS keychain on start caused macOS password prompts (see service-state.ts). It authorizes only the
+ * administrator endpoints above, which the product backend calls in the same launch. Engine tool
+ * calls do not depend on it: they carry the stable product-issued credential described in
+ * `POST /mcp`, so a Run that resumes after a restart is still accepted.
  */
 
 export interface BrowserBridge {

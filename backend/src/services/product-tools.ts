@@ -2,7 +2,6 @@ import { createEnvironmentForm, environmentCatalogue, listEnvironmentTool, reque
 import { isProductQuestion } from "./product-question";
 import { sessionTools, runSessionTool } from "./session-tools";
 import { randomBytes } from "node:crypto";
-import jwt from "jsonwebtoken";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { getDb } from "../db";
@@ -12,7 +11,7 @@ import type { McpCallMeta } from "@anywhere-x/engine-sdk";
 import type { ProductQuestion } from "../../../contracts/product-tools";
 import type { EngineContext } from "./engine/context";
 import { currentEngineRequest } from "./engine/request-context";
-import { captureProductToolsScope, parseProductToolsScope, productToolsScopeKey, productToolsCallerMatches, type ProductToolsScope } from "./product-tools-scope";
+import { captureProductToolsScope, parseProductToolsScope, PRODUCT_TOOLS_SCOPE_FIELDS, productToolsCallerMatches, type ProductToolsScope } from "./product-tools-scope";
 
 // One identity for the service name: the declared contract constant (it is what the server registers as).
 const PRODUCT_TOOLS_NAME = PRODUCT_TOOLS_MCP_NAME;
@@ -24,7 +23,13 @@ export function pendingEnvironmentRequest(owner: string, item: Record<string, un
   return scope && verifiedEnvironmentForm(signingSecret(), scope, item);
 }
 
-const AUDIENCE = "anywhere-product-tools";
+/** Stable callback credential. The scope is readable text and carries no time, nonce or secret, so
+ *  the header a Run stored at its first input is still exactly what the product expects after any restart.
+ *  Authority is the Engine's own per-call `_meta` (checked against this scope) plus the current product
+ *  binding row, never a signature: anything that could reach this loopback route could already call it. */
+const CREDENTIAL_PREFIX = "anywhere-v1.";
+const CREDENTIAL_AUDIENCE = "anywhere-product-tools";
+/** Unrelated to the callback credential: this key signs the environment-variable request forms. */
 const SECRET_KEY = "product_tools_secret";
 
 function signingSecret(): string {
@@ -38,42 +43,48 @@ function signingSecret(): string {
   return secret;
 }
 
-/** Only config assembly sees plaintext. Callback authority is captured after the session binding exists. */
+function encodeScope(owner: string, scope: ProductToolsScope | undefined): string {
+  return Buffer.from(JSON.stringify([CREDENTIAL_AUDIENCE, owner, scope ? PRODUCT_TOOLS_SCOPE_FIELDS.map(key => scope[key]) : []]))
+    .toString("base64url");
+}
+
+function decodeScope(body: string): ProductToolsPrincipal {
+  const fail = () => new Error("Product tools authorization failed");
+  let parsed: unknown, text: string;
+  try {
+    text = Buffer.from(body, "base64url").toString("utf8");
+    parsed = JSON.parse(text);
+  } catch { throw fail(); }
+  // Decoding is lenient about a truncated tail; accept only the exact bytes the product writes.
+  if (Buffer.from(text, "utf8").toString("base64url") !== body) throw fail();
+  if (!Array.isArray(parsed) || parsed.length !== 3 || parsed[0] !== CREDENTIAL_AUDIENCE) throw fail();
+  const [, owner, fields] = parsed;
+  if (typeof owner !== "string" || !owner || !Array.isArray(fields)) throw fail();
+  if (fields.length === 0) return { owner };
+  if (fields.length !== PRODUCT_TOOLS_SCOPE_FIELDS.length || fields.some(field => typeof field !== "string")) throw fail();
+  const scope = parseProductToolsScope(Object.fromEntries(PRODUCT_TOOLS_SCOPE_FIELDS.map((key, index) => [key, fields[index]])));
+  if (!scope || scope.owner_user_id !== owner) throw fail();
+  return { owner, scope };
+}
+
+/** Only config assembly builds the credential. */
 export function buildProductToolsMcp(owner: string, explicitContext?: EngineContext): EngineMcpConfig {
   if (!owner) throw new Error("Product tools call is missing the account identity");
   const scope = captureProductToolsScope(owner, explicitContext ?? currentEngineRequest()?.context);
-  const purpose = scope ? "callback" : "catalogue";
-  const key = `product_tools_token:${productToolsScopeKey(scope)}`;
-  const db = getDb();
-  const existing = db.prepare("SELECT value FROM settings WHERE owner_user_id=? AND key=?").get(owner, key) as { value: string } | undefined;
-  let token = "";
-  if (existing) {
-    try {
-      const principal = verifyProductToolsPrincipal(`Bearer ${existing.value}`);
-      if (principal.owner === owner && productToolsScopeKey(principal.scope) === productToolsScopeKey(scope)) token = existing.value;
-    } catch { /* Expired/old credentials are replaced only by this explicit config producer. */ }
-  }
-  if (!token) {
-    token = jwt.sign({ purpose, ...(scope ? { scope } : {}) }, signingSecret(), { algorithm: "HS256", subject: owner, audience: AUDIENCE, expiresIn: "24h" });
-    db.prepare("INSERT INTO settings(owner_user_id,key,value,updated_at) VALUES(?,?,?,?) ON CONFLICT(owner_user_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(owner, key, token, new Date().toISOString());
-  }
   const context = explicitContext ?? currentEngineRequest()?.context;
   return { name: PRODUCT_TOOLS_NAME, transport: "http", url: `${productConfig.hookCallbackBase.replace(/\/+$/, "")}/api/product-tools/mcp`,
     ...(context?.connection.kind === "manual_remote" ? { device: "local" } : {}),
-    headers: { Authorization: `Bearer ${token}` } };
+    headers: { Authorization: `Bearer ${CREDENTIAL_PREFIX}${encodeScope(owner, scope)}` } };
 }
+
 export interface ProductToolsPrincipal { owner: string; scope?: ProductToolsScope }
 export function verifyProductToolsPrincipal(authorization: string | undefined): ProductToolsPrincipal {
-  if (!authorization?.startsWith("Bearer ")) throw new Error("Product tools authorization failed");
-  try {
-    const payload = jwt.verify(authorization.slice(7), signingSecret(), { algorithms: ["HS256"], audience: AUDIENCE, maxAge: "24h" });
-    if (typeof payload === "string" || typeof payload.sub !== "string" || !payload.sub || typeof payload.iat !== "number" || typeof payload.exp !== "number" || payload.exp - payload.iat > 86400) throw new Error();
-    const scope = parseProductToolsScope(payload.scope);
-    if (payload.purpose === "callback") {
-      if (!scope || scope.owner_user_id !== payload.sub) throw new Error();
-    } else if (payload.purpose !== "catalogue" || payload.scope !== undefined) throw new Error();
-    return { owner: payload.sub, ...(scope ? { scope } : {}) };
-  } catch { throw new Error("Product tools authorization failed"); }
+  const fail = () => new Error("Product tools authorization failed");
+  if (typeof authorization !== "string" || !authorization.startsWith(`Bearer ${CREDENTIAL_PREFIX}`)) throw fail();
+  const body = authorization.slice(`Bearer ${CREDENTIAL_PREFIX}`.length);
+  // base64url never contains ".", so the whole remainder is one body.
+  if (!body || body.includes(".") || !/^[A-Za-z0-9_-]+$/.test(body)) throw fail();
+  return decodeScope(body);
 }
 export function verifyProductToolsAuthorization(authorization: string | undefined): string {
   return verifyProductToolsPrincipal(authorization).owner;
@@ -112,6 +123,8 @@ const questionTool = {
 
 // Publish the same command declarations used by the dispatcher, without changing the two MCP entry points.
 export const productCommands = [listEnvironmentTool, requestEnvironmentTool, questionTool, ...sessionTools] as const;
+
+// Publish the same command declarations used by the dispatcher, without changing the two MCP entry points.
 type ProductCommand = {
   name: string;
   description: string;
@@ -171,11 +184,11 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
     if (name !== anywhereTool.name && name !== anywhereApprovalTool.name) return error("Unknown product tool; call Anywhere/use or Anywhere/use_with_approval");
     const envelope = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
     const command = typeof envelope.command === "string" ? envelope.command : "";
-    const commandArgs = envelope.args && typeof envelope.args === "object" && !Array.isArray(envelope.args)
-      ? envelope.args as Record<string, unknown> : {};
     if (!productCommands.some(tool => tool.name === command)) return error(`Unknown Anywhere command: ${command || "(missing)"}`);
     const allowed = (name === anywhereTool.name ? anywhereTool : anywhereApprovalTool).inputSchema.properties.command.enum;
     if (!allowed.includes(command)) return error(`Use the other Anywhere tool for command: ${command}`);
+    const commandArgs = envelope.args && typeof envelope.args === "object" && !Array.isArray(envelope.args)
+      ? envelope.args as Record<string, unknown> : {};
     if (!meta || ![meta.session_id, meta.agent_id, meta.call_id].every(value => typeof value === "string" && value.length > 0)) {
       return error("Missing the engine caller identity");
     }

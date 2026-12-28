@@ -1,66 +1,50 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import jwt from "jsonwebtoken";
-import { browserOwnerToken } from "./browser-owner-token";
-import { browserTokenOwner } from "../../../desktop/src/browser/owner-token";
+import { describe, expect, it } from "vitest";
+import { BROWSER_CREDENTIAL_PREFIX, browserCredentialPrincipal, encodeBrowserCredential } from "@anywhere-code/browser-credential";
+import { browserOwnerCredential } from "./browser-owner-token";
+import { browserTokenOwner, browserTokenPrincipal } from "../../../desktop/src/browser/owner-token";
 
-const secret = "isolated-browser-service-contract-key";
-const header = { alg: "HS256", typ: "anywhere-browser-service+jwt" };
-const payload = { purpose: "browser-service", version: 1, sub: "account-A", aud: "anywhere-browser" };
-const sign = (claims: Record<string, unknown>, extraHeader: Record<string, unknown> = {}) =>
-  jwt.sign(claims, secret, { algorithm: "HS256", noTimestamp: true, header: { ...header, ...extraHeader } });
+// The product issues this credential and the desktop bridge consumes it. It is readable text with no
+// expiry, nonce or launch secret: a Run that resumes after any restart still carries a valid value.
+const binding = { owner_user_id: "account-A", connection_id: "connection-A", product_id: "product", product_session_id: "product-session-A", engine_session_id: "engine-session" };
 
-afterEach(() => vi.useRealTimers());
-
-describe("browser service credential producer → desktop consumer", () => {
-  it("has an exact versioned shape and remains identical and valid beyond 24h and consumer reload", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    const token = browserOwnerToken("account-A", secret);
-    expect(jwt.decode(token, { complete: true })).toMatchObject({ header, payload });
-    const decoded = jwt.decode(token, { complete: true })!;
-    expect(decoded.header).toEqual(header);
-    expect(decoded.payload).toEqual(payload);
-    expect(await browserTokenOwner(token, secret)).toBe("account-A");
-    vi.setSystemTime(new Date("2036-01-03T00:00:00Z"));
-    expect(browserOwnerToken("account-A", secret)).toBe(token);
-    vi.resetModules();
-    const restarted = await import("../../../desktop/src/browser/owner-token");
-    expect(await restarted.browserTokenOwner(token, secret)).toBe("account-A");
-    expect(browserOwnerToken("account-B", secret)).not.toBe(token);
-    await expect(browserTokenOwner(token, "rotated-service-key")).rejects.toThrow("无效浏览器账号凭据");
-    expect(await browserTokenOwner(browserOwnerToken("account-A", "rotated-service-key"), "rotated-service-key")).toBe("account-A");
+describe("stable browser credential producer → desktop consumer", () => {
+  it("is one readable account-only credential that never changes and needs no bridge secret", async () => {
+    const credential = browserOwnerCredential("account-A");
+    expect(credential.startsWith(`Bearer ${BROWSER_CREDENTIAL_PREFIX}`)).toBe(true);
+    expect(await browserTokenOwner(credential)).toBe("account-A");
+    expect(browserTokenPrincipal(credential)).toEqual({ userId: "account-A" });
+    // The text depends on nothing but the account: not time, not a launch, not a signing key.
+    expect(browserOwnerCredential("account-A")).toBe(credential);
+    expect(browserOwnerCredential("account-B")).not.toBe(credential);
   });
 
-  it("rejects wrong audience, purpose, version, missing/extra fields and header extensions", async () => {
-    for (const claims of [
-      { ...payload, aud: "wrong" }, { ...payload, aud: [payload.aud] },
-      { ...payload, purpose: "login" }, { ...payload, version: 2 }, { ...payload, version: "1" },
-      { ...payload, sub: "" },
-      { ...payload, exp: 4102444800 }, { ...payload, nbf: 0 }, { ...payload, extra: true },
-      ...Object.keys(payload).map(key => Object.fromEntries(Object.entries(payload).filter(([name]) => name !== key))),
-    ]) {
-      await expect(browserTokenOwner(sign(claims), secret)).rejects.toThrow("无效浏览器账号凭据");
+  it("carries a session binding the bridge reads back unchanged, identical across launches", async () => {
+    const credential = browserOwnerCredential("account-A", binding);
+    expect(browserTokenPrincipal(credential)).toEqual({ userId: "account-A", binding });
+    expect(browserOwnerCredential("account-A", { ...binding })).toBe(credential);
+    for (const [key, value] of Object.entries(binding)) {
+      const changed = { ...binding, [key]: `${value}-other` };
+      expect(browserOwnerCredential(changed.owner_user_id, changed)).not.toBe(credential);
     }
-    for (const extension of [{ typ: "JWT" }, { kid: "unused" }]) {
-      await expect(browserTokenOwner(sign(payload, extension), secret)).rejects.toThrow("无效浏览器账号凭据");
-    }
-    const withIat = jwt.sign({ ...payload, iat: 1 }, secret, { header });
-    await expect(browserTokenOwner(withIat, secret)).rejects.toThrow("无效浏览器账号凭据");
-    const legacy = jwt.sign({}, secret, { subject: "account-A", audience: payload.aud, expiresIn: "24h" });
-    await expect(browserTokenOwner(legacy, secret)).rejects.toThrow("无效浏览器账号凭据");
   });
 
-  it("rejects changed signatures, forged account subjects and wrong algorithms", async () => {
-    const token = browserOwnerToken("account-A", secret);
-    const [encodedHeader, , signature] = token.split(".");
-    const forgedPayload = Buffer.from(JSON.stringify({ ...payload, sub: "account-B" })).toString("base64url");
-    await expect(browserTokenOwner(`${encodedHeader}.${forgedPayload}.${signature}`, secret)).rejects.toThrow();
-    await expect(browserTokenOwner(browserOwnerToken("account-A", "wrong-key"), secret)).rejects.toThrow();
-    const wrongAlgorithm = jwt.sign(payload, secret, { algorithm: "HS384", noTimestamp: true, header: { ...header, alg: "HS384" } });
-    await expect(browserTokenOwner(wrongAlgorithm, secret)).rejects.toThrow();
-    for (const invalid of ["not-a-token", secret, ""]) await expect(browserTokenOwner(invalid, secret)).rejects.toThrow();
-    await expect(browserTokenOwner(token, "")).rejects.toThrow();
-    expect(() => browserOwnerToken("", secret)).toThrow();
-    expect(() => browserOwnerToken("account-A", "")).toThrow();
+  it("refuses to issue a credential without an account or with a binding that is not the account's own", () => {
+    expect(() => browserOwnerCredential("", binding)).toThrow(/account/);
+    expect(() => browserOwnerCredential("", "")).toThrow(/account/);
+    for (const invalid of [null, {}, [], { ...binding, extra: true }, { ...binding, owner_user_id: "B" },
+      { ...binding, engine_session_id: "invalid/id" }, { ...binding, product_session_id: "" }]) {
+      expect(() => browserOwnerCredential("account-A", invalid as typeof binding)).toThrow();
+    }
+  });
+
+  it("rejects on the consumer side anything that is not exactly one issued credential", async () => {
+    for (const bad of ["not-a-token", "", "Bearer ", "Basic abc", "Bearer anywhere-browser.", "Bearer anywhere-browser.@@@",
+      `Bearer anywhere-browser.${Buffer.from('["anywhere-browser-service","","[]"]').toString("base64url")}`]) {
+      await expect(browserTokenOwner(bad)).rejects.toThrow("无效浏览器账号凭据");
+    }
+    // The product-tools grammar is a different credential and must not be accepted here.
+    const other = `Bearer anywhere-v1.${Buffer.from('["anywhere-product-tools","account-A",[]]').toString("base64url")}`;
+    await expect(browserTokenOwner(other)).rejects.toThrow();
+    expect(browserCredentialPrincipal(encodeBrowserCredential("account-A"))).toEqual({ userId: "account-A" });
   });
 });

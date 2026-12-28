@@ -510,6 +510,11 @@ export async function reportGuestPanelActive(
   generation: number,
   active: boolean,
 ): Promise<void> {
+  // Panel visibility describes the generation the renderer is showing. Main can retire or heal that
+  // generation at any moment, so a report that arrives after the fact is stale: it must not be sent
+  // for an identity Main no longer holds (the same fence `reportGuestSurfaceStable` already applies).
+  const current = guestIntents.get(sessionId);
+  if (!current || current.generation !== generation) return;
   await call((b) => b.guestPanelActive(sessionId, generation, active));
 }
 

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const http = require('node:http');
 const { EventEmitter, once } = require('node:events');
-const { SignJWT } = require('jose');
+const { encodeBrowserCredential } = require('@anywhere-code/browser-credential');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { BrowserGuestManager } = require('../dist/browser/guest-manager');
@@ -39,10 +39,9 @@ function nextEvent(predicate) {
   });
 }
 async function token(userId) {
-  return new SignJWT({
-    purpose: 'browser-service', version: 2,
-    binding: { owner_user_id: userId, connection_id: 'scope-engine', product_id: 'scope-product', product_session_id: 'same-session', engine_session_id: 'same-session' },
-  }).setProtectedHeader({alg:'HS256',typ:'anywhere-browser-service+jwt'}).setSubject(userId).setAudience('anywhere-browser').sign(new TextEncoder().encode(bridge.token));
+  return encodeBrowserCredential(userId, {
+    owner_user_id: userId, connection_id: 'scope-engine', product_id: 'scope-product', product_session_id: 'same-session', engine_session_id: 'same-session',
+  }).slice('Bearer '.length);
 }
 async function run() {
   await app.whenReady();

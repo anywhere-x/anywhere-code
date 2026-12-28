@@ -38,7 +38,7 @@ JavaScript 支持顶层 await、动态导入官方 bootstrap、显式文本／�
 
 ## 身份与内部命令
 
-脚本不能选择或覆盖 owner、产品、连接、产品会话、引擎会话、scope、partition 或 generation。MCP 请求从已签名绑定与引擎 `_meta.session_id` 解析产品会话；主线程为整次脚本捕获该身份，每条 Worker 命令重复检查 scope 和当前执行资格。
+脚本不能选择或覆盖 owner、产品、连接、产品会话、引擎会话、scope、partition 或 generation。MCP 请求从凭据中的绑定与引擎 `_meta.session_id` 解析产品会话；主线程为整次脚本捕获该身份，每条 Worker 命令重复检查 scope 和当前执行资格。
 
 内部命令统一为 `{ action, tabId?, params? }`，主线程按登记 schema 校验并调用既有 browser guest owner。该命令分发不再直接作为模型工具发布。跨会话标签、已关闭 ID、裸 guestId、旧 generation 和取消后的迟到请求必须拒绝。
 

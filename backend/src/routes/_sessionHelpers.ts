@@ -8,7 +8,7 @@
 import { RESOURCE_SOURCE_DEVICE_ID } from "../services/resource-paths";
 import { buildModelConfigFromModelId, registerNextLevels } from "../services/model-config";
 import type { Response } from "express";
-import { browserOwnerToken } from "../services/browser-owner-token";
+import { browserOwnerCredential } from "../services/browser-owner-token";
 import { assertDeviceDefinitionCurrent, currentEngineRequest } from "../services/engine/request-context";
 import { captureProductToolsScope } from "../services/product-tools-scope";
 import { buildProductToolsMcp } from "../services/product-tools";
@@ -357,8 +357,7 @@ function toEngineSubagentItem(
 function buildDesktopBrowserMcp(owner: string | undefined): EngineMcpConfig | null {
   if (!browserFeatureActive()) return null;
   const base = (process.env.ANYWHERE_DESKTOP_BROWSER_BRIDGE || "").replace(/\/+$/, "");
-  const token = process.env.ANYWHERE_DESKTOP_BROWSER_TOKEN || "";
-  if (!base || !token) return null;
+  if (!base || !process.env.ANYWHERE_DESKTOP_BROWSER_TOKEN) return null;
   const context = currentEngineRequest()?.context;
   const binding = context?.target.scope === "new_session" ? undefined : captureProductToolsScope(owner ?? "", context);
   return {
@@ -368,8 +367,9 @@ function buildDesktopBrowserMcp(owner: string | undefined): EngineMcpConfig | nu
     // Let the script's own 120s maximum settle before the transport budget expires.
     timeout_s: 150,
     url: `${base}/mcp`,
-    // Assembly seals the plaintext credential before delivering config to the engine.
-    headers: { Authorization: `Bearer ${browserOwnerToken(owner ?? "", token, binding)}` },
+    // The credential text is stable for this account and binding. Assembly seals it once with `$enc`,
+    // so the journal holds no plaintext while a restored Run still carries exactly this value.
+    headers: { Authorization: browserOwnerCredential(owner ?? "", binding) },
   };
 }
 

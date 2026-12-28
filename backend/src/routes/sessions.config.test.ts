@@ -1480,7 +1480,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
   });
 });
 
-it("the authenticated account declaration enters the built-in browser signing credential, and SDK requests carry only a sealed JWT", async () => {
+it("the authenticated account declaration enters the stable built-in browser credential, and SDK requests carry only a sealed value", async () => {
   const oldBase = process.env.ANYWHERE_DESKTOP_BROWSER_BRIDGE, oldToken = process.env.ANYWHERE_DESKTOP_BROWSER_TOKEN;
   process.env.ANYWHERE_DESKTOP_BROWSER_BRIDGE = "http://127.0.0.1:1";
   process.env.ANYWHERE_DESKTOP_BROWSER_TOKEN = "isolated-browser-bridge-key";
@@ -1491,16 +1491,14 @@ it("the authenticated account declaration enters the built-in browser signing cr
     const config = client.submitSessionInput.mock.calls[0][0].config;
     const browser = (config.mcps as Array<{ name: string; headers: { Authorization: { $enc: string } } }>).find(item => item.name === "anywhere-browser")!;
     expect(browser.headers.Authorization.$enc.startsWith("enc(")).toBe(true);
-    const token = browser.headers.Authorization.$enc.slice(4, -1).replace(/^Bearer /, "");
-    const { browserTokenOwner } = await import("../../../desktop/src/browser/owner-token");
-    const { browserOwnerToken } = await import("../services/browser-owner-token");
-    expect(await browserTokenOwner(token, "isolated-browser-bridge-key")).toBe("local-user");
-    expect(token).toBe(browserOwnerToken("local-user", "isolated-browser-bridge-key"));
-    const { default: jwt } = await import("jsonwebtoken");
-    const decoded = jwt.decode(token, { complete: true })!;
-    expect(decoded.header).toEqual({ alg: "HS256", typ: "anywhere-browser-service+jwt" });
-    expect(decoded.payload).toEqual({ sub: "local-user", aud: "anywhere-browser", purpose: "browser-service", version: 1 });
-    expect(JSON.stringify(response.body)).not.toContain(token);
+    const credential = browser.headers.Authorization.$enc.slice(4, -1);
+    expect(credential.startsWith("Bearer anywhere-browser.")).toBe(true);
+    const { browserTokenPrincipal } = await import("../../../desktop/src/browser/owner-token");
+    const { browserOwnerCredential } = await import("../services/browser-owner-token");
+    // Catalogue discovery (a new session) yields the account-only credential, with no launch secret in it.
+    expect(browserTokenPrincipal(credential)).toEqual({ userId: "local-user" });
+    expect(credential).toBe(browserOwnerCredential("local-user"));
+    expect(JSON.stringify(response.body)).not.toContain("anywhere-browser.");
     expect(JSON.stringify(config)).not.toContain("isolated-browser-bridge-key");
   } finally {
     if (oldBase === undefined) delete process.env.ANYWHERE_DESKTOP_BROWSER_BRIDGE; else process.env.ANYWHERE_DESKTOP_BROWSER_BRIDGE = oldBase;

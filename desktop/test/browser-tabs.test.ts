@@ -155,7 +155,7 @@ test("trusted renderer selecting A updates the script default and a late inactiv
   assert.equal(f.manager.selectedTabId("product"), a.tabId, "an untrusted renderer cannot change the default");
 });
 
-test("old-generation panel activation and deactivation cannot replace the current tab selection", async t => {
+test("a stale panel report is ignored without replacing the current tab selection", async t => {
   const f = await fixture(t);
   const old = f.manager.createTab("product");
   const retired = await f.attach(old.guestId);
@@ -167,14 +167,18 @@ test("old-generation panel activation and deactivation cannot replace the curren
   const b = f.manager.createTab("product");
   const attachedB = await f.attach(b.guestId);
   f.manager.selectTab("product", b.tabId);
+  // A renderer can report panel visibility for the generation it was showing just before Main
+  // replaced it (physically recovered page, or the generation retired mid-flight). That is a
+  // harmless observation, not an error: it must resolve quietly and change nothing.
   for (const active of [true, false]) {
-    assert.throws(() => f.manager.setPanelActive(f.host, old.guestId, retired.intent.generation, active), /generation/);
+    assert.doesNotThrow(() => f.manager.setPanelActive(f.host, old.guestId, retired.intent.generation, active));
     assert.equal(f.manager.selectedTabId("product"), b.tabId);
+    assert.equal(f.manager.snapshot().intents.find(intent => intent.sessionId === a.guestId)?.generation, current.intent.generation, "an old report never triggers a new generation");
   }
   f.manager.setPanelActive(f.host, a.guestId, current.intent.generation, true);
   f.manager.setPanelActive(f.host, b.guestId, attachedB.intent.generation, false);
   assert.equal(f.manager.selectedTabId("product"), a.tabId);
-  assert.throws(() => f.manager.setPanelActive(f.host, old.guestId, retired.intent.generation, true), /generation/);
+  assert.doesNotThrow(() => f.manager.setPanelActive(f.host, old.guestId, retired.intent.generation, true));
   assert.equal(f.manager.selectedTabId("product"), a.tabId);
 });
 

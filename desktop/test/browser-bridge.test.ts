@@ -80,7 +80,7 @@ test("production bridge accepts authenticated unified browser requests", async (
   assert.deepEqual(f.navigations, [{ sessionId: "product-s1", url: "https://fixture.example/" }]);
 });
 
-test("同profile重启后端口复用；旧密钥凭据立即失效，新密钥正常工作", async (t) => {
+test("同profile重启后端口复用；引擎冻结的凭据照常可用，管理密钥仍每次轮换", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-01T00:00:00Z") });
   const userDataDir = profile(t);
   const requestedPorts: number[] = [];
@@ -109,13 +109,16 @@ test("同profile重启后端口复用；旧密钥凭据立即失效，新密钥�
   t.after(async () => { second.close(); await second.closed; });
   assert.deepEqual(requestedPorts, [9003, first.port]); assert.equal(second.port, first.port);
   assert.ok(second.token !== first.token);
-  await assert.rejects(callWithFrozenConfig(), /鉴权失败|unauthorized/i);
-  const fresh = new Client({ name: "re-minted-engine-config", version: "1" });
-  await fresh.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${second.port}/mcp`), {
-    requestInit: { headers: fixtureHeaders(await fixtureOwnerToken(second.token, "fixture-user", fixtureBinding())) },
-  }));
-  t.after(() => fresh.close()); await fresh.callTool(navigation());
+  // The whole point of the stable credential: an Engine that stored this header with a Run before the
+  // restart, and resumes after it, is still accepted. The frozen config is exactly such a stored header.
+  await callWithFrozenConfig();
   assert.deepEqual(navigations, ["product-s1", "product-s1"]);
+  // The per-launch administrator secret is a different authority and does rotate: an old one is refused.
+  const oldAdmin = await fetch(`http://127.0.0.1:${second.port}/internal/session/product-s1/browser/suspend`, {
+    method: "POST", headers: { Authorization: `Bearer ${first.token}` }, signal: AbortSignal.timeout(500),
+  });
+  assert.equal(oldAdmin.status, 401);
+  await oldAdmin.text();
 });
 
 test("管理Bearer只允许探测；旧账号JWT即使指定未知sid也不能在B创建guest", async (t) => {

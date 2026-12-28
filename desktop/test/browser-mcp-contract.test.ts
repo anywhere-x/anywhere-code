@@ -189,7 +189,15 @@ test("wrong engine identity and self-reported owner scope cannot select another 
   ]) assert.equal((await navigate(f.client, metadata)).isError, true, JSON.stringify(metadata));
   assert.equal(f.pages.size, 0); assert.deepEqual(f.calls, []);
   await assert.rejects(f.connect(fixtureBinding("other"), "contract-token", "other"), /账号/);
-  await assert.rejects(f.connect(fixtureBinding(), "wrong-key"));
+  // The credential carries no signature, so a wrong launch secret is not what protects the bridge.
+  // What is refused is a header that is not exactly one the product grammar issued.
+  for (const authorization of ["Bearer not-a-credential", "Bearer anywhere-browser.", "Bearer anywhere-browser.@@@"]) {
+    const response = await fetch(f.url + "/mcp", { method: "POST", signal: AbortSignal.timeout(5000),
+      headers: { Authorization: authorization, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
+    assert.equal(response.status, 401, authorization);
+    await response.text();
+  }
 });
 
 test("account-only and administrator credentials discover but cannot call; only admin cleans up", async t => {

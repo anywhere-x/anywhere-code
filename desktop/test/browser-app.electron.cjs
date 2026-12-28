@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { SignJWT } = require('jose');
+const { encodeBrowserCredential } = require('@anywhere-code/browser-credential');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { BrowserGuestManager } = require('../dist/browser/guest-manager');
@@ -110,13 +110,10 @@ async function run() {
   bridge = await startBrowserBridge(manager, {}, { userDataDir: profile });
   const unauthorized = await fetch(`http://127.0.0.1:${bridge.port}/mcp`, { method: 'POST' });
   assert.equal(unauthorized.status, 401);
-  // v2 service credentials: one bound JWT per engine session, as the product backend would mint.
-  const mintOwnerToken = (engineSid) => new SignJWT({
-    purpose: 'browser-service', version: 2,
-    binding: { owner_user_id: 'fixture-user', connection_id: 'conn-1', product_id: 'product-1', product_session_id: engineSid, engine_session_id: engineSid },
-  }).setProtectedHeader({ alg: 'HS256', typ: 'anywhere-browser-service+jwt' })
-    .setSubject('fixture-user').setAudience('anywhere-browser')
-    .sign(new TextEncoder().encode(bridge.token));
+  // The stable product credential, exactly as the product backend issues it for one engine session.
+  const mintOwnerToken = async (engineSid) => encodeBrowserCredential('fixture-user', {
+    owner_user_id: 'fixture-user', connection_id: 'conn-1', product_id: 'product-1', product_session_id: engineSid, engine_session_id: engineSid,
+  }).slice('Bearer '.length);
   const clientFor = async (sid) => {
     if (!clients.has(sid)) {
       const client = new Client({ name: 'isolated-engine-fixture', version: '1' });

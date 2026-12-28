@@ -451,8 +451,9 @@ it("creation and later sends rebuild inherited child catalogs and restart-sensit
   const firstBrowser = first.mcps.find(item => item.name === "anywhere-browser")!;
   expect(firstBrowser.url).toBe("http://127.0.0.1:19001/mcp");
 
-  // A desktop restart changes the bridge address/token; disk resources and the
-  // selected main model may also change while this same product session survives.
+  // A desktop restart changes the bridge address; the product-issued credential for the same
+  // account and binding does not change, so a Run that resumes after the restart is still accepted.
+  // Disk resources and the selected main model may also change while this session survives.
   vi.stubEnv("ANYWHERE_DESKTOP_BROWSER_BRIDGE", "http://127.0.0.1:19002");
   vi.stubEnv("ANYWHERE_DESKTOP_BROWSER_TOKEN", "second-fixture-token");
   writeSkill("guide", "Updated guide"); writeSkill("new-guide", "New guide");
@@ -472,7 +473,7 @@ it("creation and later sends rebuild inherited child catalogs and restart-sensit
   expect(second.mcps).toContainEqual(expect.objectContaining({ name: "replacement", url: "https://second.example/mcp" }));
   const secondBrowser = second.mcps.find(item => item.name === "anywhere-browser")!;
   expect(secondBrowser.url).toBe("http://127.0.0.1:19002/mcp");
-  expect(secondBrowser.headers?.Authorization).not.toEqual(firstBrowser.headers?.Authorization);
+  expect(secondBrowser.headers?.Authorization).toEqual(firstBrowser.headers?.Authorization);
 
   // Retrying a receipt must still assemble today's resource catalog; an explicit
   // subset whose only skill disappeared must become [] rather than inherit all.
