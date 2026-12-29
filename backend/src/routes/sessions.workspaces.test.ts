@@ -146,13 +146,14 @@ function insertModel(): void {
      VALUES ('p1','local-user','p1','openai','https://api.example.com/v1','sk-test',1,?,?)`,
   ).run(ts, ts);
   testDb.current.prepare(
-    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at)
-     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?)`,
-  ).run(ts, ts);
+    // Every real model declares thinking tiers, and a run names one.
+    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at, definition)
+     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?,?)`,
+  ).run(ts, ts, JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }));
 }
 
 async function chat(payload: Record<string, unknown>): Promise<request.Response> {
-  return request(makeApp()).post("/api/sessions/chat").send({ model_id: "m1", content: "hi", ...payload });
+  return request(makeApp()).post("/api/sessions/chat").send({ model_id: "m1", thinking: "high", content: "hi", ...payload });
 }
 
 /** One request's working directories (frontend shape): `{id, device_id, path}`. */
@@ -335,7 +336,9 @@ describe("chat working directories → the engine devices + workspaces legs", ()
     insertSession("missing-root");
     insertDevice("no-root", "http", { baseUrl: "https://device.example", headers: { Authorization: "Bearer token" } });
     const response = await request(makeApp()).post(endpoint).send({
-      session_id: "missing-root", model_id: "m1", content: "hi",
+      session_id: "missing-root", model_id: "m1",
+      // /create ignores a tier; /chat requires it beside the model.
+      thinking: "high", content: "hi",
       workspaces: [workspace("no-root", "/remote/project")], active_workspace_id: "no-root",
     });
     expect(response.status).toBe(400);
@@ -513,6 +516,8 @@ describe("current HTTP device headers across session and direct paths", () => {
       const response = await request(makeApp()).post(endpoint).send({
         session_id: "headers",
         model_id: "m1",
+        // /create ignores a tier; /chat requires it beside the model.
+        thinking: "high",
         content: "hi",
         workspaces: [workspace("valid-first", "/ws/valid", "ws-valid"), workspace("legacy-http", "/ws/legacy", "ws-legacy")],
         active_workspace_id: "ws-legacy",

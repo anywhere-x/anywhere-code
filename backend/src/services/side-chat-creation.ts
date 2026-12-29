@@ -68,7 +68,13 @@ export async function sideChatCreation(input: {
 
   if (!captured.model_id && source.model && !source.model.id) sideChatError("Capture the source product model before creating the Side Chat", "SIDE_CHAT_MODEL_REQUIRED", 409);
   const modelId = input.resolveModelId(captured.model_id ?? source.model?.id);
-  const requestedThinking = captured.thinking ?? (source.model?.id === modelId ? source.model.thinking_level : undefined) ?? "off";
+  // The tier is named by the capture, or kept from the source session's model. Neither is a default: a Side Chat
+  // that cannot learn either is told so, instead of being started on "off" — which a model that cannot turn
+  // thinking off had silently replaced with its lowest tier.
+  const requestedThinking = captured.thinking ?? (source.model?.id === modelId ? source.model.thinking_level : undefined);
+  if (typeof requestedThinking !== "string" || !requestedThinking.trim()) {
+    sideChatError("Capture the thinking tier before creating the Side Chat, or keep the source session's model", "SIDE_CHAT_MODEL_REQUIRED", 409);
+  }
   const model = buildModelConfigFromModelId(modelId, requestedThinking, getDb(), input.userId);
   if (!model) sideChatError("The source product model is unavailable or disabled", "SIDE_CHAT_MODEL_UNAVAILABLE", 409);
 
