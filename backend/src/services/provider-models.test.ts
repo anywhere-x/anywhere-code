@@ -286,10 +286,15 @@ function richProfiles(format: 'chat' | 'responses') {
       model: spec.model,
       context_size: spec.context,
       definition,
-      selections: [null, spec.tier, 'off'],
+      // A run names its tier. `null` and an `off` the model cannot take are refused outright: neither may be
+      // settled by another tier, which is how a run that named none came to run on the lowest one.
+      selections: [spec.tier, 'off'] as Array<string | null>,
+      refused: (selection: string | null) => selection === null || (selection === 'off' && !spec.supportsOff),
+      tier: spec.tier,
+      supportsOff: spec.supportsOff,
       // Independent wire expectations include nested body merges and header overrides.
-      expectedWire(selection: string | null) {
-        const selected = selection === 'off' && spec.supportsOff ? 'off' : spec.tier
+      expectedWire(selection: string) {
+        const selected = selection
         return {
           provider: 'openai', model: spec.model, api_format: format, api_key: KEY,
           base_url: draft().base_url, context_size: spec.context, input_types, capabilities,
@@ -362,6 +367,12 @@ it.each(['chat', 'responses'] as const)('keeps all three rich model configuratio
     const newId = created.models.created.find(row => row.model === profile.model)!.id
     const savedId = imported.created.find(row => row.model === profile.model)!.id
     for (const selection of profile.selections) {
+      if (profile.refused(selection)) {
+        // @ts-expect-error a null tier is refused at run time; the type forbids it, the behaviour must too
+        expect(() => buildModelConfigFromModelId(newId, selection, state.db, 'local-user'), `${profile.model} ${selection}`)
+          .toThrow(/no thinking tier was chosen|this model cannot turn thinking off/)
+        continue
+      }
       const newWire = buildModelConfigFromModelId(newId, selection, state.db, 'local-user')!
       const savedWire = buildModelConfigFromModelId(savedId, selection, state.db, 'local-user')!
       expect(newWire).toEqual({ id: newId, ...profile.expectedWire(selection) })
@@ -408,7 +419,8 @@ it.each(['chat', 'responses'] as const)('uses shared defaults while the catalogu
     const row = state.db.prepare('SELECT context_size,definition FROM models WHERE id=?').get(newId) as { context_size: number; definition: string }
     expect(row.context_size).toBe(POLICY_DEFAULT_CONTEXT_SIZE)
     expect(JSON.parse(row.definition)).toEqual(defaults)
-    expect(buildModelConfigFromModelId(newId, null, state.db, 'local-user')).toEqual({
+    // Until the catalogue arrives the model has the shared default definition, whose only tier is `off`; a run names it.
+    expect(buildModelConfigFromModelId(newId, 'off', state.db, 'local-user')).toEqual({
       id: newId, provider: 'openai', model: profile.model, api_format: format, api_key: KEY, base_url: draft().base_url,
       context_size: POLICY_DEFAULT_CONTEXT_SIZE, input_types: ['text/plain'],
       ...(format === 'responses' ? { supports_custom_tools: true } : {}),
@@ -418,7 +430,10 @@ it.each(['chat', 'responses'] as const)('uses shared defaults while the catalogu
     const richRow = state.db.prepare('SELECT context_size,definition FROM models WHERE id=?').get(savedId) as { context_size: number; definition: string }
     expect(richRow.context_size).toBe(profile.context_size)
     expect(JSON.parse(richRow.definition)).toEqual(profile.definition)
-    expect(buildModelConfigFromModelId(savedId, null, state.db, 'local-user')).toEqual({ id: savedId, ...profile.expectedWire(null) })
+    // The recovered model has its real tiers, so the default `off` is no longer one it can take.
+    if (profile.supportsOff) expect(buildModelConfigFromModelId(savedId, 'off', state.db, 'local-user')).toEqual({ id: savedId, ...profile.expectedWire('off') })
+    else expect(() => buildModelConfigFromModelId(savedId, 'off', state.db, 'local-user')).toThrow(/this model cannot turn thinking off/)
+    expect(buildModelConfigFromModelId(savedId, profile.tier, state.db, 'local-user')).toEqual({ id: savedId, ...profile.expectedWire(profile.tier) })
   }
   const rediscovered = await discoverProviderModels(created.id, 'local-user', format)
   expect(rediscovered.items).toEqual(recovered.items.map(row => ({ ...row, already_added: true })))

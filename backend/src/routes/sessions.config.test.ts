@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openEngineConfigFacts, registerConfigFixture, startRustLocalConfigFixture, startRustPermissionChatFixture, waitForEngineFact } from "../../test-fixtures/rust-config-facts";
 
 import { SCHEMA_SQL } from "../db/schema";
-import { resolveModelWire, storedModelDefinition } from "../services/model-config";
+import { buildModelConfigFromModelId, buildReviewerModelConfig, listModelInCatalogue, resolveModelWire, storedModelDefinition } from "../services/model-config";
 
 const { testDb, client, resourcesFixture } = vi.hoisted(() => ({
   resourcesFixture: { localSkillPath: "/skills/browser", real: undefined as undefined | { modelBase: string; seal(value: string): { $enc: string } } },
@@ -1034,11 +1034,34 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(switched.status).toBe(200);
     const nextConfig = client.submitSessionInput.mock.calls[1][0].config;
     expect(nextConfig.agent.model_policy).toEqual({ model_id: "m2", thinking_level: "next-higher" });
-    expect(nextConfig.models[0]).toMatchObject({ id: "m2", name: "next-model", default_thinking_level: "next-first" });
+    // The main model's entry declares the tier the run is on, and no other: a catalogue default that differs from
+    // the running tier is how a session without a tier came to run on the lowest one.
+    expect(nextConfig.models[0]).toMatchObject({ id: "m2", name: "next-model", default_thinking_level: "next-higher" });
     expect(nextConfig.permission).toMatchObject({ preset: "workspace_default", name: "ai_review", attitude: "ai_review",
       reviewer: { model: { id: "m2", name: "next-model" } } });
     expect(nextConfig.permission.reviewer.model).not.toHaveProperty("thinking_level");
     for (const field of ["presence", "paths", "rules"]) expect(nextConfig.permission).not.toHaveProperty(field);
+  });
+  it("a model whose provider is disabled is refused for the AI reviewer exactly as for a run (RV-01)", () => {
+    // The reviewer chooses the first tier by name, through the same lookup a run uses; it must not be a second,
+    // weaker path that reads the model without its provider.
+    const ts = new Date().toISOString();
+    testDb.current.prepare(
+      `INSERT INTO providers (id, owner_user_id, name, provider_type, base_url, api_key, enabled, created_at, updated_at)
+       VALUES ('p-off','local-user','p-off','openai','https://api.example.com/v1','sk-test',0,?,?)`,
+    ).run(ts, ts);
+    testDb.current.prepare(
+      `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at, definition)
+       VALUES ('m-off','local-user','p-off','disabled-model','responses',128000,?,?,?)`,
+    ).run(ts, ts, JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }));
+    expect(buildReviewerModelConfig("m-off", testDb.current, "local-user")).toBeNull();
+    expect(buildModelConfigFromModelId("m-off", "low", testDb.current, "local-user")).toBeNull();
+    expect(listModelInCatalogue("m-off", testDb.current, "local-user")).toBeNull();
+    // The same model on an enabled provider is offered: the refusal above is the provider's, not the model's.
+    testDb.current.prepare("UPDATE models SET provider_id='p1' WHERE id='m-off'").run();
+    const reviewer = buildReviewerModelConfig("m-off", testDb.current, "local-user");
+    expect(reviewer).not.toBeNull();
+    expect(reviewer!.thinking_level).toBe("low");
   });
 
   it("with thinking off selected, the main model sends no effort and the reviewer stays narrow", async () => {

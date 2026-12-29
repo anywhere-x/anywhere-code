@@ -85,8 +85,11 @@ describe('saved model configuration', () => {
         levels: [{ name: '深', extra_body: { reasoning: { effort: 'high' } } }],
       },
     })
-    expect(resolveEffectiveThinkingName('off', 'm', db, 'local-user')).toBe('深')
-    const cfg = buildModelConfigFromModelId('m', 'off', db, 'local-user')!
+    // A model that cannot turn thinking off does not take "off", and no other tier is put in its place: on 12-29
+    // an "off" the model could not take became the model's first — its lowest — tier.
+    expect(() => resolveEffectiveThinkingName('off', 'm', db, 'local-user')).toThrow(/cannot turn thinking off; choose one of its tiers: 深/)
+    expect(() => buildModelConfigFromModelId('m', 'off', db, 'local-user')).toThrow(/cannot turn thinking off/)
+    const cfg = buildModelConfigFromModelId('m', '深', db, 'local-user')!
     expect(cfg.extra_body).toEqual({ reasoning: { summary: 'auto', effort: 'high' } })
     expect(cfg.parameters).toEqual({ max_tokens: 8192 })
     expect(cfg.thinking_level).toBe('深')
@@ -143,8 +146,9 @@ it('persists the independent off position and exposes the exact saved selection 
  expect(metadata.definition.thinking.off_position).toBe(2)
  expect(normalizeModelDefinition(metadata.definition).thinking.off_position).toBe(2)
  expect(buildModelConfigFromModelId('m','off',db,'local-user')!.extra_body).toEqual({reasoning:{effort:'none'}})
- expect(buildModelConfigFromModelId('m',null,db,'local-user')!.thinking_level).toBe('low')
- expect(buildModelConfigFromModelId('m',null,db,'local-user')).not.toHaveProperty('off_position')
+ // No tier is chosen for the caller: null is refused, where it used to take the first — the lowest — tier.
+ expect(() => buildModelConfigFromModelId('m', null as unknown as string, db, 'local-user')).toThrow(/no thinking tier was chosen for .*; choose one: low, high, off/)
+ expect(buildModelConfigFromModelId('m','off',db,'local-user')).not.toHaveProperty('off_position')
 })
 
 it('rejects malformed off positions instead of losing saved ordering', () => {

@@ -22,7 +22,7 @@ import type { AnywhereMessageSource } from "../../../contracts/product-tools";
 import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/engine-sdk";
 
 import { getDb } from "../db";
-import { buildModelConfigFromModelId } from "../services/model-config";
+import {buildModelConfigFromModelId, buildReviewerModelConfig, listModelInCatalogue} from "../services/model-config";
 import { availableSubagentModelIds } from "../services/subagent-models";
 import {
   defaultAgentSystemPrompt,
@@ -302,8 +302,10 @@ async function assembleRequest(params: {
     userId,
   );
   if (!modelConfig) throw describeModelFailure(modelId, userId);
+  // The models a subagent may choose from are listed, not run: none of them is given a tier here, and the
+  // dispatch that selects one writes the tier.
   const subagentModelConfigs = availableSubagentModelIds(userId)
-    .map(id => buildModelConfigFromModelId(id, null, getDb(), userId))
+    .map(id => listModelInCatalogue(id, getDb(), userId))
     .filter(model => model !== null);
 
   const { bindings, deviceIds } = params.preparedWorkspaces;
@@ -332,7 +334,7 @@ async function assembleRequest(params: {
     requiredPermissionRules: params.sideChat ? SIDE_CHAT_PERMISSION_RULES : undefined,
     reviewerModelConfig: params.permission && typeof params.permission === "object"
       && (params.permission as Record<string, unknown>).attitude === "ai_review"
-      ? buildModelConfigFromModelId(modelId, null, getDb(), userId) : undefined,
+      ? buildReviewerModelConfig(modelId, getDb(), userId) : undefined,
     devices: section,
     globalRules,
     projectRules: resources.projectRules,
