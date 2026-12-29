@@ -9,6 +9,7 @@ import * as scope from "../src/utils/userScope";
 import * as engines from "../src/services/engineSelection";
 import * as projectScope from "../src/services/projectScope";
 import * as results from "../src/utils/batchResults";
+import * as consent from "../src/utils/archiveConsent";
 import * as resources from "../src/caches/resources";
 import * as sessionStatus from "../src/utils/sessionStatus";
 import * as activity from "../src/utils/sessionActivity";
@@ -207,6 +208,10 @@ test("archive cannot submit a delete confirmed after the initiating account has 
 async function sidebarMount(result: unknown, options: {
   confirm?: () => Promise<void>; push?: () => Promise<void>; nextTick?: () => Promise<void>;
   canSelectProject?: (row: api.ProjectItem) => boolean;
+  /** Answers each batch request from what it carried, instead of the one fixed `result`; requests are still recorded in `calls`. */
+  respond?: (request: { ids: string[]; archived: boolean | number; force?: boolean }) => Promise<unknown>;
+  /** What the single-session store update resolves or throws, per call. */
+  updateSession?: (id: string, data: { archived: number; force?: boolean }) => Promise<unknown>;
 } = {}) {
   const stop = await installEngineContextFixture("archive-sidebar");
   const directory = engines.engineDirectory.value!, connection = directory.items.value[0];
@@ -219,7 +224,7 @@ async function sidebarMount(result: unknown, options: {
     return { close() { renderer.render(null, notice); options.onClose(); } };
   }, { success: (value: string) => messages.push(value), error: (value: string) => messages.push(value) });
   const route = Vue.ref({ name: "chat", params: { sessionId: "two" } });
-  const store = Vue.reactive({ currentSessionId: "two" as string | null, currentProjectId: "project", managedDevices: [], deviceCatalog: [], loadProjects: async () => {}, updateSession: async () => {},
+  const store = Vue.reactive({ currentSessionId: "two" as string | null, currentProjectId: "project", managedDevices: [], deviceCatalog: [], loadProjects: async () => {}, updateSession: async (id: string, data: { archived: number; force?: boolean }) => { calls.push(["update", id, data]); return options.updateSession?.(id, data); },
     canSelectProject: options.canSelectProject ?? (() => true),
     selectProject: (row: api.ProjectItem, selection?: { preferPrimary?: boolean }) => { calls.push(["select", row.id, selection?.preferPrimary]); },
     rememberProjectPrimary: (row: api.ProjectItem) => { calls.push(["primary", row.id]); },
@@ -230,7 +235,7 @@ async function sidebarMount(result: unknown, options: {
       ElMessage: message,
       ElMessageBox: { confirm: options.confirm ?? (async () => {}) },
     },
-    "../../services/engineSelection": engines, "../../services/projectScope": projectScope, "../../utils/userScope": scope, "../../utils/batchResults": results,
+    "../../services/engineSelection": engines, "../../services/projectScope": projectScope, "../../utils/userScope": scope, "../../utils/batchResults": results, "../../utils/archiveConsent": consent,
     "../../icons/element": { Search: stub, Plus: stub, Folder: stub, FolderAdd: stub, Edit: stub, MoreFilled: stub, FolderRemove: stub, Close: stub, Setting: stub, MagicStick: stub, Monitor: stub, ArrowRight: stub, Delete: stub, SwitchButton: stub, ArrowDown: stub },
     "../../stores/app": { useAppStore: () => store }, "../../stores/auth": { useAuthStore: () => ({ user: null }) },
     "../../router": { router: { currentRoute: route,
@@ -242,7 +247,10 @@ async function sidebarMount(result: unknown, options: {
       replace: async (target: unknown) => { navigations.push(target); directory.select(connection.connection_id); },
     }, navigateSettingsTab: () => {} },
     "../../api": { ...api, sessions: { ...api.sessions,
-      batchUpdate: async (...args: unknown[]) => { calls.push(args); return result; },
+      batchUpdate: async (ids: string[], data: { archived: boolean | number; force?: boolean }) => {
+        calls.push([ids, data]);
+        return options.respond ? options.respond({ ids, ...data }) : result;
+      },
       removeReference: async (input: { id: string }) => { calls.push(input); return { id: input.id, removed_side_chat_ids: [] }; },
     } },
     "../../caches/resources": resources, "../../utils/sessionStatus": sessionStatus,
@@ -253,6 +261,7 @@ async function sidebarMount(result: unknown, options: {
   const app = renderer.createApp(comp); const instance = app.mount(node()) as unknown as { $: { setupState: unknown } };
   const actions = instance.$.setupState as {
     onUngroupedCommand: (cmd: string, rows: api.SessionItem[]) => Promise<void>;
+    archiveSession: (row: api.SessionItem) => Promise<void>;
     onProjectCommand: (cmd: string, row: api.ProjectItem) => Promise<void>;
     onProjectSaved: (row: api.ProjectItem, changes?: { primaryChanged: boolean }) => Promise<void>;
     goHomeWithProject: (row: api.ProjectItem) => Promise<void>;
@@ -382,7 +391,9 @@ test("offline batch confirmation removes only offered rows and cannot cross acco
   for (const switchAccount of [false, true]) {
     let prompts = 0;
     const mounted = await sidebarMount({ updated: [], archived: true, failed: [
-      { id: "one", code: "ARCHIVE_BLOCKED" }, { id: "two", code: "ENGINE_UNAVAILABLE", removal_confirmation_id: "attempt" },
+      // The engine always states what blocks an archive (SK-07): here an item waiting for the user's answer.
+      { id: "one", code: "ARCHIVE_BLOCKED", details: { activity: "idle", pending_block_count: 1, queued_input_count: 0 } },
+      { id: "two", code: "ENGINE_UNAVAILABLE", removal_confirmation_id: "attempt" },
     ] }, { confirm: async () => { if (++prompts === 2 && switchAccount) scope.adoptUserScope("changed-owner"); } });
     try {
       await mounted.actions.onUngroupedCommand("archive-all", [archivedRow("one"), archivedRow("two")]);
@@ -424,4 +435,87 @@ test("sidebar group archive confirmation outlives the flyout but not the initiat
       }
     } finally { mounted.dispose(); }
   }
+});
+
+test("real sidebar batch archive asks once before stopping running sessions, and retries only the confirmed ones with the wind-down", async () => {
+  const running = { activity: "running", pending_block_count: 0, queued_input_count: 0 };
+  // Declined: the archive-all confirmation is agreed, the first request only checked, and the stop-and-archive
+  // question is answered with cancel, so nothing else is sent.
+  const declined = await sidebarMount(undefined, {
+    respond: async () => ({ updated: [], archived: true, failed: [{ id: "one", code: "ARCHIVE_BLOCKED", details: running }] }),
+    confirm: async (message: unknown) => { if (String(message).includes("正在运行")) throw "cancel"; },
+  });
+  try {
+    await declined.actions.onUngroupedCommand("archive-all", [archivedRow("one")]);
+    assert.deepEqual(declined.calls, [[["one"], { archived: 1 }]]);
+    assert.deepEqual(resources.sessionsCache.items.value.map(item => item.id), ["one", "two"]);
+    assert.deepEqual(declined.navigations, []); assert.deepEqual(declined.messages, []);
+  } finally { declined.dispose(); }
+  // Confirmed: the quiet session archived on the check, the refused one is sent again alone with the wind-down.
+  const stopQuestions: string[] = [];
+  const confirmed = await sidebarMount(undefined, {
+    confirm: async (message: unknown) => { if (String(message).includes("正在运行")) stopQuestions.push(String(message)); },
+    respond: async request => request.force
+      ? { updated: request.ids, archived: true, failed: [] }
+      : { updated: ["two"], archived: true, failed: [{ id: "one", code: "ARCHIVE_BLOCKED", details: running }] },
+  });
+  try {
+    await confirmed.actions.onUngroupedCommand("archive-all", [archivedRow("one"), archivedRow("two")]);
+    assert.deepEqual(confirmed.calls, [[["one", "two"], { archived: 1 }], [["one"], { archived: 1, force: true }]]);
+    assert.deepEqual(resources.sessionsCache.items.value.map(item => item.id), []);
+    assert.deepEqual(stopQuestions.length, 1); assert.match(stopQuestions[0], /1 个会话正在运行/);
+  } finally { confirmed.dispose(); }
+  // A session that only waits for the user's answer is not a running task: it is kept and not asked about.
+  const waiting = { activity: "idle", pending_block_count: 1, queued_input_count: 0 };
+  const stopQuestionsWhileIdle: string[] = [];
+  const idle = await sidebarMount(undefined, {
+    respond: async () => ({ updated: [], archived: true, failed: [{ id: "one", code: "ARCHIVE_BLOCKED", details: waiting }] }),
+    confirm: async (message: unknown) => { if (String(message).includes("正在运行")) stopQuestionsWhileIdle.push(String(message)); },
+  });
+  try {
+    await idle.actions.onUngroupedCommand("archive-all", [archivedRow("one")]);
+    assert.deepEqual(stopQuestionsWhileIdle, [], "a session waiting for an answer is not asked about as a running task");
+    assert.deepEqual(idle.calls, [[["one"], { archived: 1 }]]);
+    assert.deepEqual(resources.sessionsCache.items.value.map(item => item.id), ["one", "two"]);
+  } finally { idle.dispose(); }
+});
+
+test("real sidebar single-session archive asks once and retries with the confirmed wind-down", async () => {
+  const running = { activity: "running", pending_block_count: 1, queued_input_count: 2 };
+  const blocked = Object.assign(new api.ApiError("The session still has work", "ARCHIVE_BLOCKED", false, 400), { details: running });
+  const receipt = { id: "one", updated: true, archived: true, engine_archived: true };
+  const updates: unknown[] = [];
+  // Declined: one check, one question answered with cancel, and the wind-down is never sent.
+  const declined = await sidebarMount(undefined, {
+    confirm: async () => { throw "cancel"; },
+    updateSession: async (_id, data) => { updates.push(data); if (data.force !== true) throw blocked; return receipt; },
+  });
+  try {
+    await declined.actions.archiveSession(archivedRow("one"));
+    assert.deepEqual(updates, [{ archived: 1 }]);
+    assert.deepEqual(declined.navigations, []); assert.deepEqual(declined.messages, []);
+  } finally { declined.dispose(); }
+  // Confirmed: the question names what the engine said is pending, then the wind-down archives the session.
+  updates.length = 0;
+  const questions: string[] = [];
+  const confirmed = await sidebarMount(undefined, {
+    confirm: async (...args: unknown[]) => { questions.push(String(args[0])); },
+    updateSession: async (_id, data) => { updates.push(data); if (data.force !== true) throw blocked; return receipt; },
+  });
+  try {
+    await confirmed.actions.archiveSession(archivedRow("one"));
+    assert.deepEqual(updates, [{ archived: 1 }, { archived: 1, force: true }]);
+    assert.equal(questions.length, 1);
+    assert.match(questions[0], /正在运行/); assert.match(questions[0], /1/); assert.match(questions[0], /2/);
+  } finally { confirmed.dispose(); }
+  // An idle session archives on the first request without any question.
+  updates.length = 0;
+  const quiet = await sidebarMount(undefined, {
+    confirm: async () => { assert.fail("an idle session is archived without a question"); },
+    updateSession: async (_id, data) => { updates.push(data); return receipt; },
+  });
+  try {
+    await quiet.actions.archiveSession(archivedRow("one"));
+    assert.deepEqual(updates, [{ archived: 1 }]);
+  } finally { quiet.dispose(); }
 });
