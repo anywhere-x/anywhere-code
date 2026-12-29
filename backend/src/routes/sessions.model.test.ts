@@ -21,6 +21,8 @@ const { testDb, client, catalogState } = vi.hoisted(() => ({
   testDb: { current: null as unknown as Database.Database },
   client: {
     submitSessionInput: vi.fn(async (body: { request_id: string; config: { models: Array<Record<string, unknown>>; agent: { model_policy: unknown } } }) => ({ status: "accepted", request_id: body.request_id })),
+    // These sessions never ran: the engine's snapshot holds no main agent, so there is no model and tier to keep.
+    readSessionTimeline: vi.fn(async () => ({ items: [], snapshot: { agents: [], main_agent_id: null, queued_inputs: [], pending_blocks: [] } })),
   },
 }));
 
@@ -185,10 +187,12 @@ function insertModel(
   const ts = new Date().toISOString();
   testDb.current
     .prepare(
-      `INSERT INTO models (id, provider_id, model, api_format, provider, api_key, base_url, context_size, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'openai', NULL, NULL, 256000, ?, ?)`,
+      `INSERT INTO models (id, provider_id, model, api_format, provider, api_key, base_url, context_size, created_at, updated_at, definition)
+       VALUES (?, ?, ?, ?, 'openai', NULL, NULL, 256000, ?, ?, ?)`,
     )
-    .run(id, providerId, modelName, apiFormat, ts, ts);
+    // Every real model declares thinking tiers, and a run names one.
+    .run(id, providerId, modelName, apiFormat, ts, ts, JSON.stringify({ thinking: { supports_off: true, off_position: 0,
+      levels: [{ name: "low" }, { name: "high" }] } }));
 }
 
 function insertSession(id: string): void {
@@ -268,7 +272,7 @@ describe("chat model → engine model section", () => {
     insertModel("m1", "claude-sonnet", "chat", "p1");
     insertSession("s1");
 
-    const res = await chatWithDevice("s1", { model_id: "m1" });
+    const res = await chatWithDevice("s1", { model_id: "m1", thinking: "high" });
 
     expect(res.status).toBe(200);
     const model = client.submitSessionInput.mock.calls[0][0].config.models[0];
@@ -280,7 +284,7 @@ describe("chat model → engine model section", () => {
     insertModel("m1", "gpt-5", "responses", "p1");
     insertSession("s1");
 
-    const res = await chatWithDevice("s1", { model_id: "m1" });
+    const res = await chatWithDevice("s1", { model_id: "m1", thinking: "high" });
 
     expect(res.status).toBe(200);
     const model = client.submitSessionInput.mock.calls[0][0].config.models[0];
@@ -294,7 +298,7 @@ describe("chat model resolution failures (no silent fallback)", () => {
     insertModel("m1", "gpt-4o", "chat", "p1");
     insertSession("s1");
 
-    const res = await chatWithDevice("s1", { model_id: "m1" });
+    const res = await chatWithDevice("s1", { model_id: "m1", thinking: "high" });
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("PROVIDER_DISABLED");
@@ -306,7 +310,7 @@ describe("chat model resolution failures (no silent fallback)", () => {
     insertProvider("p1");
     insertSession("s1");
 
-    const res = await chatWithDevice("s1", { model_id: "ghost-model" });
+    const res = await chatWithDevice("s1", { model_id: "ghost-model", thinking: "high" });
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("MODEL_NOT_FOUND");
@@ -325,7 +329,7 @@ describe("chat model resolution failures (no silent fallback)", () => {
     insertModel("m1", "claude", "responses", "p1");
     insertSession("s1");
 
-    const res = await chatWithDevice("s1", { model_id: "m1" });
+    const res = await chatWithDevice("s1", { model_id: "m1", thinking: "high" });
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("MODEL_CONFIG_INVALID");
@@ -350,15 +354,18 @@ it('saved headers and response mappings travel through the real session route an
   insertProvider('p-headers')
   insertModel('m-headers', 'custom-model', 'responses', 'p-headers')
   insertSession('s-headers')
+  // The definition under test keeps its tiers: a model without any could not run, and this case is about the
+  // headers, not about the tiers.
   const definition = {
     parameters: { temperature: 0.4 },
     extra_headers: { 'X-Private': { secret: 'private-model-header' }, 'X-Custom': 'declared' },
     response_header_forwarding: { 'X-Upstream-State': 'X-Request-State' },
+    thinking: { supports_off: true, off_position: 0, levels: [{ name: "low" }, { name: "high" }] },
   }
   testDb.current
     .prepare('UPDATE models SET definition=? WHERE id=?')
     .run(JSON.stringify(definition), 'm-headers')
-  const response = await chatWithDevice('s-headers', { model_id: 'm-headers' })
+  const response = await chatWithDevice('s-headers', { model_id: 'm-headers', thinking: "high" })
   expect(response.status).toBe(200)
   const config = client.submitSessionInput.mock.calls[0][0].config.models[0]
   expect(config.temperature).toBe(0.4)

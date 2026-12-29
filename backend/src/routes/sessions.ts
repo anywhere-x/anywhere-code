@@ -830,7 +830,16 @@ export async function sendProductMessage(
 /** The model and thinking tier the session's main agent last ran on, exactly as the engine holds them. The two
  *  are read from one line of the same snapshot, so they are a pair that was really in effect. */
 async function currentModelPair(userId: string, sessionId: string): Promise<{ model_id: string; thinking_level: string } | null> {
-  const { snapshot } = await getClient(userId).readSessionTimeline(sessionId, { limit: 1 });
+  let snapshot;
+  try {
+    ({ snapshot } = await getClient(userId).readSessionTimeline(sessionId, { limit: 1 }));
+  } catch (error) {
+    // The session's own facts could not be read, so nothing can be kept. Reported as what it is — the engine
+    // was not reachable for this read — and not as a request that named no model.
+    const code = (error as { code?: string } | null)?.code;
+    if (code) throw error;
+    engineFailure("ENGINE_UNAVAILABLE", "The session's current model and thinking tier could not be read, so they cannot be kept. Try again, or send model_id and thinking together.", 503);
+  }
   const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
   if (!main || typeof main.model_id !== "string" || !main.model_id.trim()) return null;
   if (typeof main.thinking_level !== "string" || !main.thinking_level.trim()) return null;
