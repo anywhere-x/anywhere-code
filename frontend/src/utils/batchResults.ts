@@ -4,7 +4,9 @@ import { t } from "../composables/useLocale";
 import type { OfflineRemovalOffer } from "../../../contracts/session-catalog";
 import type { SessionResourceCleanupDTO } from "../../../contracts/side-chat";
 
-export interface BatchUpdateFailure extends Partial<OfflineRemovalOffer> { id: string; code: string; message?: string }
+/** What the engine stated when it refused an archive that only checked (SK-07). */
+export interface ArchiveBlockedDetails { activity: "idle" | "running"; pending_block_count: number; queued_input_count: number }
+export interface BatchUpdateFailure extends Partial<OfflineRemovalOffer> { id: string; code: string; message?: string; details?: ArchiveBlockedDetails }
 export interface BatchUpdateOutcome { updated: string[]; archived: boolean; failed: BatchUpdateFailure[]; resource_cleanup?: SessionResourceCleanupDTO }
 export interface BatchDeleteOutcome { deleted: string[]; missing: string[]; failed: BatchDeleteFailure[] }
 function invalidResponse(): never {
@@ -17,6 +19,16 @@ function ids(value: unknown): string[] {
   if (!Array.isArray(value) || value.some(id => typeof id !== "string" || !id) || new Set(value).size !== value.length) invalidResponse();
   return value as string[];
 }
+/** The engine's structured blockers, accepted only in the exact shape the contract states (SK-07). */
+function readArchiveBlockedDetails(value: unknown): ArchiveBlockedDetails {
+  const details = record(value);
+  const counts = ["pending_block_count", "queued_input_count"].map(key => details[key]);
+  if (details.activity !== "idle" && details.activity !== "running"
+    || counts.some(count => !Number.isSafeInteger(count) || (count as number) < 0)) invalidResponse();
+  return { activity: details.activity as ArchiveBlockedDetails["activity"],
+    pending_block_count: details.pending_block_count as number, queued_input_count: details.queued_input_count as number };
+}
+
 function failures(value: unknown, requireMessage = false): BatchUpdateFailure[] {
   if (!Array.isArray(value)) invalidResponse();
   return value.map(value => {
@@ -25,8 +37,12 @@ function failures(value: unknown, requireMessage = false): BatchUpdateFailure[] 
       || (requireMessage || item.message !== undefined) && typeof item.message !== "string") invalidResponse();
     const confirmation = item.removal_confirmation_id;
     if (confirmation !== undefined && (requireMessage || typeof confirmation !== "string" || !confirmation)) invalidResponse();
+    // An ARCHIVE_BLOCKED refusal always carries the engine's blockers (SK-07), and only such a
+    // refusal does: a missing or malformed shape, or blockers beside another code, is not a valid response.
+    if ((item.code === "ARCHIVE_BLOCKED") !== (item.details !== undefined)) invalidResponse();
+    const details = item.code === "ARCHIVE_BLOCKED" ? { details: readArchiveBlockedDetails(item.details) } : {};
     return { id: item.id, code: item.code, ...(item.message !== undefined ? { message: item.message as string } : {}),
-      ...(typeof confirmation === "string" ? { removal_confirmation_id: confirmation } : {}) };
+      ...(typeof confirmation === "string" ? { removal_confirmation_id: confirmation } : {}), ...details };
   });
 }
 function validatePartition(groups: string[][], requested?: readonly string[]) {
@@ -72,4 +88,27 @@ export function resolveSessionArchiveUpdate(result: unknown, id: string, archive
 }
 export function batchFailureMessage(failed: readonly BatchUpdateFailure[]): string {
   return failed.map(item => `${item.id}: ${item.code}${item.message ? ` — ${item.message}` : ""}`).join("; ");
+}
+
+/** The engine's structured blockers of an `ARCHIVE_BLOCKED` refusal, or undefined for any other error.
+ * Only the engine's own statement counts: an offline engine, another refusal or a missing shape is never read as "running". */
+export function archiveBlockedDetails(error: unknown): ArchiveBlockedDetails | undefined {
+  const shaped = error as { code?: string; details?: unknown } | null;
+  if (shaped?.code !== "ARCHIVE_BLOCKED" || shaped.details === undefined) return undefined;
+  try { return readArchiveBlockedDetails(shaped.details); } catch { return undefined; }
+}
+
+/** The cleanup receipts of several archive requests, as one: each closed session and deleted side chat named once. */
+export function mergeSessionResourceCleanup(items: ReadonlyArray<SessionResourceCleanupDTO | undefined>): SessionResourceCleanupDTO | undefined {
+  const present = items.filter((item): item is SessionResourceCleanupDTO => item !== undefined);
+  if (!present.length) return undefined;
+  return { closed_session_ids: [...new Set(present.flatMap(item => item.closed_session_ids))],
+    deleted_side_chat_ids: [...new Set(present.flatMap(item => item.deleted_side_chat_ids))] };
+}
+
+/** Split one archive refusal into what the user is told and what is retried with a confirmed wind-down. */
+export function partitionArchiveBlocked(failed: readonly BatchUpdateFailure[]): { blocked: string[]; running: string[]; others: BatchUpdateFailure[] } {
+  const blocked = failed.filter(item => item.code === "ARCHIVE_BLOCKED");
+  return { blocked: blocked.map(item => item.id), running: blocked.filter(item => item.details!.activity === "running").map(item => item.id),
+    others: failed.filter(item => item.code !== "ARCHIVE_BLOCKED") };
 }

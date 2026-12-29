@@ -36,6 +36,8 @@ export class ApiError extends Error {
   /** What the far side said when it refused, in its own words. Shown beside the message, never branched on. */
   detail?: string;
   removalConfirmationId?: string;
+  /** The engine's structured blockers of an `ARCHIVE_BLOCKED` refusal (SK-07), read with `archiveBlockedDetails`. */
+  details?: unknown;
   constructor(message: string, code = "", retryable = false, status = 0) {
     super(message);
     this.code = code;
@@ -112,6 +114,7 @@ function raiseApiError(resp: Response, data: unknown): never {
   if (typeof confirmation === "string" && confirmation) error.removalConfirmationId = confirmation;
   const detail = data && typeof data === "object" ? (data as Record<string, unknown>).detail : undefined;
   if (typeof detail === "string" && detail) error.detail = detail;
+  if (e.code === "ARCHIVE_BLOCKED" && data && typeof data === "object") error.details = (data as Record<string, unknown>).details;
   throw error;
 }
 
@@ -825,7 +828,7 @@ export const sessions = {
   /** Fork from a checkpoint declared by the engine. */
   fork: (session_id: string, checkpoint_id: string, request_id: string) =>
     post<ProductEngineSessionDTO & { agent_id: string; status: string }>("/sessions/fork", { session_id, checkpoint_id, request_id }),
-  update: (id: string, data: Partial<SessionItem>) =>
+  update: (id: string, data: Partial<SessionItem> & { force?: boolean }) =>
     post("/sessions/update", { id, ...data }),
   /** Viewing a session marks it read (clears the server-side unread flag). */
   markRead: (id: string, completed_run_id: string, rev: number) =>
@@ -840,8 +843,8 @@ export const sessions = {
   removeReference: (input: RemoveSessionReferenceRequest) =>
     post<RemovedSessionReferences>("/sessions/remove-reference", input),
   /** Bulk update of archived (archive/restore). */
-  batchUpdate: (ids: string[], data: { archived: boolean | number }) =>
-    post<{ updated: string[]; archived: boolean; failed: Array<{ id: string; code: string; message?: string } & Partial<OfflineRemovalOffer>>; resource_cleanup?: SessionResourceCleanupDTO }>("/sessions/batch-update", { ids, ...data }),
+  batchUpdate: (ids: string[], data: { archived: boolean | number; force?: boolean }) =>
+    post<{ updated: string[]; archived: boolean; failed: Array<{ id: string; code: string; message?: string; details?: unknown } & Partial<OfflineRemovalOffer>>; resource_cleanup?: SessionResourceCleanupDTO }>("/sessions/batch-update", { ids, ...data }),
   /**
    * Sends one user message (the first message on the home page and later messages in a chat share
    * this single path).
