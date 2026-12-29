@@ -69,8 +69,13 @@ const activeStatus = (session_id: string, runId?: string) => ({
   summary: { rev: 8, agent_rev: 7, working: false, last_outcome: runId ? "completed" : null,
     last_activity_at: null, last_completed: runId ? { run_id: runId, outcome: "completed", ended_at: 100 } : null, attention: [] },
 } as const);
-const archiveInput = (sessionId: string) => ({ session_id: sessionId, request_id: expect.any(String), close_active: true });
+/** The first archive request only checks; the product never winds a session down on its own. */
+const archiveCheck = (sessionId: string) => ({ session_id: sessionId, request_id: expect.any(String) });
+/** Only the user's explicit confirmation lets the product ask the engine to wind down. */
+const archiveForced = (sessionId: string) => ({ session_id: sessionId, request_id: expect.any(String), close_active: true });
 const restoreInput = (sessionId: string) => ({ session_id: sessionId, request_id: expect.any(String) });
+/** Engine session ids the fixture engine reports as still having open work (AR-01). */
+const running = new Set<string>();
 const row = (id: string) => state.db.prepare("SELECT archived,title,updated_at FROM sessions WHERE id=?").get(id);
 function insert(id: string, archived = 0, connection = 0, owner = "alice", bound = true): void {
   state.db.prepare("INSERT INTO sessions(id,agent_id,owner_user_id,title,archived,created_at,updated_at) VALUES (?,'main',?,?,?,'2026-11-01','2026-11-01')")
@@ -95,8 +100,17 @@ function reviseBinding(id: string): void {
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "session-lifecycle-"));
   state.db = new Database(":memory:"); state.db.pragma("foreign_keys=ON"); state.db.exec(SCHEMA_SQL);
-  vi.resetAllMocks();
-  state.archive.mockImplementation(async (_endpoint, { session_id, request_id }) => ({ session_id, request_id, status: "archived" }));
+  vi.resetAllMocks(); running.clear();
+  // Like the engine (AR-01, AR-12): without close_active an archive only checks, and a session
+  // that still has work is refused with the structured blockers; close_active winds down and archives.
+  state.archive.mockImplementation(async (_endpoint, { session_id, request_id, close_active }) => {
+    if (close_active !== true && running.has(session_id)) {
+      throw Object.assign(new Error("ARCHIVE_BLOCKED: The session still has work"), { code: "ARCHIVE_BLOCKED", status: 400, retryable: false,
+        archiveDetails: { activity: "running", pending_block_count: 0, queued_input_count: 1 } });
+    }
+    running.delete(session_id);
+    return { session_id, request_id, status: "archived" };
+  });
   state.restore.mockImplementation(async (_endpoint, input) => ({ ...input, status: "restored" }));
   state.deleteSession.mockImplementation(async (_endpoint, input: SessionLifecycleRequest) => ({ ...input, status: "deleted" }));
   state.statuses.mockImplementation(async (_endpoint, ids: string[]) => ({ items: ids.map(id => activeStatus(id)) }));
@@ -192,12 +206,12 @@ describe("confirmed archive and restore", () => {
     expect(snapshot()).toEqual(before);
   });
 
-  it("requests atomic active cleanup once per archive, maps the stored connection and id, and preserves activity", async () => {
+  it("checks the archive preconditions first and never winds a session down without the user's confirmation", async () => {
     insert("one"); insert("two", 0, 1);
     for (const [id, endpoint] of [["one", "https://a.test"], ["two", "https://b.test"]]) {
       const response = await request(app).post("/api/sessions/update").send({ id, archived: 1, session_id: "untrusted-other-key" }).expect(200);
       expect(response.body).toEqual({ id, updated: true, archived: true, engine_archived: true, resource_cleanup: { closed_session_ids: [id], deleted_side_chat_ids: [] } });
-      expect(state.archive).toHaveBeenLastCalledWith(endpoint, archiveInput(`engine-${id}`));
+      expect(state.archive).toHaveBeenLastCalledWith(endpoint, archiveCheck(`engine-${id}`));
       expect(row(id)).toEqual({ archived: 1, title: id, updated_at: "2026-11-01" });
     }
     expect(state.archive).toHaveBeenCalledTimes(2);
@@ -213,8 +227,51 @@ describe("confirmed archive and restore", () => {
     state.archive.mockRejectedValueOnce(fault(code, status));
     const response = await request(app).post("/api/sessions/update").send({ id: "one", archived: 1, title: "changed" });
     expect(response.status).toBe(status); expect(response.body.code).toBe(code);
-    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveInput("engine-one"));
+    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveCheck("engine-one"));
     expect(state.restore).not.toHaveBeenCalled(); expect(state.statuses).not.toHaveBeenCalled();
+    expect(row("one")).toEqual({ archived: 0, title: "one", updated_at: "2026-11-01" });
+  });
+  it("reports a still-running session with the engine's blockers, stops nothing, and archives it on the user's confirmed retry", async () => {
+    insert("one"); insert("side"); registerHostedSideChat("alice", "one", "side"); terminal("one"); running.add("engine-one");
+    const blocked = await request(app).post("/api/sessions/update").send({ id: "one", archived: true });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body).toMatchObject({ code: "ARCHIVE_BLOCKED", retryable: false,
+      details: { activity: "running", pending_block_count: 0, queued_input_count: 1 } });
+    // The refusal stopped nothing and changed nothing: the same input is still queued.
+    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveCheck("engine-one"));
+    expect(state.restore).not.toHaveBeenCalled(); expect(state.terminalClose).not.toHaveBeenCalled(); expect(state.browserSuspend).not.toHaveBeenCalled();
+    expect(row("one")).toEqual({ archived: 0, title: "one", updated_at: "2026-11-01" });
+    expect(state.db.prepare("SELECT archived FROM sessions WHERE id='side'").get()).toEqual({ archived: 0 });
+    // A batch reports the same structured refusal per session and archives the quiet ones.
+    insert("quiet");
+    const batch = await request(app).post("/api/sessions/batch-update").send({ ids: ["one", "quiet"], archived: true }).expect(200);
+    expect(batch.body.updated).toEqual(["quiet"]);
+    expect(batch.body.failed).toEqual([{ id: "one", code: "ARCHIVE_BLOCKED", details: { activity: "running", pending_block_count: 0, queued_input_count: 1 } }]);
+    expect(row("one")).toEqual({ archived: 0, title: "one", updated_at: "2026-11-01" });
+    // The user confirms stopping the session: the retry is the explicit wind-down, under a new request id.
+    const forced = await request(app).post("/api/sessions/update").send({ id: "one", archived: true, force: true }).expect(200);
+    expect(forced.body).toMatchObject({ id: "one", archived: true, engine_archived: true,
+      resource_cleanup: { closed_session_ids: ["one", "side"], deleted_side_chat_ids: ["side"] } });
+    const sent = state.archive.mock.calls.map(call => call[1]);
+    expect(sent.filter(input => input.session_id === "engine-one").map(input => input.close_active)).toEqual([undefined, undefined, true]);
+    expect(new Set(sent.filter(input => input.session_id === "engine-one").map(input => input.request_id)).size).toBe(3);
+    expect(state.terminalClose).toHaveBeenCalledWith("pty");
+    expect(row("one")).toEqual({ archived: 1, title: "one", updated_at: "2026-11-01" });
+  });
+  it("archives a session the engine reports idle even when the first request only checks", async () => {
+    // The default check succeeds outright for a session with no open work: no second request is needed.
+    insert("one");
+    await request(app).post("/api/sessions/update").send({ id: "one", archived: true, force: true }).expect(200);
+    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveForced("engine-one"));
+    expect(row("one")).toMatchObject({ archived: 1 });
+  });
+  it("refuses a force flag that is not a strict boolean before contacting the engine", async () => {
+    insert("one");
+    for (const force of ["true", 1, null]) {
+      const refused = await request(app).post("/api/sessions/update").send({ id: "one", archived: true, force });
+      expect(refused.status).toBe(400); expect(refused.body.code).toBe("INVALID_ARGUMENT");
+    }
+    expect(state.archive).not.toHaveBeenCalled();
     expect(row("one")).toEqual({ archived: 0, title: "one", updated_at: "2026-11-01" });
   });
   it("does not claim success for an invalid successful engine payload", async () => {
@@ -230,8 +287,8 @@ describe("confirmed archive and restore", () => {
     state.db.exec("DROP TRIGGER fail_archive");
     await request(app).post("/api/sessions/update").send({ id: "one", archived: true }).expect(200);
     expect(state.archive.mock.calls).toEqual([
-      ["https://a.test", archiveInput("engine-one")],
-      ["https://a.test", archiveInput("engine-one")],
+      ["https://a.test", archiveCheck("engine-one")],
+      ["https://a.test", archiveCheck("engine-one")],
     ]);
     expect(state.archive.mock.calls[1]).toEqual(state.archive.mock.calls[0]);
     expect(row("one")).toMatchObject({ archived: 1 });
@@ -262,8 +319,8 @@ describe("confirmed archive and restore", () => {
       resource_cleanup: { closed_session_ids: ["one", "two"], deleted_side_chat_ids: [] },
     });
     expect(state.archive.mock.calls).toEqual([
-      ["https://a.test", archiveInput("engine-one")],
-      ["https://b.test", archiveInput("engine-two")],
+      ["https://a.test", archiveCheck("engine-one")],
+      ["https://b.test", archiveCheck("engine-two")],
     ]);
     await request(app).post("/api/sessions/update").send({ id: "one", archived: false }).expect(200);
     expect(state.restore).toHaveBeenCalledExactlyOnceWith("https://a.test", restoreInput("engine-one"));
@@ -282,7 +339,7 @@ describe("confirmed archive and restore", () => {
     else reviseBinding("one");
     release(); const response = await archiving;
     expect(response.status).toBe(change === "owner" ? 404 : 409);
-    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveInput("engine-one"));
+    expect(state.archive).toHaveBeenCalledExactlyOnceWith("https://a.test", archiveCheck("engine-one"));
     expect(row("one")).toEqual({ archived: 0, title: "one", updated_at: "2026-11-01" });
     expect(response.body).not.toHaveProperty("updated");
   });
@@ -675,8 +732,9 @@ describe("persistent right-panel resources on source archive", () => {
       expect(row(id)).toBeUndefined(); expect(store.session("alice", id)).toBeUndefined();
       expect(state.db.prepare("SELECT state FROM session_side_chats WHERE side_session_id=?").get(id)).toEqual({ state: "deleted" });
     }
-    expect(state.archive).toHaveBeenCalledWith("https://a.test", archiveInput("engine-host"));
-    expect(state.archive).toHaveBeenCalledWith("https://b.test", archiveInput("engine-side-b"));
+    // The host archive is the user's whole-session decision: its hosted side chats are wound down
+    // with it (AR-15), so their archive requests carry the explicit wind-down, not a check.
+    expect(state.archive).toHaveBeenCalledWith("https://b.test", archiveForced("engine-side-b"));
     expect(state.deleteSession).toHaveBeenCalledWith("https://b.test", expect.objectContaining({ session_id: "engine-side-b", request_id: expect.any(String) }));
     expect(state.terminalClose).toHaveBeenCalledTimes(3);
     for (const id of ["host", "side-a", "side-b"]) expect(state.browserSuspend).toHaveBeenCalledWith(id, { required: true });
