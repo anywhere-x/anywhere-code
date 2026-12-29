@@ -160,9 +160,11 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         expect(parameters.additionalProperties).toBe(false);
         expect((parameters.properties?.command_args as { type?: string }).type).toBe("object");
         const help = question?.description ?? "";
-        for (const expected of ["Two fields: \"command\" is the command name, \"command_args\" is an object",
-          "request_environment_variables {scope:public|device, device_id?, keys:array}",
-          "ask_user_question {title:string, questions:array}", "list_models {offset?}", "app-control.md"]) {
+        // Both fields are required, an optional field is omitted rather than written as null, and each command's
+        // line spells out its fields with their types, the allowed values and where a copied value comes from.
+        for (const expected of ["Both fields are required.", "never write null",
+          "request_environment_variables {scope:string(public|device), device_id?:string, keys:array}",
+          "ask_user_question {title:string, questions:array}", "list_models {offset?:integer}", "app-control.md"]) {
           expect(help, expected).toContain(expected);
         }
         expect(help).not.toMatch(/\bargs\b(?!_)/);

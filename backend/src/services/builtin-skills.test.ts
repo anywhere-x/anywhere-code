@@ -172,10 +172,27 @@ describe("ensureBuiltinSkillsMaterialized", () => {
         expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
         expect(input, "the retired args name").not.toHaveProperty("args");
         expect(validator.getValidator(tool.inputSchema)(input.command_args), input.command).toMatchObject({ valid: true });
-        // Every field the description marks as required for this command is present in the example.
+        // The description line for this command agrees with its schema: every field is named with its type,
+        // optional fields alone carry "?", and an enum's allowed values are spelled out. The model fills the
+        // call from this line, so it must not drift from what the command accepts.
         const line = advertised.description.split("\n").find(text => text.startsWith(`${input.command} {`))!;
-        for (const required of tool.inputSchema.required ?? []) expect(line, input.command).toMatch(new RegExp(`[{,]\\s*${required}:`));
-        for (const key of Object.keys(tool.inputSchema.properties)) expect(line, `${input.command}.${key}`).toMatch(new RegExp(`[{,]\\s*${key}[?:]`));
+        const inside = line.slice(line.indexOf("{") + 1, line.indexOf("}"));
+        // A command without fields shows "{}".
+        const spelled = new Map((inside ? inside.split(", ") : []).map(item => {
+          const head = item.slice(0, item.indexOf(":"));
+          const hintAt = item.indexOf("(");
+          const end = hintAt === -1 ? item.length : hintAt;
+          return [head.replace(/\?$/, ""), { optional: head.endsWith("?"), type: item.slice(head.length + 1, end), hint: hintAt === -1 ? "" : item.slice(hintAt) }];
+        }));
+        const properties = tool.inputSchema.properties as Record<string, { type?: string; enum?: string[] }>;
+        expect([...spelled.keys()].sort(), input.command).toEqual(Object.keys(properties).sort());
+        const requiredFields = new Set(tool.inputSchema.required ?? []);
+        for (const [key, field] of Object.entries(properties)) {
+          const shown = spelled.get(key)!;
+          expect(shown.optional, `${input.command}.${key} optional`).toBe(!requiredFields.has(key));
+          expect(shown.type, `${input.command}.${key} type`).toBe(field.enum ? "string" : field.type ?? "string");
+          if (field.enum) expect(shown.hint, `${input.command}.${key} values`).toBe(`(${field.enum.join("|")})`);
+        }
       }
     } finally {
       await client.close();
