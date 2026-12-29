@@ -164,7 +164,7 @@
 {"name": "use", "arguments": {"command": "list_models", "command_args": {}}}
 ```
 
-这个目录与产品主会话的模型选择器一致。创建会话或指定发送时使用的模型，写返回的显示名（例如 `GLM-5.4`）、`model_id`，或 `协议/型号`，后面可以接 `:思考档`。
+这个目录与产品主会话的模型选择器一致。创建会话或指定发送时使用的模型，写返回的显示名（例如 `GLM-5.4`）、`model_id`，或 `协议/型号`，后面必须接 `:思考档`（例如 `GLM-5.4:high`）。
 
 调用 `create_session` 时必须传入已有项目的 `project_id`。项目提供工作目录和设备。要沿用当前项目，先用 `read_session` 查询项目编号。当前会话没有项目时，用 `list_projects` 查找用户指定的项目。
 
@@ -172,7 +172,7 @@
 {"name": "use_with_approval", "arguments": {"command": "create_session", "command_args": {"title": "构建排查", "model": "GLM-5.4:high", "message": "请检查最近一次构建失败的原因。", "connection_id": "connection-2", "project_id": "project-1"}}}
 ```
 
-`model` 必填，格式为 `模型[:thinking_tier]`，写法与派子代理时一致：模型部分写显示名（例如 `GLM-5.4`）、`model_id`，或 `协议/型号`；思考档必须来自该模型的 `thinking_options`，省略时用该模型的默认档。显示名对应多个模型时改用 `model_id`。
+`model` 必填，格式为 `模型:thinking_tier`，写法与派子代理时一致：模型部分写显示名（例如 `GLM-5.4`）、`model_id`，或 `协议/型号`；思考档必须来自该模型的 `thinking_options`。模型和思考档一起写，没有默认档位，不写思考档会被拒绝。显示名对应多个模型时改用 `model_id`。
 
 `title`（最多 100 个字符）和首条 `message` 均必填。`permission` 可选 `workspace_default`、`ai_review` 或 `full_access`，省略时使用默认权限。省略连接沿用当前引擎。目录准备完成后才发首条消息。
 
@@ -180,7 +180,7 @@
 {"name": "use_with_approval", "arguments": {"command": "send_message", "command_args": {"product_session_id": "ps_example", "message": "请补充失败日志中的错误码。"}}}
 ```
 
-`send_message` 沿用目标会话的权限。`model` 可选，写法同 `create_session`；省略时沿用目标会话已生效或创建时选择的模型。
+`send_message` 沿用目标会话的权限。`model` 可选，写法同 `create_session`，必须带思考档；省略时沿用目标会话上次运行的模型和思考档。
 
 读取和发送都只选一个目标。操作自身用 `target` 取值 `current`，已知产品编号用 `product_session_id`，只知道引擎编号可用 `session_id` 跨连接查找。出现 `AMBIGUOUS_SESSION_ID` 时，根据候选标题和连接核对目标，再传明确的产品编号。无法确定时先询问用户。
 
