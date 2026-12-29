@@ -310,9 +310,10 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
         const { snapshot } = await client.readSessionTimeline(sessionId, { limit: 1 });
         const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
         if (!main) engineFailure("ENGINE_PROTOCOL", "The target session has no main-agent snapshot", 502);
-        const initialModel = snapshot.metadata?.app_initial_model_id;
-        const modelId = requestedSelection?.modelId ?? main.model_id
-          ?? (typeof initialModel === "string" ? initialModel : undefined);
+        // The model and its tier are one choice. With a selection both are named; without one neither is, and
+        // the target session keeps the pair it last ran on. The model is not assembled here from the snapshot on
+        // its own: that sent a model without a tier, and the tier was then supplied by a default.
+        const modelId = requestedSelection?.modelId;
         const thinking = requestedSelection?.thinking;
         const initialPermission = snapshot.metadata?.app_initial_permission;
         const permission = typeof initialPermission === "string" && permissionField.enum.includes(initialPermission)

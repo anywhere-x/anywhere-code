@@ -248,7 +248,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
   };
   try {
     const chat = await fetch(`${state.base}/api/sessions/chat`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({
-      session_id: productSid, request_id: "question-message", model_id: "qm", content: "asking about the release environment", permission: { preset: "full_ask" },
+      session_id: productSid, request_id: "question-message", model_id: "qm", thinking: "high", content: "asking about the release environment", permission: { preset: "full_ask" },
       workspaces: [{ id: "qw", device_id: "fixture-device", path: fixtureRoot }], active_workspace_id: "qw",
     }) });
     if (!chat.ok) throw new Error(`question route fixture: ${String((await chat.json()).error)}`);
@@ -314,7 +314,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     const send = (path: string, data: object) => fetch(`${state.base}/api/sessions/${path}`, { method: "POST",
       headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({ session_id: productSid, ...data }) });
     const previousBlock = pending!.block_id;
-    expect((await send("chat", { request_id: "env-form-message", model_id: "qm", content: "environment-form-probe",
+    expect((await send("chat", { request_id: "env-form-message", model_id: "qm", thinking: "high", content: "environment-form-probe",
       permission: { preset: "full_ask" } })).status).toBe(200);
     await until(async () => {
       const { snapshot } = await client.readSessionTimeline(sid, { limit: 1 });
@@ -349,7 +349,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     // Retired shapes on the real Engine: the declaration is closed (`command` and `command_args` only), so
     // the Engine refuses every one of them before dispatch and names the schema violation in the tool result
     // the model reads; none reaches the product. The declared call is dispatched and runs.
-    expect((await send("chat", { request_id: "retired-shape-message", model_id: "qm", content: "retired-shape-probe",
+    expect((await send("chat", { request_id: "retired-shape-message", model_id: "qm", thinking: "high", content: "retired-shape-probe",
       permission: { preset: "full_ask" } })).status).toBe(200);
     await until(async () => (await client.readSessionTimeline(sid)).items.some(item => item.kind === "assistant_message" && item.text === "Models listed"));
     const retiredDb = new Database(join(engineFixture!.root, "engine", "engine.db"), { readonly: true, fileMustExist: true });
@@ -399,7 +399,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     } catch { /* closed below */ } })();
     try {
       const response = await fetch(`${state.base}/api/sessions/chat`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({
-        session_id: productUsid, request_id: "unattended-message", model_id: "qm", content: "run automatically", permission: { preset: "full_auto" },
+        session_id: productUsid, request_id: "unattended-message", model_id: "qm", thinking: "high", content: "run automatically", permission: { preset: "full_auto" },
         workspaces: [{ id: "qw", device_id: "fixture-device", path: fixtureRoot }], active_workspace_id: "qw",
       }) });
       expect(response.status).toBe(200);
@@ -600,7 +600,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       const manualText = "🪴 manual-xml-probe <anywhere_ai_message> &lt;";
       const manual = await fetch(`${state.base}/api/sessions/chat`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...target, content: manualText, model_id: "qm-orchid", metadata: { anywhere_source: origin },
+        body: JSON.stringify({ ...target, content: manualText, model_id: "qm-orchid", thinking: "high", metadata: { anywhere_source: origin },
           permission: { preset: "readonly", name: "User-selected review" } }),
       });
       expect(manual.status).toBe(200);
