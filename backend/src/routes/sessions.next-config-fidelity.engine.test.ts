@@ -75,7 +75,9 @@ afterAll(async () => { vi.unstubAllGlobals(); state.db?.close(); installEngineBa
 async function openSession(label: string): Promise<string> {
   const app = express(); app.use(express.json()); app.use("/api/sessions", createEngineSessionContextMiddleware(() => services), sessionsRouter);
   state.db.prepare("INSERT OR REPLACE INTO providers(id,owner_user_id,name,provider_type,base_url,api_key,enabled,created_at,updated_at) VALUES('provider','local-user','fixture','openai',?,'fixture-only',1,'now','now')").run(info.model_base);
-  state.db.prepare("INSERT OR REPLACE INTO models(id,owner_user_id,provider_id,model,api_format,definition,context_size,created_at,updated_at) VALUES('model','local-user','provider','one-run-basic','responses',?,128000,'now','now')").run(JSON.stringify({ extra_headers: { "x-mock-scenario": "one-run-basic" } }));
+  state.db.prepare("INSERT OR REPLACE INTO models(id,owner_user_id,provider_id,model,api_format,definition,context_size,created_at,updated_at) VALUES('model','local-user','provider','one-run-basic','responses',?,128000,'now','now')").run(JSON.stringify({ extra_headers: { "x-mock-scenario": "one-run-basic" },
+    // Every real model declares thinking tiers; the children below run on "high", and the AI reviewer takes the first.
+    thinking: { supports_off: false, levels: [{ name: "high" }] } }));
   state.db.prepare("INSERT OR REPLACE INTO agents(id,owner_user_id,name,context_config,limit_config,is_default,created_at,updated_at) VALUES('agent_default','local-user','fixture','{\"trigger_ratio\":0.7,\"tool_result_limit\":12000}','{}',1,'now','now')").run();
   // Same pattern as sessions.rollback.engine: create the ENGINE session with the raw SDK, then bind the product id to
   // the SAME value so the product routes and the SDK address one session.
@@ -99,7 +101,7 @@ it("submits product context and reviewer settings and validates child catalogue 
   const legacyInheritChild: Record<string, unknown> = { name: "inherit-child", label: "inherit-child", description: "Fixture", system_prompt: "c", context: { tool_result_limit: 9000 }, budget: { max_steps: 10, max_wall_s: 60 } };
   state.db.prepare("INSERT OR REPLACE INTO settings(owner_user_id,key,value,updated_at) VALUES('local-user','engine_hook_token','fixture-token','now')").run();
   const app2 = express(); app2.use(express.json()); app2.use("/api/sessions", createEngineSessionContextMiddleware(() => services), sessionsRouter);
-  const chat = await request(app2).post("/api/sessions/chat").send({ session_id: sid, request_id: "fidelity-route", content: "x", model_id: "model", thinking: "off",
+  const chat = await request(app2).post("/api/sessions/chat").send({ session_id: sid, request_id: "fidelity-route", content: "x", model_id: "model", thinking: "high",
     permission: { preset: "workspace_default", attitude: "ai_review", name: "n", paths: { write: { allow: ["/tmp"], deny: [] }, read: { deny: [] } }, device_paths: {} } });
   expect(chat.status, JSON.stringify(chat.body)).toBe(200);
   expect(capturedNextConfig).toMatchObject({
