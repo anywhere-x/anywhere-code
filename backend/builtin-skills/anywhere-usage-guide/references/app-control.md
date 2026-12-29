@@ -4,9 +4,9 @@
 
 本章工具只在三种情况下使用：用户提到其他会话、收到其他会话的来信、用户明确要求查看或处理其他会话。用户没有提及时不要主动查询会话列表、待处理请求或其他会话的状态。当前工作目录和设备已经在环境信息里，确认它们不需要调用工具。
 
-入参只有一层：`command` 写命令名，该命令自己的字段与 `command` 并排放在 `arguments` 的顶层。没有 `args` 这一层，不要把 `command` 或其他字段再包进一个对象；命令不带字段时只传 `command`。
+入参固定两个字段：`command` 写命令名，`command_args` 是一个对象，放该命令自己的字段。命令不带字段时传 `"command_args":{}`。不要把字段放在 `command_args` 外面，也不要在 `command_args` 里再写 `command`。
 
-例如，下文 `name` 为 `use` 时，选择本轮清单中 `anywhere-app` 的 `use` 工具，**只传 `arguments` 里的对象**。不要把 `name`、`arguments` 或调用身份放进工具入参。
+例如，下文 `name` 为 `use` 时，选择本轮清单中 `anywhere-app` 的 `use` 工具，`arguments` 的内容原样作为工具入参。不要把 `name`、`arguments` 或调用身份放进工具入参。
 
 ## 向当前用户提问
 
@@ -17,33 +17,35 @@
   "name": "use",
   "arguments": {
     "command": "ask_user_question",
-    "title": "确认测试计划",
-    "questions": [
-      {
-        "id": "target",
-        "title": "在哪个环境测试？",
-        "type": "single_select",
-        "options": [
-          "本机",
-          "测试环境"
-        ]
-      },
-      {
-        "id": "checks",
-        "title": "需要哪些检查？",
-        "type": "multi_select",
-        "options": [
-          "构建",
-          "单元测试",
-          "集成测试"
-        ]
-      },
-      {
-        "id": "notes",
-        "title": "还有哪些限制？",
-        "type": "text"
-      }
-    ]
+    "command_args": {
+      "title": "确认测试计划",
+      "questions": [
+        {
+          "id": "target",
+          "title": "在哪个环境测试？",
+          "type": "single_select",
+          "options": [
+            "本机",
+            "测试环境"
+          ]
+        },
+        {
+          "id": "checks",
+          "title": "需要哪些检查？",
+          "type": "multi_select",
+          "options": [
+            "构建",
+            "单元测试",
+            "集成测试"
+          ]
+        },
+        {
+          "id": "notes",
+          "title": "还有哪些限制？",
+          "type": "text"
+        }
+      ]
+    }
   }
 }
 ```
@@ -66,17 +68,17 @@
 先用 `list_environment_variables` 查看公共变量和本会话工作目录设备的变量。结果的 `data.public` 和 `data.devices` 只列变量名与加密状态，不返回值。同名时设备变量优先。
 
 ```json
-{"name": "use", "arguments": {"command": "list_environment_variables"}}
+{"name": "use", "arguments": {"command": "list_environment_variables", "command_args": {}}}
 ```
 
 需要新增或替换变量时，在有人值守的会话中用 `request_environment_variables` 打开专用表单。只传变量名，**不要提供或索取变量值**。等待用户确认后再运行脚本。等待最多 10 分钟，用户一直没有确认就以超时结束，工具失败；要再请用户填写需要重新调用。
 
 ```json
-{"name": "use", "arguments": {"command": "request_environment_variables", "scope": "public", "keys": ["BUILD_TARGET"]}}
+{"name": "use", "arguments": {"command": "request_environment_variables", "command_args": {"scope": "public", "keys": ["BUILD_TARGET"]}}}
 ```
 
 ```json
-{"name": "use", "arguments": {"command": "request_environment_variables", "scope": "device", "device_id": "local", "keys": ["BUILD_TARGET"]}}
+{"name": "use", "arguments": {"command": "request_environment_variables", "command_args": {"scope": "device", "device_id": "local", "keys": ["BUILD_TARGET"]}}}
 ```
 
 `scope` 和 `keys` 必填。`public` 不传 `device_id`；`device` 必须传上一步返回的设备编号，示例中的 `local` 只是占位。
@@ -85,7 +87,7 @@
 ## 我在哪个项目里？
 
 ```json
-{"name": "use", "arguments": {"command": "read_session", "target": "current", "include_messages": false}}
+{"name": "use", "arguments": {"command": "read_session", "command_args": {"target": "current", "include_messages": false}}}
 ```
 
 这次调用只查产品目录。`session_id` 是当前产品会话编号，`connection_id` 是绑定的引擎连接，`project_id` 和 `project_title` 给出所属项目。用 `active_workspace_id` 在 `workspaces` 中找到设备和已保存的目录。`project_id` 为 `null` 时，会话没有关联项目。不要根据目录名称猜项目。
@@ -93,19 +95,19 @@
 ## 选择引擎和项目
 
 ```json
-{"name": "use", "arguments": {"command": "list_engines"}}
+{"name": "use", "arguments": {"command": "list_engines", "command_args": {}}}
 ```
 
 `current` 标出当前连接。指定其他引擎时取目标的 `connection_id`。项目属于当前账号，跨引擎使用项目时，目标连接需要能访问主工作目录所在的设备。
 
 ```json
-{"name": "use", "arguments": {"command": "list_projects"}}
+{"name": "use", "arguments": {"command": "list_projects", "command_args": {}}}
 ```
 
 项目的 `workspaces` 按登记顺序排列，第一项是主工作目录。取 `project_id` 查该项目的会话，省略它可跨项目查找。
 
 ```json
-{"name": "use", "arguments": {"command": "list_sessions", "project_id": "project-1"}}
+{"name": "use", "arguments": {"command": "list_sessions", "command_args": {"project_id": "project-1"}}}
 ```
 
 列表和搜索返回 `next_offset` 时，把它作为下一次调用的 `offset`，保留原查询和筛选条件。没有下一页时结束。搜索中间页即使没有命中也可能有下一页。
@@ -115,13 +117,13 @@
 `list_sessions` 在每个会话的 `subagents` 中显示最多 5 个子智能体的编号、名称、任务和状态。空数组表示没有子智能体，`null` 表示未能读取。要继续查看同一会话，给 `list_session_subagents` 传入同一会话的 `product_session_id` 和 `subagents_next` 中的字段。`limit` 为 1 到 100 的整数。
 
 ```json
-{"name": "use", "arguments": {"command": "list_session_subagents", "product_session_id": "ps_example", "limit": 20}}
+{"name": "use", "arguments": {"command": "list_session_subagents", "command_args": {"product_session_id": "ps_example", "limit": 20}}}
 ```
 
 目录中的 `status` 表示当前状态，`last_outcome` 表示上一轮结局，`result_preview` 是结果摘要。`awaits_product` 为真时，用 `list_pending_requests` 查看该会话具体在等什么。保留会话目标并带上 `next` 中的字段继续翻页，收到 `reset` 时从第一页重新查。
 
 ```json
-{"name": "use", "arguments": {"command": "read_session", "product_session_id": "ps_example", "agent_id": "child-1"}}
+{"name": "use", "arguments": {"command": "read_session", "command_args": {"product_session_id": "ps_example", "agent_id": "child-1"}}}
 ```
 
 读取子智能体对话时，使用同一会话下的 `agent_id`。省略它时读取主智能体。连续读取用返回的 `next`，自动保留目标代理。
@@ -129,13 +131,13 @@
 ## 查找和连续读取
 
 ```json
-{"name": "use", "arguments": {"command": "search_sessions", "query": "构建失败", "project_id": "project-1"}}
+{"name": "use", "arguments": {"command": "search_sessions", "command_args": {"query": "构建失败", "project_id": "project-1"}}}
 ```
 
 `query` 必填，最多 128 个字符。搜索未归档会话的标题、用户输入和助手正文。`matches` 给出片段和用于续读的 `cursor`，只有标题命中时列表为空。`unavailable` 大于零表示有会话正文未能检查。不能据此断言所有会话都没有匹配内容。
 
 ```json
-{"name": "use", "arguments": {"command": "read_session", "cursor": "搜索命中返回的引用", "max_chars": 2000}}
+{"name": "use", "arguments": {"command": "read_session", "command_args": {"cursor": "搜索命中返回的引用", "max_chars": 2000}}}
 ```
 
 读取搜索命中时，传入该条结果的 `cursor`，从关键词开始读。直接指定会话时默认读最近 5 轮，`limit` 可选 1 到 10 轮。`max_chars` 默认 8000，最多 16000 个字符。
@@ -150,7 +152,7 @@
 
 `cursor` 是从上一次查询换来的短引用，不能和会话目标、`agent_id`、`limit`、`offset` 一起传。`include_messages` 为 `false` 时不能再加任何字段。要翻页只把返回的 `next` 整个对象传回去，不要自己拼参数。
 
-同一页从旧到新。把返回的 `next` 对象的字段与 `command` 一起放在下一次 `read_session` 的顶层。长消息从断点接着读，然后翻向更早的对话。没有 `next` 时结束。出现 `reset` 或 `REFERENCE_EXPIRED` 时重新搜索或从最新一页读取。短引用只在发起查询的会话内有效，产品后端重启或清理旧引用后会失效。
+同一页从旧到新。把返回的 `next` 对象作为下一次 `read_session` 的 `command_args`。长消息从断点接着读，然后翻向更早的对话。没有 `next` 时结束。出现 `reset` 或 `REFERENCE_EXPIRED` 时重新搜索或从最新一页读取。短引用只在发起查询的会话内有效，产品后端重启或清理旧引用后会失效。
 
 会话编号 `session_id` 位于结果顶层。普通消息只含 `kind` 和 `text`。跨会话来信的 `from` 是本页的来源代号。例如 `from` 为 `s1` 时，在本页的 `sources.s1` 取来源产品会话编号，用它回信。
 
@@ -159,7 +161,7 @@
 创建会话需要用户明确要求。发送消息可以来自用户明确要求或当前跨会话协作的需要。先确认接收者与正文。
 
 ```json
-{"name": "use", "arguments": {"command": "list_models"}}
+{"name": "use", "arguments": {"command": "list_models", "command_args": {}}}
 ```
 
 这个目录与产品主会话的模型选择器一致。用返回的 `model_id` 创建会话或指定发送时使用的模型。
@@ -167,7 +169,7 @@
 调用 `create_session` 时必须传入已有项目的 `project_id`。项目提供工作目录和设备。要沿用当前项目，先用 `read_session` 查询项目编号。当前会话没有项目时，用 `list_projects` 查找用户指定的项目。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "create_session", "title": "构建排查", "model": "model-1:high", "message": "请检查最近一次构建失败的原因。", "connection_id": "connection-2", "project_id": "project-1"}}
+{"name": "use_with_approval", "arguments": {"command": "create_session", "command_args": {"title": "构建排查", "model": "model-1:high", "message": "请检查最近一次构建失败的原因。", "connection_id": "connection-2", "project_id": "project-1"}}}
 ```
 
 `model` 必填，格式为 `model_id[:thinking_tier]`，其中 `model_id` 使用 `list_models` 返回的稳定 ID，思考档必须来自该模型的 `thinking_options`。
@@ -175,7 +177,7 @@
 `title`（最多 100 个字符）和首条 `message` 均必填。`permission` 可选 `workspace_default`、`ai_review` 或 `full_access`，省略时使用默认权限。省略连接沿用当前引擎。目录准备完成后才发首条消息。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "send_message", "product_session_id": "ps_example", "message": "请补充失败日志中的错误码。"}}
+{"name": "use_with_approval", "arguments": {"command": "send_message", "command_args": {"product_session_id": "ps_example", "message": "请补充失败日志中的错误码。"}}}
 ```
 
 `send_message` 沿用目标会话的权限。`model` 可选，格式为 `model_id[:thinking_tier]`；省略时沿用目标会话已生效或创建时选择的模型。
@@ -195,19 +197,19 @@
 用户要求停止其他会话的主代理时，用 `read_session` 读取该会话的 `interrupt_ref`，与目标会话编号一起传回。仅执行中的其他主会话返回该引用。`accepted` 表示已受理，`not_active` 表示这次执行已经结束。新的执行需要重新核对。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "interrupt_session", "product_session_id": "ps_example", "interrupt_ref": "本次读取返回的引用"}}
+{"name": "use_with_approval", "arguments": {"command": "interrupt_session", "command_args": {"product_session_id": "ps_example", "interrupt_ref": "本次读取返回的引用"}}}
 ```
 
 只停止子智能体时，从 `list_session_subagents` 选择对应的 `agent_id`。`stopping` 表示正在停止，最终状态可从子智能体目录确认。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "interrupt_subagent", "product_session_id": "ps_example", "agent_id": "child-1"}}
+{"name": "use_with_approval", "arguments": {"command": "interrupt_subagent", "command_args": {"product_session_id": "ps_example", "agent_id": "child-1"}}}
 ```
 
 ## 给会话改名
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "rename_session", "product_session_id": "ps_example", "title": "构建失败排查"}}
+{"name": "use_with_approval", "arguments": {"command": "rename_session", "command_args": {"product_session_id": "ps_example", "title": "构建失败排查"}}}
 ```
 
 当前会话可用 `target` 取值 `current`。要改其他会话的名称，用 `list_sessions` 核对目标编号。新标题最长 100 个字符，改名会刷新侧栏，保留原有消息和活动时间。
@@ -221,25 +223,25 @@
 目录浏览和单个会话详情是两种互斥写法：查详情时只给一个会话目标，不要再带 `offset` 或 `project_id`。
 
 ```json
-{"name": "use", "arguments": {"command": "list_pending_requests"}}
+{"name": "use", "arguments": {"command": "list_pending_requests", "command_args": {}}}
 ```
 
 2. 选定目标后再查详情。核对 `role`、`agent_id` 和 `block_id`。审批的 `request.tool` 给出动作及参数，提问的 `question` 给出题目和选项。用户尚未授权这项操作时，先请用户决定。
 
 ```json
-{"name": "use", "arguments": {"command": "list_pending_requests", "product_session_id": "ps_example"}}
+{"name": "use", "arguments": {"command": "list_pending_requests", "command_args": {"product_session_id": "ps_example"}}}
 ```
 
 3. 每次只处理一个请求，将顶层 `session_id` 填入 `product_session_id`，再复制同一项的代理和阻塞编号。人工审批用 `resolve_approval`，同意填 `approved`，拒绝填 `rejected`，拒绝时可附 `reason`。AI 审批由引擎审查员处理。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "resolve_approval", "product_session_id": "ps_example", "agent_id": "child-1", "block_id": "b-1", "decision": "rejected", "reason": "保留原文件"}}
+{"name": "use_with_approval", "arguments": {"command": "resolve_approval", "command_args": {"product_session_id": "ps_example", "agent_id": "child-1", "block_id": "b-1", "decision": "rejected", "reason": "保留原文件"}}}
 ```
 
 4. 回答其他会话的提问用 `answer_question`，一次答完面板里的每道题。`id` 使用原题编号，单选和文本填非空字符串，多选填非空且不重复的字符串数组。
 
 ```json
-{"name": "use_with_approval", "arguments": {"command": "answer_question", "product_session_id": "ps_example", "agent_id": "main", "block_id": "b-2", "answers": [{"id": "target", "answer": "staging"}, {"id": "checks", "answer": ["build", "test"]}]}}
+{"name": "use_with_approval", "arguments": {"command": "answer_question", "command_args": {"product_session_id": "ps_example", "agent_id": "main", "block_id": "b-2", "answers": [{"id": "target", "answer": "staging"}, {"id": "checks", "answer": ["build", "test"]}]}}}
 ```
 
 `recorded` 表示答复已登记。可用 `read_session` 查看后续进展。收到 `BLOCK_NOT_FOUND` 或未收到回执时，重新查询原会话在等的请求，核实是否已处理。新出现的事项需要重新核对。

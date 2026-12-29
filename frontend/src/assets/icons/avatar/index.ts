@@ -4,17 +4,17 @@
 // 按主题分组只是为了维护时好找；分配时整池一起用。
 export const AVATAR_ICON_GROUPS = [
   // science
-  { icons: ["flask-conical", "beaker", "test-tube", "flask-round", "pipette", "microscope", "atom", "dna", "radiation", "thermometer"] },
+  { icons: ["flask-conical", "beaker", "flask-round", "pipette", "microscope", "atom", "dna", "radiation"] },
   // build
-  { icons: ["terminal", "code", "bug", "cpu", "bot", "git-branch", "git-merge", "braces", "binary", "file-code", "wrench", "hammer", "settings-2", "sliders-horizontal", "package", "layers"] },
+  { icons: ["terminal", "code", "bug", "bot", "git-branch", "git-merge", "braces", "hammer", "settings-2", "package", "layers"] },
   // explore
-  { icons: ["search", "telescope", "compass", "map", "radar", "crosshair", "target", "eye", "globe", "map-pin", "lightbulb", "zap"] },
+  { icons: ["search", "telescope", "compass", "map", "radar", "globe", "map-pin", "lightbulb", "zap"] },
   // docs
   { icons: ["book-open", "library", "scroll-text", "file-text", "folder-git", "database", "server", "clipboard-check", "graduation-cap"] },
   // guard
-  { icons: ["shield-check", "shield-alert", "lock", "key-round", "scale", "gavel"] },
+  { icons: ["shield-check", "shield-alert", "gavel"] },
   // create
-  { icons: ["pencil", "pen-tool", "brush", "scissors", "camera", "image", "film", "music", "guitar", "piano"] },
+  { icons: ["pen-tool", "scissors", "film", "music", "guitar", "piano"] },
   // result
   { icons: ["trophy", "medal", "crown", "gem", "star", "flame", "rocket", "chart-line", "chart-pie"] },
   // time

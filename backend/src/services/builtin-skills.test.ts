@@ -152,10 +152,14 @@ describe("ensureBuiltinSkillsMaterialized", () => {
       await server.connect(host);
       await client.connect(peer);
       const { tools } = await client.listTools();
-      // The model-facing declaration names every command in `command`; the field list is not repeated there.
+      // The declaration has two fields, and its description lists every command with its required fields.
       const published = tools.flatMap(tool => {
-        const fields = tool.inputSchema.properties as { command: { enum: string[] } };
-        expect(Object.keys(tool.inputSchema.properties as object)).toEqual(["command"]);
+        const fields = tool.inputSchema.properties as { command: { enum: string[] }; command_args: { type: string } };
+        expect(Object.keys(tool.inputSchema.properties as object)).toEqual(["command", "command_args"]);
+        expect(tool.inputSchema.required).toEqual(["command", "command_args"]);
+        expect(tool.inputSchema.additionalProperties).toBe(false);
+        expect(fields.command_args.type).toBe("object");
+        for (const command of fields.command.enum) expect(tool.description, command).toContain(`${command} {`);
         return fields.command.enum.map(command => `${tool.name}/${command}`);
       });
       expect(published).toHaveLength(productCommands.length);
@@ -164,11 +168,14 @@ describe("ensureBuiltinSkillsMaterialized", () => {
       for (const { name, arguments: input } of examples) {
         const advertised = tools.find(tool => tool.name === name)!;
         const tool = productCommands.find(item => item.name === input.command)!;
-        // The example passes the flat declaration, and its fields beside `command` satisfy the command's own schema.
+        // The example passes the declaration, and `command_args` satisfies the command's own schema.
         expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
-        expect(input, "the retired args envelope").not.toHaveProperty("args");
-        const { command, ...fields } = input;
-        expect(validator.getValidator(tool.inputSchema)(fields), command).toMatchObject({ valid: true });
+        expect(input, "the retired args name").not.toHaveProperty("args");
+        expect(validator.getValidator(tool.inputSchema)(input.command_args), input.command).toMatchObject({ valid: true });
+        // Every field the description marks as required for this command is present in the example.
+        const line = advertised.description.split("\n").find(text => text.startsWith(`${input.command} {`))!;
+        for (const required of tool.inputSchema.required ?? []) expect(line, input.command).toMatch(new RegExp(`[{,]\\s*${required}:`));
+        for (const key of Object.keys(tool.inputSchema.properties)) expect(line, `${input.command}.${key}`).toMatch(new RegExp(`[{,]\\s*${key}[?:]`));
       }
     } finally {
       await client.close();

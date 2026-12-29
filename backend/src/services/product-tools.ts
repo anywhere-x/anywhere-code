@@ -102,10 +102,13 @@ export function verifyProductToolsPrincipal(authorization: string | undefined): 
 }
 
 const nonEmptyTextSchema = { type: "string", minLength: 1, pattern: "\\S" };
-/** One sentence for the retired two-level shape. It names the fix, so the retry does not repeat it. */
-const FLAT_SHAPE_ERROR = 'The product tools take a flat shape: put "command" and that command\'s own fields '
-  + 'beside it at the top level. Remove the "args" object and move its fields up; see anywhere-usage-guide/references/app-control.md.';
-export { FLAT_SHAPE_ERROR };
+/** One sentence for a call that does not use the two declared fields. It names the shape, so the retry
+ *  does not repeat it. Covers the old `args` name, fields placed beside `command`, and a missing
+ *  `command_args`. */
+const SHAPE_ERROR = 'The product tools take exactly two fields: "command" is the command name and "command_args" '
+  + 'is an object holding that command\'s own fields. Put the fields inside "command_args", not beside "command"; '
+  + 'a command without fields takes "command_args": {}. Field names and examples: anywhere-usage-guide/references/app-control.md.';
+export { SHAPE_ERROR };
 const questionTool = {
   name: ASK_USER_QUESTION_NAME, title: "Ask the user",
   description: "Ask the user in a panel and wait for the answer. Rejected when the session is unattended. Use when the user must pick from options or fill in a form; a simple yes/no or open question can go in the reply instead. Give a nonblank panel title and at least one question: {id, title, type, options?}. IDs and titles must be nonblank; IDs must be unique. single_select and multi_select require options (distinct nonblank strings); text forbids options. No extra fields. Never ask for secrets here. The wait ends after 10 minutes with nobody answering; the tool then fails and does not retry on its own.",
@@ -139,10 +142,31 @@ const questionTool = {
 // Publish the same command declarations used by the dispatcher, without changing the two MCP entry points.
 export const productCommands = [listEnvironmentTool, requestEnvironmentTool, questionTool, ...sessionTools] as const;
 
-/** The model-facing shape is flat: `command` selects the product command and its own fields sit beside
- *  it at the top level. There is no `args` envelope, so there is nothing to nest `command` inside. The
- *  field list of each command lives in the skill (anywhere-usage-guide), not here: the declaration
- *  stays small on purpose and the per-command validation below names the offending field. */
+/** The part of a command's declaration the help line needs; every command declares these. */
+interface CommandDeclaration {
+  name: string;
+  description: string;
+  inputSchema: { required?: string[]; properties: Record<string, { type?: string; enum?: string[] }> };
+}
+
+/** One line per command: its name, the fields it requires and what it is for. The model picks the command
+ *  and fills its fields from these lines; it must not have to fail once to learn them. Optional fields and
+ *  full formats stay in the skill. */
+function commandHelp({ name, description, inputSchema }: CommandDeclaration) {
+  const required = new Set(inputSchema.required ?? []);
+  const fields = Object.keys(inputSchema.properties).map(key => {
+    const field = inputSchema.properties[key];
+    return required.has(key) ? `${key}:${field.enum?.join("|") ?? field.type ?? "string"}` : `${key}?`;
+  });
+  const purpose = description.split(". ")[0].replace(/\.$/, "");
+  return `${name} {${fields.join(", ")}} — ${purpose}`;
+}
+
+/** The input has exactly two declared fields: `command` names the product command and `command_args` holds
+ *  that command's own fields. Both are required, so a command without fields takes an empty object; the
+ *  top level is closed, so there is no open set of fields the model has to invent. The name is not `args`:
+ *  models read that as the whole tool input and nest `command` inside it. */
+const COMMAND_ARGS = "command_args";
 function commandTool(name: "use" | "use_with_approval", title: string, readOnlyHint: boolean) {
   const commands = productCommands.filter(tool => tool.annotations.readOnlyHint === readOnlyHint);
   return {
@@ -150,14 +174,19 @@ function commandTool(name: "use" | "use_with_approval", title: string, readOnlyH
     description: `Main agent only. ${readOnlyHint
       ? "Reads other sessions and asks the user. Use only when the user mentions another session, a message arrives from one, or the user asks to see or handle other sessions; also for asking the user a question."
       : "Changes other sessions: create, send, rename, interrupt, answer or approve. Only on the user's explicit request."} `
-      + `Put the command name in "command" and that command's own fields beside it at the top level; a command `
-      + `without fields takes "command" alone. Field names and examples: anywhere-usage-guide/references/app-control.md.`,
+      + `Two fields: "command" is the command name, "command_args" is an object with that command's own fields. `
+      + `Commands (required fields; ? = optional):\n${commands.map(commandHelp).join("\n")}\n`
+      + `Full formats and examples: anywhere-usage-guide/references/app-control.md.`,
     inputSchema: {
       type: "object" as const,
       properties: {
         command: { type: "string", enum: commands.map(tool => tool.name), description: "Product command to execute." },
+        [COMMAND_ARGS]: {
+          type: "object", additionalProperties: true,
+          description: `The fields of the chosen command, as listed for it above. An empty object when the command takes none.`,
+        },
       },
-      required: ["command"], additionalProperties: true,
+      required: ["command", COMMAND_ARGS], additionalProperties: false,
     },
     annotations: { readOnlyHint },
   };
@@ -188,12 +217,17 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
     if (name !== anywhereTool.name && name !== anywhereApprovalTool.name) return error("Unknown product tool; call Anywhere/use or Anywhere/use_with_approval");
     const input = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
     const command = typeof input.command === "string" ? input.command : "";
-    if (Object.hasOwn(input, "args")) return error(FLAT_SHAPE_ERROR);
+    const raw = input[COMMAND_ARGS];
+    // The shape is exactly two fields: `command` is a string and `command_args` is an object, and nothing
+    // else is present. A command nested inside `command_args` therefore fails here as well.
+    const wellShaped = typeof input.command === "string"
+      && Object.keys(input).every(key => key === "command" || key === COMMAND_ARGS)
+      && raw !== undefined && typeof raw === "object" && raw !== null && !Array.isArray(raw);
+    if (!wellShaped) return error(SHAPE_ERROR);
+    const commandArgs = raw as Record<string, unknown>;
     if (!productCommands.some(tool => tool.name === command)) return error(`Unknown Anywhere command: ${command || "(missing)"}`);
     const allowed = (name === anywhereTool.name ? anywhereTool : anywhereApprovalTool).inputSchema.properties.command.enum;
     if (!allowed.includes(command)) return error(`Use the other Anywhere tool for command: ${command}`);
-    // The command's own fields are everything beside `command`; nothing is wrapped.
-    const commandArgs = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "command"));
     if (!meta || ![meta.session_id, meta.agent_id, meta.call_id].every(value => typeof value === "string" && value.length > 0)) {
       return error("Missing the engine caller identity");
     }

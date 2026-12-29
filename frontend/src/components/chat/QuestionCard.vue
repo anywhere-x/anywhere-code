@@ -19,12 +19,19 @@ import { computed, ref, watch } from "vue";
 import ChatIcon from "./ChatIcon.vue";
 import type { ToolCall } from "./toolcards/types";
 import { parseQuestionPayload, questionAnswers } from "./questionPayload";
+import { anywhereOperation } from "./toolcards/anywherePresentation";
 import { t } from "../../composables/useLocale";
 import "./toolcards/toolRow.css";
 const props = defineProps<{ toolCall: ToolCall }>();
 const payload = computed(() => {
   if (props.toolCall.waitRequest?.block?.kind === "question") return parseQuestionPayload(props.toolCall.waitRequest.block.payload);
-  try { return parseQuestionPayload(JSON.parse(props.toolCall.args)); } catch { return null; }
+  // Before the panel arrives, the question is read from the call itself. A product tool keeps its fields
+  // in `command_args`; any other question tool (or a stored call from an earlier shape) is read as it is.
+  try {
+    const parsed: unknown = JSON.parse(props.toolCall.args);
+    const operation = anywhereOperation(props.toolCall.name, parsed);
+    return parseQuestionPayload(operation ? operation.args : parsed);
+  } catch { return null; }
 });
 const outcome = computed(() => props.toolCall.waitResult?.outcome);
 const settled = computed(() => !!outcome.value || ["done", "error", "interrupted"].includes(props.toolCall.status));

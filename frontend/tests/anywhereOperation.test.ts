@@ -7,12 +7,12 @@ import { setLocale } from "../src/composables/useLocale";
 import type { ApprovalRequestView } from "../src/services/timeline/viewTypes";
 
 /**
- * 产品工具（anywhere-app）的入参是平铺的一层：`command` 选命令，该命令自己的字段与它并排在顶层。
+ * 产品工具（anywhere-app）的入参固定两个字段：`command` 选命令，`command_args` 是一个对象，放该命令自己的字段。
  * 这里锁定三件事：
- *  - 时间线和审批面板都从顶层读出命令和它的字段，输入是对象或 JSON 字符串都一样；
- *  - 旧的两层写法（字段包在 `args` 里）不再被当作一次可识别的产品操作：界面不能把模型写错的
- *    调用渲染成"要创建会话""要发消息"这类需要用户点确认的动作；
- *  - 模型自己编出来的提问格式不会让卡片变成提问卡。
+ *  - 时间线和审批面板都从 `command_args` 读出命令的字段，输入是对象或 JSON 字符串都一样；
+ *  - 字段不在 `command_args` 里的调用（旧的 `args` 名、平铺、`command` 被塞进里层）不会被渲染成
+ *    "要创建会话""要发消息"这类需要用户点确认的动作——后端会拒绝这种调用，界面不能抢先展示一个不存在的动作；
+ *  - 模型自己编出来的提问格式不会让卡片变成提问卡以外的样子。
  */
 
 setLocale("zh-CN");
@@ -25,53 +25,53 @@ function approval(toolName: string, args: Record<string, unknown>): ApprovalRequ
   return { toolName, toolTitle: "产品操作", arguments: args, question: null, basis: null, questionText: "", whyText: "", escalated: false };
 }
 
-test("anywhereOperation reads the flat input, as an object or as the engine's JSON string", () => {
+test("anywhereOperation reads command and its fields from command_args, as an object or as the engine's JSON string", () => {
+  const declared = { command: "send_message", command_args: { product_session_id: "ps_1", message: "hi" } };
+  assert.deepEqual(anywhereOperation(USE, { command: "list_models", command_args: {} }), { command: "list_models", args: {} });
+  assert.deepEqual(anywhereOperation(APPROVAL, declared), { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } });
+  assert.deepEqual(anywhereOperation(APPROVAL, JSON.stringify(declared)), { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } });
+  assert.equal(anywhereOperation("Bash", declared), null, "other tools are not product commands");
+});
+
+test("fields outside command_args are not read, so no card claims an action the backend will refuse", () => {
+  // The retired `args` name: the command is there, but its fields are not where they are read from.
+  const oldArgs = { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } };
+  assert.deepEqual(anywhereOperation(APPROVAL, oldArgs), { command: "send_message", args: {} });
+  assert.equal(appSessionActionView({ name: APPROVAL, args: oldArgs, result: null, status: "done" })?.sessionId ?? "", "");
+  // The flat shape: the fields sit beside `command`.
   const flat = { command: "send_message", product_session_id: "ps_1", message: "hi" };
-  assert.deepEqual(anywhereOperation(USE, { command: "list_models" }), { command: "list_models", args: {} });
-  assert.deepEqual(anywhereOperation(APPROVAL, flat), { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } });
-  assert.deepEqual(anywhereOperation(APPROVAL, JSON.stringify(flat)), { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } });
-  assert.equal(anywhereOperation("Bash", flat), null, "other tools are not product commands");
-});
-
-test("the retired two-level shape is not a product operation, so no card claims an action the model did not take", () => {
-  for (const retired of [
-    { args: { command: "send_message", product_session_id: "ps_1", message: "hi" } },   // command hidden inside args
-    { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } },   // command + args envelope
-    { command: "send_message", args: { command: "send_message", args: { product_session_id: "ps_1", message: "hi" } } }, // repeated
-  ]) {
-    assert.equal(anywhereOperation(APPROVAL, retired)?.command ?? "", retired.command ? "send_message" : "", "the command is still named when it is at the top level");
-    // With the envelope, the fields the cards need are not at the top level, so no session action is derived.
-    assert.equal(appSessionActionView({ name: APPROVAL, args: retired, result: null, status: "done" })?.sessionId ?? "", "");
+  assert.deepEqual(anywhereOperation(APPROVAL, flat), { command: "send_message", args: {} });
+  // The command nested inside the inner object: there is no top-level command to show.
+  for (const nested of [{ command_args: { command: "send_message", message: "hi" } }, { args: { command: "send_message", message: "hi" } }]) {
+    assert.equal(anywhereOperation(APPROVAL, nested), null);
+    assert.equal(anywhereOperationTitle(APPROVAL, nested), undefined);
   }
-  // The envelope alone has no top-level command: nothing to show as a product operation.
-  assert.equal(anywhereOperation(APPROVAL, { args: { command: "send_message", message: "hi" } }), null);
-  assert.equal(anywhereOperationTitle(APPROVAL, { args: { command: "send_message", message: "hi" } }), undefined);
 });
 
-test("the approval panel asks about the flat command and reads its fields beside command", () => {
-  const create = approval(APPROVAL, { command: "create_session", title: "构建排查", model: "m-1:high", message: "看看", project_id: "p-1" });
+test("the approval panel asks about the command and reads its fields from command_args", () => {
+  const create = approval(APPROVAL, { command: "create_session", command_args: { title: "构建排查", model: "m-1:high", message: "看看", project_id: "p-1" } });
   assert.equal(questionOf(create), "是否允许创建会话“构建排查”？");
   assert.match(whyOf(create), /创建会话/);
-  const rename = approval(APPROVAL, { command: "rename_session", product_session_id: "ps_1", title: "新标题" });
+  const rename = approval(APPROVAL, { command: "rename_session", command_args: { product_session_id: "ps_1", title: "新标题" } });
   assert.equal(questionOf(rename), "是否允许修改会话标题？");
 });
 
-test("an approval whose fields sit inside the retired args envelope falls back to the generic sentence", () => {
-  // `command` is present, so it is a product approval; but the title is not beside it and is not read.
-  const nested = approval(APPROVAL, { command: "create_session", args: { title: "构建排查", model: "m-1", message: "x", project_id: "p" } });
-  assert.equal(questionOf(nested), "是否允许创建会话？");
-  // No top-level command at all: not recognised as a product approval, so the product wording is not used
-  // and the generic decision sentence is shown instead.
-  const hidden = approval(APPROVAL, { args: { command: "create_session", title: "构建排查" } });
-  assert.notEqual(questionOf(hidden), "是否允许创建会话“构建排查”？");
-  assert.notEqual(questionOf(hidden), "是否允许创建会话？");
+test("an approval whose fields are not inside command_args falls back to the generic sentence", () => {
+  // `command` is present, so it is a product approval; the title is not inside `command_args` and is not read.
+  const beside = approval(APPROVAL, { command: "create_session", title: "构建排查", model: "m-1", message: "x", project_id: "p" });
+  assert.equal(questionOf(beside), "是否允许创建会话？");
+  const oldArgs = approval(APPROVAL, { command: "create_session", args: { title: "构建排查" } });
+  assert.equal(questionOf(oldArgs), "是否允许创建会话？");
+  // No top-level command at all: not recognised as a product approval, so the generic decision sentence is shown.
+  const hidden = approval(APPROVAL, { command_args: { command: "create_session", title: "构建排查" } });
   assert.equal(questionOf(hidden), questionOf(approval("write", {})));
 });
 
-test("a model-invented question format does not turn the card into a question card", () => {
-  assert.equal(anywhereOperation(USE, { command: "ask_user_question", ...question })?.command, "ask_user_question");
-  assert.equal(anywhereOperationTitle(USE, { command: "ask_user_question", ...question }), anywhereOperationTitle(USE, { command: "ask_user_question", title: "t", questions: [] }));
-  const invented = { command: "ask_user_question", question: "怎么处理？", answers: ["改", "不改"], header: "历史", required: true };
+test("a model-invented question format does not change what kind of card it is", () => {
+  assert.equal(anywhereOperation(USE, { command: "ask_user_question", command_args: question })?.command, "ask_user_question");
+  assert.equal(anywhereOperationTitle(USE, { command: "ask_user_question", command_args: question }),
+    anywhereOperationTitle(USE, { command: "ask_user_question", command_args: { title: "t", questions: [] } }));
   // It names ask_user_question, so it is a question card; the backend refuses the call before a panel exists.
-  assert.equal(anywhereOperation(USE, invented)?.command, "ask_user_question");
+  const invented = { title: "历史", question: "怎么处理？", answers: ["改", "不改"], header: "历史", required: true };
+  assert.equal(anywhereOperation(USE, { command: "ask_user_question", command_args: invented })?.command, "ask_user_question");
 });

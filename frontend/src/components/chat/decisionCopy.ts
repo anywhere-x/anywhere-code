@@ -96,8 +96,8 @@ function anywhereApprovalCommand(request: ApprovalRequestView): { command: strin
   const fields = request.arguments ?? {};
   const command = typeof fields.command === "string" ? fields.command : "";
   if (!command) return null;
-  const args: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) if (key !== "command") args[key] = value;
+  const nested = fields.command_args;
+  const args = nested && typeof nested === "object" && !Array.isArray(nested) ? nested as Record<string, unknown> : {};
   return { command, args };
 }
 

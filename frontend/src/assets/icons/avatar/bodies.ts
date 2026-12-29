@@ -1,28 +1,21 @@
 // 头像图标本体：逐个以原文导入，键名即图标名。由 index.ts 的清单派生；新增图标时在此补一行。
 import icon_flask_conical from "./flask-conical.svg?raw";
 import icon_beaker from "./beaker.svg?raw";
-import icon_test_tube from "./test-tube.svg?raw";
 import icon_flask_round from "./flask-round.svg?raw";
 import icon_pipette from "./pipette.svg?raw";
 import icon_microscope from "./microscope.svg?raw";
 import icon_atom from "./atom.svg?raw";
 import icon_dna from "./dna.svg?raw";
 import icon_radiation from "./radiation.svg?raw";
-import icon_thermometer from "./thermometer.svg?raw";
 import icon_terminal from "./terminal.svg?raw";
 import icon_code from "./code.svg?raw";
 import icon_bug from "./bug.svg?raw";
-import icon_cpu from "./cpu.svg?raw";
 import icon_bot from "./bot.svg?raw";
 import icon_git_branch from "./git-branch.svg?raw";
 import icon_git_merge from "./git-merge.svg?raw";
 import icon_braces from "./braces.svg?raw";
-import icon_binary from "./binary.svg?raw";
-import icon_file_code from "./file-code.svg?raw";
-import icon_wrench from "./wrench.svg?raw";
 import icon_hammer from "./hammer.svg?raw";
 import icon_settings_2 from "./settings-2.svg?raw";
-import icon_sliders_horizontal from "./sliders-horizontal.svg?raw";
 import icon_package from "./package.svg?raw";
 import icon_layers from "./layers.svg?raw";
 import icon_search from "./search.svg?raw";
@@ -30,9 +23,6 @@ import icon_telescope from "./telescope.svg?raw";
 import icon_compass from "./compass.svg?raw";
 import icon_map from "./map.svg?raw";
 import icon_radar from "./radar.svg?raw";
-import icon_crosshair from "./crosshair.svg?raw";
-import icon_target from "./target.svg?raw";
-import icon_eye from "./eye.svg?raw";
 import icon_globe from "./globe.svg?raw";
 import icon_map_pin from "./map-pin.svg?raw";
 import icon_lightbulb from "./lightbulb.svg?raw";
@@ -48,16 +38,9 @@ import icon_clipboard_check from "./clipboard-check.svg?raw";
 import icon_graduation_cap from "./graduation-cap.svg?raw";
 import icon_shield_check from "./shield-check.svg?raw";
 import icon_shield_alert from "./shield-alert.svg?raw";
-import icon_lock from "./lock.svg?raw";
-import icon_key_round from "./key-round.svg?raw";
-import icon_scale from "./scale.svg?raw";
 import icon_gavel from "./gavel.svg?raw";
-import icon_pencil from "./pencil.svg?raw";
 import icon_pen_tool from "./pen-tool.svg?raw";
-import icon_brush from "./brush.svg?raw";
 import icon_scissors from "./scissors.svg?raw";
-import icon_camera from "./camera.svg?raw";
-import icon_image from "./image.svg?raw";
 import icon_film from "./film.svg?raw";
 import icon_music from "./music.svg?raw";
 import icon_guitar from "./guitar.svg?raw";
@@ -82,28 +65,21 @@ import icon_list_checks from "./list-checks.svg?raw";
 export const AVATAR_ICON_BODIES = {
   "flask-conical": icon_flask_conical,
   "beaker": icon_beaker,
-  "test-tube": icon_test_tube,
   "flask-round": icon_flask_round,
   "pipette": icon_pipette,
   "microscope": icon_microscope,
   "atom": icon_atom,
   "dna": icon_dna,
   "radiation": icon_radiation,
-  "thermometer": icon_thermometer,
   "terminal": icon_terminal,
   "code": icon_code,
   "bug": icon_bug,
-  "cpu": icon_cpu,
   "bot": icon_bot,
   "git-branch": icon_git_branch,
   "git-merge": icon_git_merge,
   "braces": icon_braces,
-  "binary": icon_binary,
-  "file-code": icon_file_code,
-  "wrench": icon_wrench,
   "hammer": icon_hammer,
   "settings-2": icon_settings_2,
-  "sliders-horizontal": icon_sliders_horizontal,
   "package": icon_package,
   "layers": icon_layers,
   "search": icon_search,
@@ -111,9 +87,6 @@ export const AVATAR_ICON_BODIES = {
   "compass": icon_compass,
   "map": icon_map,
   "radar": icon_radar,
-  "crosshair": icon_crosshair,
-  "target": icon_target,
-  "eye": icon_eye,
   "globe": icon_globe,
   "map-pin": icon_map_pin,
   "lightbulb": icon_lightbulb,
@@ -129,16 +102,9 @@ export const AVATAR_ICON_BODIES = {
   "graduation-cap": icon_graduation_cap,
   "shield-check": icon_shield_check,
   "shield-alert": icon_shield_alert,
-  "lock": icon_lock,
-  "key-round": icon_key_round,
-  "scale": icon_scale,
   "gavel": icon_gavel,
-  "pencil": icon_pencil,
   "pen-tool": icon_pen_tool,
-  "brush": icon_brush,
   "scissors": icon_scissors,
-  "camera": icon_camera,
-  "image": icon_image,
   "film": icon_film,
   "music": icon_music,
   "guitar": icon_guitar,
