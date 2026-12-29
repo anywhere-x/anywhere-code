@@ -20,13 +20,27 @@ import { openEngineConfigFacts, registerConfigFixture, startRustLocalConfigFixtu
 import { SCHEMA_SQL } from "../db/schema";
 import { buildModelConfigFromModelId, buildReviewerModelConfig, listModelInCatalogue, resolveModelWire, storedModelDefinition } from "../services/model-config";
 
-const { testDb, client, resourcesFixture } = vi.hoisted(() => ({
+const { testDb, client, resourcesFixture, lastPolicy } = vi.hoisted(() => ({
   resourcesFixture: { localSkillPath: "/skills/browser", real: undefined as undefined | { modelBase: string; seal(value: string): { $enc: string } } },
   testDb: { current: null as unknown as Database.Database },
+  // The engine holds the model and tier a session last ran on, and a request that names neither keeps them. The
+  // stub does the same: it remembers the policy of the latest submission per session and shows it on the main
+  // agent, so "keep the session's" is exercised against what was really submitted. A case that sets its own
+  // snapshot with mockResolvedValueOnce still gets exactly that.
+  lastPolicy: new Map<string, { model_id: string; thinking_level: string }>(),
   client: {
-    submitSessionInput: vi.fn(async (input: { request_id: string }) => ({ status: "accepted", request_id: input.request_id })),
+    submitSessionInput: vi.fn(async (input: { request_id: string; session_id: string; config?: { agent?: { model_policy?: { model_id?: string; thinking_level?: string } } } }) => {
+      const policy = input.config?.agent?.model_policy;
+      if (policy?.model_id && policy.thinking_level) lastPolicy.set(input.session_id, { model_id: policy.model_id, thinking_level: policy.thinking_level });
+      return { status: "accepted", request_id: input.request_id };
+    }),
     readSessionInput: vi.fn(),
-    readSessionTimeline: vi.fn(),
+    readSessionTimeline: vi.fn(async (sessionId: string) => {
+      const policy = lastPolicy.get(sessionId);
+      return { items: [], before: null, observation_cursor: "stub",
+        snapshot: { session_id: sessionId, main_agent_id: "agent_default", agent_id: "agent_default", queued_inputs: [], pending_blocks: [],
+          agents: policy ? [{ agent_id: "agent_default", ...policy }] : [] } };
+    }),
   },
 }));
 
@@ -215,9 +229,10 @@ function insertModel(): void {
      VALUES ('p1','local-user','p1','openai','https://api.example.com/v1','sk-test',1,?,?)`,
   ).run(ts, ts);
   testDb.current.prepare(
-    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at)
-     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?)`,
-  ).run(ts, ts);
+    // Every real model declares thinking tiers, and a run names one.
+    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at, definition)
+     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?,?)`,
+  ).run(ts, ts, JSON.stringify({ thinking: { supports_off: true, off_position: 2, levels: [{ name: "low" }, { name: "high" }] } }));
 }
 
 function insertDevice(deviceId: string, type: "local" | "http", config: Record<string, unknown>, headers: Record<string, string> = {}): void {
@@ -248,6 +263,8 @@ beforeEach(() => {
   testDb.current.prepare("INSERT INTO settings(owner_user_id,key,value,updated_at) VALUES ('local-user','engine_hook_token','hook-token','now')").run();
   client.submitSessionInput.mockClear();
   client.readSessionInput.mockReset();
+  client.readSessionTimeline.mockClear();
+  lastPolicy.clear();
 });
 
 afterEach(() => {
@@ -259,7 +276,7 @@ describe("message metadata forwarding", () => {
     insertSession("s1");
     const app = makeApp();
     const html_action = { answer_id: "a1", block: 0, data: { choice: "B" } };
-    const body = { session_id: "s1", content: JSON.stringify(html_action.data), model_id: "m1" };
+    const body = { session_id: "s1", content: JSON.stringify(html_action.data), model_id: "m1", thinking: "high" };
     await request(app).post("/api/sessions/chat").send({ ...body, metadata: { anywhere_html: html_action, custom: 7 } }).expect(200);
     expect(client.submitSessionInput.mock.calls[0]![0].input.metadata).toEqual({ custom: 7 });
     const answer = { kind: "assistant_message", item_id: "a1", seq: 4, text: "```html\n<button>B</button>\n```" };
@@ -279,7 +296,7 @@ describe("message metadata forwarding", () => {
     insertSession("s1");
     const app = makeApp();
     const html_action = { answer_id: "a3", block: 0, text: "今天选 B", data: { selected: "B", history: ["A", "B"] } };
-    const body = { session_id: "s1", content: html_action.text, model_id: "m1", html_action };
+    const body = { session_id: "s1", content: html_action.text, model_id: "m1", thinking: "high", html_action };
     client.readSessionTimeline.mockResolvedValueOnce({ snapshot: { queued_inputs: [] }, items: [
       { kind: "assistant_message", item_id: "a3", seq: 4, text: "```html\n<button>B</button>\n```" },
     ] });
@@ -294,7 +311,7 @@ describe("message metadata forwarding", () => {
     const app = makeApp();
     const html_action = { answer_id: "a4", block: 0, text: "选择 B，编号 b<3", html: '<b style="color:purple">选项 B</b>',
       data: { choiceId: "b<3", history: ["private-draft"] } };
-    const body = { session_id: "s1", content: html_action.text, model_id: "m1", html_action };
+    const body = { session_id: "s1", content: html_action.text, model_id: "m1", thinking: "high", html_action };
     client.readSessionTimeline.mockResolvedValueOnce({ snapshot: { queued_inputs: [] }, items: [
       { kind: "assistant_message", item_id: "a4", seq: 4, text: "```html\n<button>B</button>\n```" },
     ] });
@@ -312,7 +329,7 @@ describe("message metadata forwarding", () => {
     insertSession("s1");
     const app = makeApp();
     const html_action = { answer_id: "a2", block: 0, data: "B", file_sha256: "ab".repeat(32) };
-    const body = { session_id: "s1", content: "B", model_id: "m1", html_action };
+    const body = { session_id: "s1", content: "B", model_id: "m1", thinking: "high", html_action };
     client.readSessionTimeline.mockResolvedValueOnce({ snapshot: { queued_inputs: [] }, items: [
       { kind: "assistant_message", item_id: "a2", seq: 4, text: "```show\n[选择](file://remote/a.html)\n```" },
     ] });
@@ -323,13 +340,13 @@ describe("message metadata forwarding", () => {
   });
   it("strips forged app attribution from manual input without dropping other metadata", async () => {
     insertSession("s1");
-    await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", model_id: "m1",
+    await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", model_id: "m1", thinking: "high",
       metadata: { custom: 7, anywhere_source: { kind: "anywhere_code", session_id: "other", agent_id: "main" } } }).expect(200);
     expect(client.submitSessionInput.mock.calls[0]![0].input.metadata).toEqual({ custom: 7 });
   });
   it.each([{}, { source: "product", nested: { list: [null, false, 7, "备注"] } }])("forwards arbitrary objects outside content and config: %j", async metadata => {
     insertSession("s1");
-    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", request_id: "stable", model_id: "m1", metadata });
+    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", request_id: "stable", model_id: "m1", thinking: "high", metadata });
     expect(response.status).toBe(200);
     const sent = client.submitSessionInput.mock.calls[0]![0] as Record<string, unknown>;
     expect(sent.input).toEqual({ kind: "message", text: "body", metadata });
@@ -346,7 +363,7 @@ describe("message metadata forwarding", () => {
 
   it.each([{}, { metadata: null }])("omits metadata when absent or null: %j", async extra => {
     insertSession("s1");
-    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", model_id: "m1", ...extra });
+    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s1", content: "body", model_id: "m1", thinking: "high", ...extra });
     expect(response.status).toBe(200);
     expect(client.submitSessionInput.mock.calls[0]![0].input).not.toHaveProperty("metadata");
   });
@@ -364,7 +381,7 @@ describe('tool result product context policy', () => {
     const listing = await request(makeApp()).post('/api/agents/list').send({}).expect(200);
     expect(listing.body.items[0].context_config).toEqual(stored);
     expect(listing.body.items[0].tool_result_limit_adjusted).toBe(false);
-    await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-tool-context', model_id: 'm1', content: 'tool context' }).expect(200);
+    await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-tool-context', model_id: 'm1', thinking: 'high', content: 'tool context' }).expect(200);
     expect(client.submitSessionInput.mock.calls.at(-1)![0].config.agent.context).toMatchObject({ tool_result_limit: expected, trigger_ratio: 0.7, user_message_limit: '3%' });
   });
 
@@ -393,7 +410,7 @@ describe('tool result product context policy', () => {
     expect(listing.body.items[0]).toMatchObject({ context_config: { ...raw, trigger_ratio: 0.8, tool_result_limit: '5%' }, tool_result_limit_adjusted: true });
     await request(makeApp()).post('/api/agents/update').send({ limit_config: { max_retries: 4 } }).expect(200);
     expect(JSON.parse((testDb.current.prepare("SELECT context_config FROM agents WHERE id='agent_default'").get() as { context_config: string }).context_config)).toEqual(raw);
-    await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-tool-legacy', model_id: 'm1', content: 'legacy tool context' }).expect(200);
+    await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-tool-legacy', model_id: 'm1', thinking: 'high', content: 'legacy tool context' }).expect(200);
     expect(client.submitSessionInput.mock.calls.at(-1)![0].config.agent.context.tool_result_limit).toBe('5%');
     const update = await request(makeApp()).post('/api/agents/update').send({ context_config: { ...listing.body.items[0].context_config, trigger_ratio: 0.75 } }).expect(200);
     expect(update.body).toMatchObject({ context_config: { ...raw, tool_result_limit: '5%', trigger_ratio: 0.75 }, tool_result_limit_adjusted: false });
@@ -424,7 +441,7 @@ describe('runtime retry policy', () => {
     expect(stored.max_iters).toBeNull();
     const listing = await request(makeApp()).post('/api/agents/list').send({});
     expect(listing.body.items[0].limit_config).toEqual(stored);
-    const chat = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-concurrency', model_id: 'm1', content: 'concurrency' });
+    const chat = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-concurrency', model_id: 'm1', thinking: 'high', content: 'concurrency' });
     expect(chat.status).toBe(200);
     const config = client.submitSessionInput.mock.calls.at(-1)![0].config;
     expect(config).toHaveProperty('max_running_subagents', max_running_subagents ?? null);
@@ -458,7 +475,7 @@ describe('runtime retry policy', () => {
       expect(listing.body.items[0].limit_config).toMatchObject(limits);
       const stored = JSON.parse((testDb.current.prepare("SELECT limit_config FROM agents WHERE id='agent_default'").get() as { limit_config: string }).limit_config);
       expect(listing.body.items[0].limit_config).toEqual(stored);
-      await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-runtime-toggle', model_id: 'm1', content: 'toggle' }).expect(200);
+      await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-runtime-toggle', model_id: 'm1', thinking: 'high', content: 'toggle' }).expect(200);
       const config = client.submitSessionInput.mock.calls.at(-1)![0].config;
       expect(config.max_running_subagents).toBe(limits.max_running_subagents);
       expect(config.agent.budget).toEqual({ max_steps: limits.max_iters, max_wall_s: 86400 });
@@ -472,7 +489,7 @@ describe('runtime retry policy', () => {
     const stored = JSON.parse((testDb.current.prepare("SELECT limit_config FROM agents WHERE id='agent_default'").get() as {limit_config: string}).limit_config);
     expect(stored).toMatchObject({ ...limits, max_retries: 10, model_timeout_s: 120, model_output_idle_timeout_s: 180 });
     const listing = await request(makeApp()).post('/api/agents/list').send({}); expect(listing.body.items[0].limit_config).toEqual(stored);
-    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-budget', model_id: 'm1', content: 'budget' });
+    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-budget', model_id: 'm1', thinking: 'high', content: 'budget' });
     expect(response.status).toBe(200);
     const config = client.submitSessionInput.mock.calls.at(-1)![0].config;
     expect(config.agent.budget).toEqual({ max_steps: limits.max_iters, max_wall_s: limits.max_wall_s });
@@ -497,7 +514,7 @@ describe('runtime retry policy', () => {
     expect(updated.status).toBe(200);
     const listing = await request(makeApp()).post('/api/agents/list').send({});
     expect(listing.body.items[0].limit_config.model_timeout_s).toBe(model_timeout_s ?? 120);
-    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-timeout', model_id: 'm1', content: 'timeout', permission: { preset: 'workspace_default', attitude: 'ai_review' }, workspaces: [{ id: 'd-local', device_id: 'd-local', path: '/tmp' }], active_workspace_id: 'd-local' });
+    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-timeout', model_id: 'm1', thinking: 'high', content: 'timeout', permission: { preset: 'workspace_default', attitude: 'ai_review' }, workspaces: [{ id: 'd-local', device_id: 'd-local', path: '/tmp' }], active_workspace_id: 'd-local' });
     expect(response.status).toBe(200);
     const config = client.submitSessionInput.mock.calls.at(-1)![0].config;
     for (const model of [...config.models, config.permission.reviewer.model]) {
@@ -518,7 +535,7 @@ describe('runtime retry policy', () => {
     expect(updated.status).toBe(200);
     const listing = await request(makeApp()).post('/api/agents/list').send({});
     expect(listing.body.items[0].limit_config.model_output_idle_timeout_s).toBe(model_output_idle_timeout_s ?? 180);
-    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-output-idle', model_id: 'm1', content: 'idle', permission: { preset: 'workspace_default', attitude: 'ai_review' }, workspaces: [{ id: 'd-local', device_id: 'd-local', path: '/tmp' }], active_workspace_id: 'd-local' });
+    const response = await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-output-idle', model_id: 'm1', thinking: 'high', content: 'idle', permission: { preset: 'workspace_default', attitude: 'ai_review' }, workspaces: [{ id: 'd-local', device_id: 'd-local', path: '/tmp' }], active_workspace_id: 'd-local' });
     expect(response.status).toBe(200);
     const config = client.submitSessionInput.mock.calls.at(-1)![0].config;
     for (const model of [...config.models, config.permission.reviewer.model]) {
@@ -544,7 +561,7 @@ describe('runtime retry policy', () => {
     const listing = await request(makeApp()).post('/api/agents/list').send({});
     expect(listing.body.items[0].limit_config.max_retries).toBe(max_retries ?? 10);
     const response = await request(makeApp()).post('/api/sessions/chat').send({
-      session_id: 's-runtime-retry', model_id: 'm1', content: 'runtime retry',
+      session_id: 's-runtime-retry', model_id: 'm1', thinking: 'high', content: 'runtime retry',
       permission: { preset: 'workspace_default', attitude: 'ai_review' },
       workspaces: [{ id: 'd-local', device_id: 'd-local', path: '/tmp' }], active_workspace_id: 'd-local',
     });
@@ -666,6 +683,7 @@ describe("buildEngineRequestConfig assembly", () => {
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s-trigger-default",
       model_id: "m1",
+      thinking: "high",
       content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -960,7 +978,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     testDb.current.prepare("INSERT INTO agent_exec_env_settings VALUES('local-user',?,'now')").run(values("shared"));
     testDb.current.prepare("INSERT INTO device_exec_env VALUES('local-user','d-local',?,'now')").run(values("selected"));
     await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s-env", model_id: "m1", content: "hi",
+      session_id: "s-env", model_id: "m1", thinking: "high", content: "hi",
       workspaces: [{ id: "w", device_id: "d-local", path: "/tmp" }], active_workspace_id: "w",
     }).expect(200);
     const config = client.submitSessionInput.mock.calls[0][0].config;
@@ -973,7 +991,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const readTime = () => (db.prepare("SELECT updated_at FROM sessions WHERE id='s-activity'").get() as { updated_at: string }).updated_at;
     const catalogTime = "2020-01-01T00:00:00.000Z";
     db.prepare("UPDATE sessions SET updated_at=? WHERE id='s-activity'").run(catalogTime);
-    const send = () => request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-activity", model_id: "m1", content: "activity", request_id: "stable-activity" });
+    const send = () => request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-activity", model_id: "m1", thinking: "high", content: "activity", request_id: "stable-activity" });
     await send().expect(200);
     expect(readTime()).toBe(catalogTime);
     client.readSessionInput.mockResolvedValueOnce({ status: "read", request_id: "stable-activity" });
@@ -981,7 +999,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(client.submitSessionInput).toHaveBeenCalledTimes(1);
     expect(readTime()).toBe(catalogTime);
     await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s-activity", model_id: "m1", request_id: "compact-activity", content: "", command: { name: "compact" },
+      session_id: "s-activity", model_id: "m1", thinking: "high", request_id: "compact-activity", content: "", command: { name: "compact" },
     }).expect(200);
     expect(readTime()).toBe(catalogTime);
   });
@@ -1186,7 +1204,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     ]));
     const rule = { tools: "Bash", decision: "deny", match: { command_contains: "explicit" } };
     const response = await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s-old-rules", model_id: "m1", content: "hello",
+      session_id: "s-old-rules", model_id: "m1", thinking: "high", content: "hello",
       permission: { preset: "workspace_default", name: "Full access display only", rules: [rule] },
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
     });
@@ -1197,7 +1215,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     insertSession("s-permission-send");
     insertDevice("d-local", "local", { root_path: "/tmp" });
     const result = await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s-permission-send", model_id: "m1", content: "permission send regression",
+      session_id: "s-permission-send", model_id: "m1", thinking: "high", content: "permission send regression",
       permission: { preset }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
     });
     expect(result.status).toBe(200);
@@ -1213,6 +1231,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -1245,7 +1264,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     ).run(JSON.stringify({ usage_notes: "Review multiple files" }));
     saveSubagentModelScope("local-user", { mode: "selected", model_ids: ["selectable"] });
     const response = await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s-scope", model_id: "m1", content: "Use the shared account selection",
+      session_id: "s-scope", model_id: "m1", thinking: "high", content: "Use the shared account selection",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
     });
     expect(response.status).toBe(200);
@@ -1276,7 +1295,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
       { id: "two", device_id: "d-other", path: "/tmp" },
     ];
     for (const active_workspace_id of ["one", "two"]) {
-      const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-directories", model_id: "m1", content: "hi", permission: "workspace_default", workspaces, active_workspace_id });
+      const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-directories", model_id: "m1", thinking: "high", content: "hi", permission: "workspace_default", workspaces, active_workspace_id });
       expect(response.status).toBe(200);
     }
     for (const [message] of client.submitSessionInput.mock.calls) {
@@ -1296,14 +1315,14 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     insertSession("s-paths"); insertDevice("d-local", "local", { root_path: "/tmp" });
     testDb.current.prepare("INSERT INTO settings(owner_user_id,key,value,updated_at) VALUES ('local-user','sandbox_defaults',?,'now')").run(JSON.stringify({ extra_writable_roots: ["/extra"], extra_denied_paths: ["/blocked"] }));
         const permission = { preset: "workspace_default", description: "Write only to the safe directory", paths: { write: { allow: ["/safe"], deny: ["/private"] }, read: { deny: ["/private"] } } };
-    const result = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", content: "hi", permission, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
+    const result = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", thinking: "high", content: "hi", permission, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
     expect(result.status).toBe(200);
         expect(client.submitSessionInput.mock.calls[0][0].config.permission).toEqual({ preset: "workspace_default", description: "Write only to the safe directory", paths: { write: { allow: ["/safe"], deny: ["/private"] }, read: { deny: ["/private"] } } });
-        const denyOnly = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", content: "deny only", permission: { preset: "workspace_default", description: "Hide private paths", paths: { write: { deny: ["/private"] }, read: { deny: ["/private"] } } }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
+        const denyOnly = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", thinking: "high", content: "deny only", permission: { preset: "workspace_default", description: "Hide private paths", paths: { write: { deny: ["/private"] }, read: { deny: ["/private"] } } }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
     expect(denyOnly.status).toBe(200);
         expect(client.submitSessionInput.mock.calls[1][0].config.permission).toEqual({ preset: "workspace_default", description: "Hide private paths", paths: { write: { deny: ["/private"] }, read: { deny: ["/private"] } } });
     for (const invalid of [{ sandbox: { read: { deny: ["/private"] } } }, { paths: { read: { allow: ["*"] } } }, { paths: { write: { deny: "bad" } } }, { description: 42 }]) {
-      const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", content: "bad", permission: { preset: "workspace_default", ...invalid }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
+      const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "s-paths", model_id: "m1", thinking: "high", content: "bad", permission: { preset: "workspace_default", ...invalid }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
       expect(response.status).toBe(400); expect(response.body.code).toBe("INVALID_CONFIG");
     }
     expect(client.submitSessionInput).toHaveBeenCalledTimes(2);
@@ -1320,6 +1339,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -1344,6 +1364,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -1387,6 +1408,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: [{ type: "text", text: "hi" }],
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -1408,6 +1430,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: { type: "text", text: "hi" },
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
       active_workspace_id: "d-local",
@@ -1425,6 +1448,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
             content: "look at this image",
       images: [{ media_type: "image/png", data: "iVBORw0KGgo=", id: "img-1", name: "a.png" }],
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }],
@@ -1445,6 +1469,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
             content: "look at this image",
             // The frontend queue/preview shape is a data URL (a readAsDataURL product; restoring a withdrawn message rebuilds the prefix).
       images: [
@@ -1468,12 +1493,12 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     insertDevice("d-local", "local", { root_path: "/tmp/anywhere-cfg" });
 
     await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s1", model_id: "m1", content: "hi",
+      session_id: "s1", model_id: "m1", thinking: "high", content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
       request_id: "req-good-1",
     });
     await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s1", model_id: "m1", content: "hi",
+      session_id: "s1", model_id: "m1", thinking: "high", content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
       request_id: "bad\nkey",
     });
@@ -1494,7 +1519,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     ));
 
     const res = await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s1", model_id: "m1", content: "hi",
+      session_id: "s1", model_id: "m1", thinking: "high", content: "hi",
       workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local",
     });
 
@@ -1509,7 +1534,7 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
   it("no device selected still delivers an empty device list; execution checks capability at call time", async () => {
     insertSession("s1");
     const res = await request(makeApp()).post("/api/sessions/chat").send({
-      session_id: "s1", model_id: "m1", content: "hi",
+      session_id: "s1", model_id: "m1", thinking: "high", content: "hi",
     });
     expect(res.status).toBe(200);
     expect(client.submitSessionInput).toHaveBeenCalled();
@@ -1524,7 +1549,7 @@ it("the authenticated account declaration enters the stable built-in browser cre
   process.env.ANYWHERE_DESKTOP_BROWSER_TOKEN = "isolated-browser-bridge-key";
   try {
     insertSession("browser-owner"); insertDevice("d-local", "local", { root_path: "/tmp/browser-owner" });
-    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "browser-owner", model_id: "m1", content: "fixture", workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
+    const response = await request(makeApp()).post("/api/sessions/chat").send({ session_id: "browser-owner", model_id: "m1", thinking: "high", content: "fixture", workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" });
     expect(response.status).toBe(200);
     const config = client.submitSessionInput.mock.calls[0][0].config;
     const browser = (config.mcps as Array<{ name: string; headers: { Authorization: { $enc: string } } }>).find(item => item.name === "anywhere-browser")!;
@@ -1551,7 +1576,7 @@ it("observes a lost receipt by the original request ID without submitting again"
     status: 503, code: "ENGINE_UNAVAILABLE", retryable: true,
   }));
   client.readSessionInput.mockResolvedValueOnce({ status: "queued", request_id: "logical-send-1" });
-  const body = { session_id: "send-once", request_id: "logical-send-1", content: "once", model_id: "m1", permission: { preset: "readonly_deny" }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" };
+  const body = { session_id: "send-once", request_id: "logical-send-1", content: "once", model_id: "m1", thinking: "high", permission: { preset: "readonly_deny" }, workspaces: [{ id: "d-local", device_id: "d-local", path: "/tmp" }], active_workspace_id: "d-local" };
   const app = makeApp();
   await request(app).post("/api/sessions/chat").send(body).expect(503);
   const recovered = await request(app).post("/api/sessions/chat").send({
