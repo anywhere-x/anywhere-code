@@ -458,14 +458,18 @@ describe("independent Side Chat through real authorization middleware and SDK fa
     expect(state.calls.filter(call => call.method === "createSessionNext")).toHaveLength(0);
   });
 
-  it("refuses an oversized copied background before any engine write", async () => {
+  it("copies an oversized source background unchanged: size is governed by the engine's context stage, not a transport cap", async () => {
     const { app } = setup();
-    state.entries = [{ role: "user", content: "x".repeat(600 * 1024), id: "context:ctx:big" }];
+    // Well past the former fixed 512 KiB refusal, and larger than any single model turn could be.
+    const body = "x".repeat(600 * 1024);
+    state.entries = [{ role: "user", content: body, id: "context:ctx:big" }];
     const result = await request(app).post("/api/sessions/create").send(sideBody("oversized"));
-    expect(result.status, JSON.stringify(result.body)).toBe(413);
-    expect(result.body.code).toBe("SIDE_CHAT_BACKGROUND_TOO_LARGE");
-    expect(state.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()).toEqual({ n: 1 });
-    expect(state.calls.every(call => call.method !== "createSessionNext")).toBe(true);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(state.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()).toEqual({ n: 2 });
+    const created = state.calls.find(call => call.method === "createSessionNext");
+    expect(created).toBeDefined();
+    const sent = (created!.args[0] as { background_messages: Array<{ role: string; content?: string }> }).background_messages;
+    expect(sent.find(message => message.role === "user")?.content).toBe(body);
   });
 
   it("answers a committed replay from the engine receipt and never copies twice", async () => {

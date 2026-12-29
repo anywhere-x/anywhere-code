@@ -127,9 +127,5 @@ export async function sideChatCreation(input: {
   assertSideChatHost(input.userId, input.sessionId);
 
   const background = closeSideChatBackground(completeContextEntries(sourceContext.entries), { sessionId: input.sessionId, agentId: sourceAgentId });
-  const serialized = JSON.stringify(background);
-  if (serialized.length > 512 * 1024) {
-    sideChatError("The copied source context is too large to use as a Side Chat background", "SIDE_CHAT_BACKGROUND_TOO_LARGE", 413);
-  }
   return { sourceAgentId, background, metadata, modelId, workspaces: bindings, activeWorkspaceId: active };
 }

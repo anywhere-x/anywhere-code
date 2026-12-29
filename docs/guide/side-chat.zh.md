@@ -31,7 +31,7 @@ POST /api/sessions/create
 
 背景来自引擎上下文读面的 `contextEntries`，不使用 UI 卡片、调试条目或 provider 原生 `wire` 重新拼接。它只包含已提交的 active 上下文，保留摘要，不包含未读 Inbox 和流式半成品；读取不暂停来源运行。
 
-**背景原文不离开产品后端。** 创建路由在验证 owner、连接与来源绑定后，于服务端当场读取来源上下文、清理并配对工具结果，直接把背景交给引擎 `createSessionNext`；对 `side_chat_source` 拒绝任何客户端携带的 `background_messages` 与 `metadata`（来源锚点等服务端元数据由复制过程计算）。不发送消息就不存在任何背景副本、票据或 pending 状态；超大背景在任何引擎写入前以 `SIDE_CHAT_BACKGROUND_TOO_LARGE` 拒绝。创建请求、前端缓存、日志和 DevTools 都不会携带模型背景原文。
+**背景原文不离开产品后端。** 创建路由在验证 owner、连接与来源绑定后，于服务端当场读取来源上下文、清理并配对工具结果，直接把背景交给引擎 `createSessionNext`；对 `side_chat_source` 拒绝任何客户端携带的 `background_messages` 与 `metadata`（来源锚点等服务端元数据由复制过程计算）。不发送消息就不存在任何背景副本、票据或 pending 状态。复制得到的背景自身不设字节上限：与普通产品 JSON 一样，大小由引擎在入模型与压缩阶段控制，因此来源会话很长时，侧聊可能在第一轮就触发压缩。创建请求、前端缓存、日志和 DevTools 都不会携带模型背景原文。
 
 产品按内核 assistant `tool_calls` 与紧邻连续 `role: "tool"` 结果段配对，只补缺失结果：
 

@@ -346,7 +346,7 @@ npm --prefix backend test -- src/services/side-chat.test.ts src/routes/sessions.
 
 覆盖未发直接关闭、首发/续聊配置完整性、创建和消息幂等、部分成功与迟到回执、关闭确认/删除失败、完整身份与回退失效、批量/后台归档清理、终端和浏览器释放、所属侧聊永久删除及删除回包丢失后的收据重放。本地草稿和 file tab 元数据删除失败保留不可渲染的持久清理目标；重试或恢复布局继续清理，不将已删除 Session 恢复成可见 tab。
 
-真实 Rust Engine 集成覆盖侧聊工具仍出现在模型清单中、`full_access` 加显式 `allow` 仍无法派遣子代理、模型读到四个子代理工具的侧聊拒绝原因，以及 `WaitMailbox` 仍可正常调用。close-active 集成等待 host 主/子代理和侧聊处于 running，追加未读输入后归档，验证 host/side 都带 `close_active: true`、资源清理回执和重试。`server.allow_archive_delete` 仍是提前永久删除的部署前置条件。侧聊在首条消息的普通创建请求内由产品后端按 F-09 复制正文和工具批次，省略源助手的推理与 provider continuation，以及源摘要的 journal 坐标；打开面板没有任何接口调用，不发消息就不存在背景副本或票据。复制的背景原文不离开产品后端：客户端携带 `background_messages` 或 `metadata` 的侧聊创建被拒绝，超大背景在引擎写入前拒绝。真实独立创建、同 request_id 重放、撤销与级联拒绝均在隔离库验证。
+真实 Rust Engine 集成覆盖侧聊工具仍出现在模型清单中、`full_access` 加显式 `allow` 仍无法派遣子代理、模型读到四个子代理工具的侧聊拒绝原因，以及 `WaitMailbox` 仍可正常调用。close-active 集成等待 host 主/子代理和侧聊处于 running，追加未读输入后归档，验证 host/side 都带 `close_active: true`、资源清理回执和重试。`server.allow_archive_delete` 仍是提前永久删除的部署前置条件。侧聊在首条消息的普通创建请求内由产品后端按 F-09 复制正文和工具批次，省略源助手的推理与 provider continuation，以及源摘要的 journal 坐标；打开面板没有任何接口调用，不发消息就不存在背景副本或票据。复制的背景原文不离开产品后端：客户端携带 `background_messages` 或 `metadata` 的侧聊创建被拒绝，任意大小的背景都原样交给引擎，大小只由引擎的上下文阶段控制。真实独立创建、同 request_id 重放、撤销与级联拒绝均在隔离库验证。
 
 桌面默认 Node 测试覆盖 browser suspend/restore 与永久 retire 的区别：归档清空页面、Worker 和旧 generation，恢复只允许新资源；真正删除不能 restore。新增 helper 的真实 HTTP 回归通过上面的后端入口执行。
 
