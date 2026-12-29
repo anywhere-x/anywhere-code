@@ -455,7 +455,7 @@ npm --prefix backend test -- src/services/engine/backend-entry.integration.test.
 
 启动脚本的真实进程契约 `backend/src/dev-launcher.test.ts` 也由默认测试收集：以临时仓库和 fixture npm 验证参数、环境传递、默认开发根、help/错误参数，以及启动器不创建 profile、不运行初始化命令、不影响无关进程。应用开发入口 `tools/dev.mjs` 仅在收到本轮后端匹配的明确就绪事实后启动前端；普通启动日志、其他启动轮次、初始化失败和超时均不能放行。测试同时覆盖失败 watcher、取消、退出与本轮后代进程回收。
 
-`tools/dev.mjs` 不编译任何东西，不指名任何程序，也不决定启动模式：后端始终自己启动本机引擎，并经 `@anywhere-x/engine` 解析它。环境无效、后端端口越界或启动器无法在当前平台运行时，开发入口以状态码 2 退出；`backend/src/dev-launcher.test.ts` 覆盖两个应用都不被交予任何引擎设置、默认开发根和参数处理。打包入口验证平台包清单及对应的可执行文件。
+`tools/dev.mjs` 不编译任何东西，不指名任何程序，也不决定启动模式：后端始终自己启动本机引擎，并经 `@anywhere-x/engine` 解析它。它在 macOS、Linux 和 Windows 上是同一份启动器：POSIX 上以进程组、Windows 上以 `taskkill /T` 的进程树收尾自己启动的子进程，不触及无关进程。两个启动脚本 `start.sh` 与 `start.ps1` 接受相同的选项——Web 形态（默认）与 App 形态（`--app` / `-App`，启动已构建的桌面 App，缺构建产物时指名产出它的命令），以及下文的 `--engine` / `-Engine`。开发时要用同级 `../anywhere-harness` 当前构建的引擎和设备，在仓库根执行 `./start.sh --engine`：启动前 `tools/local-engine.mjs` 把构建缓存里的 `anywhere-engine` 与 `anywhere-device` 成对拷进已安装的平台包、同步清单里的 `sha256`，并把发布版备份到 `@anywhere-x/.local-engine-backup/`；缺其中一个、文件不可执行或平台包尚未安装，都在改动任何文件之前以状态码 1 拒绝，且不启动。`--engine build` 先在 harness 以 `--release` 构建一次（调试构建大 2–3 倍，绝不装入），`--engine restore` 从备份换回发布版且不启动；不带 `--engine` 时不替换任何文件，只打印当前程序来自 npm 包还是本地构建。`tools/local-engine.test.mjs`（`node --test`）与 `backend/src/dev-launcher.test.ts` 的 `--engine` 用例覆盖以上各条；启动器对程序的解析仍只有已安装平台包这一条路。环境无效、后端端口越界或启动器无法在当前平台运行时，开发入口以状态码 2 退出；`backend/src/dev-launcher.test.ts` 覆盖两个应用都不被交予任何引擎设置、默认开发根和参数处理。打包入口验证平台包清单及对应的可执行文件。
 
 <a id="package-level-tests-builds-and-static-checks"></a>
 

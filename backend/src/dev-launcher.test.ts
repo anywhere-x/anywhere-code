@@ -3,6 +3,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const sourceScript = path.resolve(__dirname, "../../start.sh");
@@ -367,5 +368,240 @@ describe("development launcher delegates application startup without initializin
         await exited;
       }
     }
+  });
+
+  describe("--web and --app: how the product is started", () => {
+    const artifacts = ["backend/dist/index.js", "frontend/dist/index.html", "desktop/dist/main.js"];
+    /** A fake `npm` that records its calls instead of running anything, for the app form's single call. */
+    function recordingNpm() {
+      const calls = path.join(records, "npm-calls.jsonl");
+      fs.writeFileSync(path.join(bin, "npm"), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }) + "\\n");\n`, { mode: 0o700 });
+      return calls;
+    }
+    const buildOutputs = () => { for (const file of artifacts) { fs.mkdirSync(path.dirname(path.join(repository, file)), { recursive: true }); fs.writeFileSync(path.join(repository, file), "built\n"); } };
+
+    it("the default is the web form, and --web is the same start", () => {
+      assertApplicationCalls(launch(), path.join(home, ".anywhere-code-dev"));
+    });
+
+    it("--web starts the same two applications as the default", () => {
+      assertApplicationCalls(launch(["--web"]), path.join(home, ".anywhere-code-dev"));
+    });
+
+    it("--app starts the built desktop shell once, with the profile set, and starts neither application itself", () => {
+      buildOutputs();
+      const calls = recordingNpm();
+      const profile = path.join(directory, "app profile");
+      const result = launch(["--app", "--data", profile]);
+      expect(result.error, result.stderr).toBeUndefined();
+      expect(result.status, result.stderr).toBe(0);
+      // The same call start.ps1 makes: `npm --prefix <desktop> start`. npm keeps the caller's directory
+      // and runs the script from the package it points at.
+      expect(fs.readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([{
+        cwd: fs.realpathSync(outside), args: ["--prefix", path.join(fs.realpathSync(repository), "desktop"), "start"],
+      }]);
+      expect(fs.existsSync(path.join(records, "backend.json")), "the shell starts the backend, not the launcher").toBe(false);
+      expect(fs.existsSync(path.join(records, "frontend.json"))).toBe(false);
+    });
+
+    it("--app passes --data to the shell as the product data root", () => {
+      buildOutputs();
+      // The environment the shell inherits is recorded by a tiny stand-in for npm.
+      const seen = path.join(records, "data-root-seen");
+      fs.writeFileSync(path.join(bin, "npm"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(seen)}, process.env.ANYWHERE_PRODUCT_DATA_ROOT ?? "unset");\n`, { mode: 0o700 });
+      const profile = path.join(directory, "app profile with spaces");
+      const result = launch(["--app", "--data", profile]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.readFileSync(seen, "utf8")).toBe(profile);
+    });
+
+    it("--app without --data leaves the data root to the shell's own default", () => {
+      buildOutputs();
+      const seen = path.join(records, "data-root-seen");
+      fs.writeFileSync(path.join(bin, "npm"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(seen)}, process.env.ANYWHERE_PRODUCT_DATA_ROOT ?? "unset");\n`, { mode: 0o700 });
+      const result = launch(["--app"], { ANYWHERE_PRODUCT_DATA_ROOT: undefined } as Record<string, string>);
+      expect(result.status, result.stderr).toBe(0);
+      // launchEnvironment sets no data root, so the shell inherits none and applies its own default.
+      expect(fs.readFileSync(seen, "utf8")).toBe("unset");
+    });
+
+    it("--app reports the first missing build output and starts nothing", () => {
+      for (const missing of artifacts) {
+        buildOutputs();
+        fs.rmSync(path.join(repository, missing));
+        const result = launch(["--app"]);
+        expect(result.status, result.stderr).toBe(2);
+        expect(result.stderr).toContain(`--app：缺少构建产物 ${missing}`);
+        expect(result.stderr).toContain("npm --prefix desktop run build");
+        expect(fs.existsSync(path.join(records, "backend.json"))).toBe(false);
+        expect(fs.existsSync(path.join(records, "npm-calls.jsonl"))).toBe(false);
+      }
+    });
+
+    it("--app refuses an empty --data like the web form does", () => {
+      buildOutputs();
+      recordingNpm();
+      const result = launch(["--app", "--data", ""]);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toContain("--data 需要路径");
+      expect(fs.existsSync(path.join(records, "npm-calls.jsonl"))).toBe(false);
+      const givenThenEmpty = launch(["--app", "--data="]);
+      expect(givenThenEmpty.status, givenThenEmpty.stderr).toBe(2);
+      expect(givenThenEmpty.stderr).toContain("数据路径不能为空");
+    });
+
+    it("--web and --app can each be combined with --engine, which still replaces the pair first", () => {
+      fs.copyFileSync(path.resolve(__dirname, "../../tools/local-engine.mjs"), path.join(repository, "tools", "local-engine.mjs"));
+      const suffix = `${process.platform}-${process.arch}`;
+      const pkg = path.join(repository, "backend", "node_modules", "@anywhere-x", `engine-${suffix}`);
+      fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+      fs.writeFileSync(path.join(pkg, "bin", "anywhere-engine"), "#!/bin/sh\n# published anywhere-engine\nexit 0\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(pkg, "manifest.json"), JSON.stringify({ engine: { path: "bin/anywhere-engine", version: "0.2.0", sha256: "published-digest" } }, null, 2) + "\n");
+      buildOutputs();
+      const refused = launch(["--app", "--engine"]);
+      expect(refused.status, refused.stderr).toBe(1, "the build is missing here, so the replacement refuses");
+      expect(refused.stderr).toMatch(/no local build for anywhere-engine, anywhere-device/);
+      expect(fs.existsSync(path.join(records, "npm-calls.jsonl"))).toBe(false);
+      expect(fs.readFileSync(path.join(pkg, "bin", "anywhere-engine"), "utf8")).toMatch(/published anywhere-engine/);
+      const restored = launch(["--web", "--engine", "restore"]);
+      expect(restored.status, restored.stderr).toBe(0);
+      expect(restored.stdout).toContain("nothing to restore");
+      expect(fs.existsSync(path.join(records, "backend.json")), "restore starts nothing in either form").toBe(false);
+    });
+
+    it("the help names both forms, with the web form as the default", () => {
+      const result = launch(["--help"]);
+      expect(result.status, result.stderr).toBe(0);
+      for (const text of ["[--web|--app]", "--web（默认）", "--app ", "http://127.0.0.1:9002"]) expect(result.stdout).toContain(text);
+      expect(fs.existsSync(path.join(records, "backend.json"))).toBe(false);
+    });
+  });
+
+  describe("--engine: the engine and device from the sibling harness build", () => {
+    const suffix = `${process.platform}-${process.arch}`;
+    // `repository` is chosen per test in the outer beforeEach, so everything under it is read lazily.
+    const scope = () => path.join(repository, "backend", "node_modules", "@anywhere-x");
+    const packages: Record<string, { entry: string; file: string }> = {
+      "anywhere-engine": { entry: "engine", file: "anywhere-engine" },
+      "anywhere-device": { entry: "device", file: "anywhere-device" },
+    };
+    const packageDirectory = (name: string) => path.join(scope(), `${packages[name]!.entry}-${suffix}`);
+    let harness: string;
+    let build: string;
+    const program = (text: string) => `#!/bin/sh\n# ${text}\nexit 0\n`;
+    const executable = (name: string) => path.join(packageDirectory(name), "bin", name);
+    const installed = (name: string) => fs.readFileSync(executable(name), "utf8");
+    const manifest = (name: string) => JSON.parse(fs.readFileSync(path.join(packageDirectory(name), "manifest.json"), "utf8")) as Record<string, { sha256?: string }>;
+
+    /** A published pair in the platform packages, beside a harness build cache holding `built`. */
+    function pair(built: string[]) {
+      harness = path.join(directory, "anywhere-harness");
+      for (const [name, { entry, file }] of Object.entries(packages)) {
+        const pkg = path.join(scope(), `${entry}-${suffix}`);
+        fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+        fs.writeFileSync(path.join(pkg, "bin", file), program(`published ${file}`), { mode: 0o755 });
+        fs.writeFileSync(path.join(pkg, "manifest.json"), JSON.stringify({ schema_version: 1, [entry]: { path: `bin/${name}`, version: "0.2.0", sha256: "published-digest" } }, null, 2) + "\n");
+      }
+      // The harness driver keys a checkout's build directory by sha256 of its root; the helper reads the same place.
+      const id = createHash("sha256").update(harness).digest("hex").slice(0, 24);
+      build = path.join(home, ".cache/anywhere-harness/rust-target/workspaces", id, "target/release");
+      for (const name of built) {
+        fs.mkdirSync(build, { recursive: true });
+        fs.writeFileSync(path.join(build, name), program(`local ${name}`), { mode: 0o755 });
+      }
+    }
+
+    const didNotStart = (result: ReturnType<typeof launch>) => {
+      expect(result.error, result.stderr).toBeUndefined();
+      expect(fs.existsSync(path.join(records, "backend.json")), "nothing was started").toBe(false);
+    };
+
+    beforeEach(() => {
+      // Only this group's checkout carries the helper; the other tests still assert that the
+      // launcher itself needs nothing beside dev.mjs.
+      fs.copyFileSync(path.resolve(__dirname, "../../tools/local-engine.mjs"), path.join(repository, "tools", "local-engine.mjs"));
+      pair(["anywhere-engine", "anywhere-device"]);
+    });
+
+    it("without the option nothing in the platform packages changes and the start names the npm packages", () => {
+      const result = launch();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("[engine] npm package (engine 0.2.0, device 0.2.0)");
+      expect(installed("anywhere-engine")).toMatch(/published anywhere-engine/);
+      expect(fs.existsSync(path.join(scope(), ".local-engine-backup"))).toBe(false);
+    });
+
+    it("replaces both executables before the application starts, and the start says where they came from", () => {
+      const result = launch(["--engine"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^\[engine\] local build \(from the sibling harness \(built engine \d\d:\d\d:\d\d, device \d\d:\d\d:\d\d\)\)$/m);
+      for (const name of ["anywhere-engine", "anywhere-device"]) {
+        expect(installed(name)).toMatch(new RegExp(`^#!\/bin\/sh\n# local ${name}\n`));
+        expect(manifest(name)[name === "anywhere-engine" ? "engine" : "device"]!.sha256).toBe(createHash("sha256").update(fs.readFileSync(executable(name))).digest("hex"));
+      }
+      expect(fs.readFileSync(path.join(scope(), ".local-engine-backup", "anywhere-engine"), "utf8")).toMatch(/published anywhere-engine/);
+    });
+
+    it("the replacement happened before the backend was started, not after", () => {
+      const result = launch(["--engine"]);
+      expect(result.status, result.stderr).toBe(0);
+      // The supervisor's own first line is printed after the engine line: the copy is complete first.
+      const lines = result.stdout.split("\n");
+      const engine = lines.findIndex(line => line.startsWith("[engine] local build"));
+      const supervisor = lines.findIndex(line => line.startsWith("[dev] Waiting for this backend"));
+      expect(engine).toBeGreaterThanOrEqual(0);
+      expect(supervisor).toBeGreaterThan(engine);
+    });
+
+    it("an incomplete build refuses with the missing program named and starts nothing", () => {
+      fs.rmSync(path.join(build, "anywhere-device"));
+      const result = launch(["--engine"]);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toMatch(/^\[engine\] no local build for anywhere-device in /);
+      expect(result.stderr).toContain("build the harness first");
+      expect(result.stderr).toContain("未替换引擎和设备，未启动。");
+      didNotStart(result);
+      expect(installed("anywhere-engine")).toMatch(/published anywhere-engine/);
+      expect(installed("anywhere-device")).toMatch(/published anywhere-device/);
+    });
+
+    it("a checkout that was never built refuses the same way", () => {
+      fs.rmSync(path.join(home, ".cache"), { recursive: true, force: true });
+      const result = launch(["--engine"]);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toMatch(/no local build for anywhere-engine, anywhere-device/);
+      didNotStart(result);
+    });
+
+    it("restore puts the published pair back and starts nothing; a second restore says there is nothing to do", () => {
+      expect(launch(["--engine"]).status).toBe(0);
+      expect(installed("anywhere-engine")).toMatch(/local anywhere-engine/);
+      // That start is the earlier launch's; the two below must not start anything of their own.
+      for (const name of fs.readdirSync(records)) fs.rmSync(path.join(records, name), { recursive: true, force: true });
+      const restored = launch(["--engine", "restore"]);
+      expect(restored.status, restored.stderr).toBe(0);
+      expect(restored.stdout).toContain("[engine] restored the published engine and device from the npm packages");
+      didNotStart(restored);
+      expect(installed("anywhere-engine")).toMatch(/published anywhere-engine/);
+      expect(manifest("anywhere-engine").engine!.sha256).toBe("published-digest");
+      const again = launch(["--engine=restore"]);
+      expect(again.status, again.stderr).toBe(0);
+      expect(again.stdout).toContain("nothing to restore");
+      didNotStart(again);
+    });
+
+    it("an unknown argument to --engine is a usage error and starts nothing", () => {
+      const result = launch(["--engine", "publish"]);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toContain("--engine 的参数只能是 build 或 restore");
+      didNotStart(result);
+    });
+
+    it("the help names the three ways the programs can be chosen", () => {
+      const result = launch(["--help"]);
+      expect(result.status, result.stderr).toBe(0);
+      for (const text of ["--engine                ", "--engine build", "--engine restore", "npm 平台包"]) expect(result.stdout).toContain(text);
+      didNotStart(result);
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 English | [中文](windows-start-guide.zh.md)
 
-This guide applies to desktop source development on Windows x64. The Electron desktop program allocates local ports on its own, starts the product backend (which starts this machine's engine itself), and then opens the frontend page.
+This guide applies to source development on Windows x64. `start.ps1` starts the product in the web form (the backend, which starts this machine's engine itself, and the frontend development server) or, with `-App`, the Electron desktop program, which allocates local ports on its own, starts the same backend and then opens the frontend page.
 
 ## Preparation
 
@@ -58,20 +58,33 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 
 `Process` only affects the current PowerShell session and child processes that inherit the setting. When `MachinePolicy` or `UserPolicy` is configured, organizational policy takes precedence; run scripts the way your organization allows. For more, see [PowerShell execution policies](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1).
 
+`start.ps1` is the Windows spelling of the launcher that `start.sh` is on macOS and Linux; the two take the same options.
+
 ```powershell
 .\start.ps1
 ```
 
-The script names no program. The backend resolves the engine through `@anywhere-x/engine` and the Device through `@anywhere-x/device`, and tells the engine where the Device is. No environment variable names either.
+Open `http://127.0.0.1:9002`. The supervisor starts the backend, waits until it reports readiness, and only then starts the frontend; Ctrl+C ends both. The backend starts this machine's engine and Device itself, from the `@anywhere-x` platform packages installed under `backend\node_modules`.
+
+The built desktop App instead of the web form:
+
+```powershell
+.\start.ps1 -App
+```
+
+It needs the three build outputs from the Build section above; a missing one is reported with the command that produces it.
+
+To run the engine and Device currently built in the sibling `..\anywhere-harness`, add `-Engine`; `-Engine build` builds them first, and `-Engine restore` puts the published pair back without starting anything.
 
 Development data lives in `~/.anywhere-code-dev` under the current user's home directory by default. `-Data` or `ANYWHERE_PRODUCT_DATA_ROOT` can select a separate directory; `-Data` takes precedence. Relative paths are resolved from the product repository root.
 
 ```powershell
 .\start.ps1 -Data .\anywhere-dev\windows-desktop
+.\start.ps1 -App -Data .\anywhere-dev\windows-desktop
 .\start.ps1 -Help
 ```
 
-Once startup completes you will see the Anywhere window. Clicking × in the upper-right corner hides the window without ending running sessions. Clicking Anywhere in the system tray (possibly in the taskbar's hidden-icons area) or starting Anywhere again restores the window. Only choosing "Quit Anywhere" from the tray menu or the "File" menu stops the services. If the system tray is unavailable, closing the window quits, so that the application is never left hidden and unrecoverable.
+With `-App`, once startup completes you will see the Anywhere window. Clicking × in the upper-right corner hides the window without ending running sessions. Clicking Anywhere in the system tray (possibly in the taskbar's hidden-icons area) or starting Anywhere again restores the window. Only choosing "Quit Anywhere" from the tray menu or the "File" menu stops the services. If the system tray is unavailable, closing the window quits, so that the application is never left hidden and unrecoverable.
 
 ## Windows command sandbox
 

@@ -73,7 +73,14 @@ npm --prefix desktop ci
 .\start.ps1                # Windows
 ```
 
-打开 `http://127.0.0.1:9002`。后端自己启动并持有本机引擎，不需要导入或配置任何东西。
+两个启动脚本是同一个启动器的两种写法：macOS 和 Linux 上的 `./start.sh` 与 Windows 上的 `.\start.ps1` 接受相同的选项，各用自己 shell 的拼法。
+
+| 选项（macOS / Linux） | 选项（Windows） | 启动什么 |
+| --- | --- | --- |
+| `--web`（默认） | `-Web`（默认） | 后端和前端开发服务器，浏览器打开 `http://127.0.0.1:9002`。 |
+| `--app` | `-App` | 已构建的桌面 App，需要后端、前端和桌面的构建产物。 |
+
+后端自己启动并持有本机引擎。引擎和设备程序来自 npm 平台包；要运行同级 `../anywhere-harness` 当前构建的那一对，加上 `--engine`（`-Engine`），`--engine build`（`-Engine build`）先构建，`--engine restore`（`-Engine restore`）换回发布版。 不需要导入或配置任何东西。
 
 开发数据默认放在 `~/.anywhere-code-dev`，和打包版用的 `~/.anywhere-code` 隔离。配置项见 [.env.example](.env.example) 和 [config/product-dev.yaml](config/product-dev.yaml)。
 

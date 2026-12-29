@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   node .agents/skills/bilingual-docs/scripts/verify-translation-pairing.mjs --write docs/guide/windows-start-guide.md
 /windows-start-guide:
-  en: 8aeba2f5b5e84074
-  zh: fd22b85a160b7f14
+  en: 1280983fbf7fda24
+  zh: ce37779d08f3d415
 /windows-start-guide/preparation:
   en: 6c0f1055c0397317
   zh: c013f9f3a4ae1fb2
@@ -12,14 +12,14 @@
   en: 76a79edb78751c5c
   zh: e9a980b60f289aa2
 /windows-start-guide/start:
-  en: c7df67aad0665a98
-  zh: ebb05f676b379df1
+  en: e953e46420b5561d
+  zh: f7a1b68dccaa702d
 /windows-start-guide/windows-command-sandbox:
   en: 7fdaec99b4d8aca3
   zh: da073fa2d6c4fd04
 /windows-start-guide/troubleshooting-startup-problems:
   en: ac33edd71d1e792c
-  zh: 489017305d1affa0
+  zh: 38346eb1681b042c
 /windows-start-guide/glossary:
   en: fba09ae9aadf6ab2
   zh: e76de3f05b41ac00

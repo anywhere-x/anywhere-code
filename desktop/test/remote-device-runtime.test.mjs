@@ -380,8 +380,11 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     const root = path.join(directory, 'checkout');
     const copied = path.join(root, 'desktop', 'scripts');
     await fs.mkdir(copied, { recursive: true });
+    // `engine-source-option.mjs` is package-mac.mjs's own argument handling for --engine; it is listed
+    // here for both entries, and a file that does not exist for one of them is not copied.
     for (const name of [entry, 'remote-device-runtime-engine.mjs', 'electron-cache.mjs', 'npm-command.mjs',
-      'device-artifact-common.mjs', 'rust-device-runtime-artifact.mjs', 'source-workspace.mjs']) {
+      'device-artifact-common.mjs', 'rust-device-runtime-artifact.mjs', 'source-workspace.mjs', 'engine-source-option.mjs']) {
+      if (!(await fs.stat(path.join(scripts, name)).then(() => true, () => false))) continue;
       await fs.copyFile(path.join(scripts, name), path.join(copied, name));
     }
     // The published protocol package lives under the checkout's desktop/node_modules in a real release, and the
@@ -403,7 +406,7 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     const pinCalls = path.join(directory, 'pin-calls.jsonl');
     await fs.mkdir(path.join(root, 'scripts'), { recursive: true });
     await fs.writeFile(path.join(root, 'scripts', 'check-engine-pin.mjs'),
-      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(pinCalls)}, 'check\\n');\nif (process.env.FIXTURE_PIN_FAILS) { console.error('FIXTURE_PIN_FAILS: dependency is not a locked registry version'); process.exit(1); }\n`);
+      `import { appendFileSync, existsSync } from 'node:fs';\nappendFileSync(${JSON.stringify(pinCalls)}, 'check\\n');\nif (process.env.FIXTURE_PIN_FAILS) { console.error('FIXTURE_PIN_FAILS: dependency is not a locked registry version'); process.exit(1); }\n`);
     const pinCount = async () => (await fs.readFile(pinCalls, 'utf8').catch(() => '')).split('\n').filter(Boolean).length;
     // A compiler that must never be reached stands first on PATH.
     const unused = path.join(directory, 'unused-bin');

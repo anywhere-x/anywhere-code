@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // macOS release packaging. The Rust Engine and Device come from the npm platform packages installed under
 // the backend's node_modules (@anywhere-x/engine-<os>-<cpu> and @anywhere-x/device-<os>-<cpu>); nothing is
-// compiled here and no source tree outside this checkout is read.
+// compiled here and no source tree outside this checkout is read. The one exception is `--engine local`,
+// which first puts the pair built from the sibling engine checkout into those packages (and, with
+// `local build`, builds it) through the product's own tools/local-engine.mjs.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -18,6 +20,7 @@ import {
   nativeEngineManifestName, readEngineSource, readPackagedEngineProtocol, releaseEngineManifest,
   stageMacNativeArtifacts, validateMacNativeArtifacts,
 } from './remote-device-runtime-engine.mjs';
+import { ENGINE_SOURCE_HELP, EngineSourceArgumentError, applyEngineSource, parseEngineSource } from './engine-source-option.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let output = path.join(root, 'release');
@@ -29,11 +32,35 @@ let suppliedElectronZip;
 let rustDeviceRuntimeInput;
 // The verified identity of the caller's source package; the final App resources are compared against it.
 let rustDeviceSource;
+// Which pair the release ships: the installed npm packages, or the sibling checkout's local build.
+let engineSource = { kind: 'npm' };
 const args = process.argv.slice(2);
-const options = new Set(['--electron-zip', '--out', '--rust-device-runtime-dir', '--check-rust-device-runtime', '--check-app', '--help', '-h']);
+const options = new Set(['--electron-zip', '--out', '--rust-device-runtime-dir', '--engine', '--check-rust-device-runtime', '--check-app', '--help', '-h']);
 for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--engine') {
+    // `--engine`, `--engine npm`, `--engine local` and `--engine local build`; the choice is settled
+    // here, before anything is read, so a bad value refuses the whole run at once.
+    const rest = args.slice(i + 1).filter(value => value !== '--');
+    const following = [];
+    for (const value of rest) {
+      if (options.has(value)) break;
+      following.push(value);
+    }
+    try {
+      engineSource = parseEngineSource(following);
+    } catch (error) {
+      // A wrong value is a usage error: say which, and stop before anything is read or built.
+      if (!(error instanceof EngineSourceArgumentError)) throw error;
+      console.error(`参数错误：${error.message}`);
+      console.error(ENGINE_SOURCE_HELP);
+      process.exit(2);
+    }
+    i += following.length;
+    continue;
+  }
   if (args[i] === '--help' || args[i] === '-h') {
-    console.log('用法：./package-mac.sh [--electron-zip <官方归档>] [--rust-device-runtime-dir <Rust Linux Device 安装包目录>] [--check-rust-device-runtime] [--check-app] [--out 输出目录]\n' +
+    console.log('用法：./package-mac.sh [--engine [npm|local [build]]] [--electron-zip <官方归档>] [--rust-device-runtime-dir <Rust Linux Device 安装包目录>] [--check-rust-device-runtime] [--check-app] [--out 输出目录]\n' +
+      ENGINE_SOURCE_HELP + '\n' +
       'Engine 与 Device 取自 backend 已安装的平台包 @anywhere-x/engine-darwin-<cpu> 与 @anywhere-x/device-darwin-<cpu>，架构即本机，不交叉编译。\n' +
       '--rust-device-runtime-dir 提供已构建并配对的 Rust Linux x64 Device 安装包；省略时从已安装的 @anywhere-x/device-linux-x64 平台包生成（未安装则打包失败）。\n' +
       '--check-rust-device-runtime 只校验安装包与本构建协议的配对，未指定目录时读取 release/rust-device-runtime。\n' +
@@ -235,6 +262,10 @@ try {
   const product = path.join(snapshot, path.basename(root));
   await freezeSourceInputs(root, product, [...productPackages, 'contracts', 'shared']);
   const desktopRoot = path.join(product, 'desktop');
+  // Before the pair is read: the helper replaces the two executables inside the installed platform
+  // packages (and the digest each manifest records), or refuses with what is missing. A later `npm ci`
+  // in this run restores the published files; the pair staged below was already taken by then.
+  applyEngineSource(root, engineSource, run);
   const { native } = await stageNativeRelease(temporary);
   if (!checkAppOnly) await linuxDevicePackage(temporary, native.expectedProtocol);
 

@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/sync-browser-manual.cjs --check && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "node -e \"require('node:fs').rmSync('dist-test', { recursive: true, force: true })\" && tsc -p tsconfig.test.json && node --test \"dist-test/test/*.test.js\" && npm run test:package",
-    "test:package": "node --test test/local-package-deps.test.mjs test/local-runtime-package.test.mjs test/electron-cache.test.mjs test/remote-device-runtime.test.mjs test/rust-device-runtime.test.mjs test/windows-package.test.mjs test/locked-platform-package.test.mjs",
+    "test:package": "node --test test/local-package-deps.test.mjs test/local-runtime-package.test.mjs test/electron-cache.test.mjs test/engine-source-option.test.mjs test/remote-device-runtime.test.mjs test/rust-device-runtime.test.mjs test/windows-package.test.mjs test/locked-platform-package.test.mjs",
     "test:rust-device-runtime-real": "node --test test/rust-device-runtime.real.test.mjs",
     "test:rust-device-runtime-pack": "node --test test/rust-device-runtime.pack.test.mjs",
     "dev": "npm run build && electron .",

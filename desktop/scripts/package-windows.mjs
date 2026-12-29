@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { npmInvocation } from './npm-command.mjs';
 import { readRustDeviceArtifact, readStagedRustDeviceArtifact, resourceDirectory as rustDeviceResourceDirectory, stageRustDeviceArtifact } from './rust-device-runtime-artifact.mjs';
 import { assertSameLocalPairing } from './device-artifact-common.mjs';
+import { ENGINE_SOURCE_HELP, EngineSourceArgumentError, applyEngineSource, parseEngineSource } from './engine-source-option.mjs';
 import { nativeEngineManifestName, readEngineSource, readNativeEngineArtifacts, readPackagedEngineProtocol, releaseEngineManifest } from './remote-device-runtime-engine.mjs';
 const root=path.resolve(import.meta.dirname,'../..'),desktop=path.join(root,'desktop');
 let output=path.join(root,'release'),electronZip,expectedElectronSha,preview=false,checkRustRuntimeOnly=false;
@@ -19,11 +20,26 @@ let output=path.join(root,'release'),electronZip,expectedElectronSha,preview=fal
 let rustDeviceRuntimeInput=path.join(output,rustDeviceResourceDirectory);
 // The verified identity of the caller's source package; the final resources are compared against it.
 let rustDeviceSource;
+// Which pair the release ships: the installed npm packages, or the sibling checkout's local build.
+let engineSourceChoice = { kind: 'npm' };
 for(let i=2;i<process.argv.length;i++){
   const arg=process.argv[i];
-  if(arg==='--help'){console.log('Windows x64: package-windows.ps1 [--acceptance-preview] [--electron-zip <offline official.zip> --electron-sha256 <sha256>] [--rust-device-runtime-dir <verified Rust Linux Device package>] [--check-rust-device-runtime] [--out <directory>]\nEngine 与 Device 取自 backend 已安装的平台包 @anywhere-x/engine-win32-x64 与 @anywhere-x/device-win32-x64，不编译。\n--check-rust-device-runtime verifies the Rust Linux Device package against the declared Engine protocol.\n--rust-device-runtime-dir defaults to release/rust-device-runtime. A release package must carry it: a missing or unusable package fails before the build. Only --acceptance-preview may omit it.');process.exit(0);}
+  if(arg==='--help'){console.log('Windows x64: package-windows.ps1 [--engine [npm|local [build]]] [--acceptance-preview] [--electron-zip <offline official.zip> --electron-sha256 <sha256>] [--rust-device-runtime-dir <verified Rust Linux Device package>] [--check-rust-device-runtime] [--out <directory>]\nEngine 与 Device 取自 backend 已安装的平台包 @anywhere-x/engine-win32-x64 与 @anywhere-x/device-win32-x64，不编译。\n--check-rust-device-runtime verifies the Rust Linux Device package against the declared Engine protocol.\n--rust-device-runtime-dir defaults to release/rust-device-runtime. A release package must carry it: a missing or unusable package fails before the build. Only --acceptance-preview may omit it.');process.exit(0);}
   if(arg==='--acceptance-preview'){preview=true;continue;}
   if(arg==='--check-rust-device-runtime'){checkRustRuntimeOnly=true;continue;}
+  if(arg==='--engine'){
+    // `--engine`, `--engine npm`, `--engine local` and `--engine local build`; settled here, before
+    // anything is read, so a wrong value refuses the whole run at once.
+    const following=[];
+    for(const value of process.argv.slice(i+1)){if(value.startsWith('--'))break;following.push(value);}
+    try{engineSourceChoice=parseEngineSource(following);}
+    catch(error){
+      if(!(error instanceof EngineSourceArgumentError))throw error;
+      console.error(`参数错误：${error.message}`);console.error(ENGINE_SOURCE_HELP);process.exit(2);
+    }
+    i+=following.length;
+    continue;
+  }
   if(!process.argv[i+1]||process.argv[i+1].startsWith('--'))throw new Error('Unknown or missing Windows package argument: '+arg);
   const value=process.argv[++i];
   if(arg==='--out')output=path.resolve(value);
@@ -60,6 +76,9 @@ function npm(args,cwd=root){const call=npmInvocation(args);return run(call.file,
 async function copy(source,target){await fs.mkdir(path.dirname(target),{recursive:true});await fs.cp(source,target,{recursive:true,dereference:false,verbatimSymlinks:true,filter:file=>!file.split(path.sep).some(p=>p==='__pycache__'||p==='.DS_Store')&&!file.endsWith('.pyc')});}
 let temporary;
 try{
+  // Before the pair is read: the helper replaces the two executables inside the installed platform
+  // packages (and builds them first when asked), or refuses with what is missing.
+  applyEngineSource(root, engineSourceChoice, (command, args, cwd) => run(command, args, cwd));
   const engineSource = await readEngineSource(root);
   const expectedProtocol = engineSource.protocol;
   const { installProductionDependencies, packProductIdentity } = await import('./production-lock.mjs');

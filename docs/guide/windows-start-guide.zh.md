@@ -2,7 +2,7 @@
 
 [English](windows-start-guide.md) | 中文
 
-本指南适用于 Windows x64 上的桌面源码开发。Electron 桌面程序自行分配本机端口，启动产品后端（本机引擎由后端自己启动），再打开前端页面。
+本指南适用于 Windows x64 上的源码开发。`start.ps1` 以 Web 形态启动产品（后端和前端开发服务器，本机引擎由后端自己启动），或用 `-App` 启动 Electron 桌面程序——它自行分配本机端口，启动同一个后端，再打开前端页面。
 
 <a id="preparation"></a>
 
@@ -64,20 +64,33 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 
 `Process` 只影响当前 PowerShell 会话和继承设置的子进程。配置了 `MachinePolicy` 或 `UserPolicy` 时，组织策略优先，按组织允许的方式运行脚本。更多说明见 [PowerShell 执行策略](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)。
 
+`start.ps1` 是 `start.sh` 在 Windows 上的写法，两者接受相同的选项。
+
 ```powershell
 .\start.ps1
 ```
 
-脚本不指名任何程序。后端经 `@anywhere-x/engine` 解析引擎、经 `@anywhere-x/device` 解析设备程序，并把设备程序的位置告诉引擎。没有环境变量指名它们中的任何一个。
+打开 `http://127.0.0.1:9002`。启动器先起后端，等它报告就绪后才起前端，Ctrl+C 一起结束。后端从 `backend\node_modules` 下已安装的 `@anywhere-x` 平台包里启动本机引擎和设备程序。
+
+要启动已构建的桌面 App 而不是 Web 形态：
+
+```powershell
+.\start.ps1 -App
+```
+
+它需要上面「构建」一节的三个构建产物；缺哪个会报出产出它的命令。
+
+要运行同级 `..\anywhere-harness` 当前构建的引擎和设备，加上 `-Engine`；`-Engine build` 先构建，`-Engine restore` 换回发布版且不启动。
 
 开发数据默认放在当前用户主目录的 `~/.anywhere-code-dev`。可用 `-Data` 或 `ANYWHERE_PRODUCT_DATA_ROOT` 选择独立目录，`-Data` 优先。相对路径从产品仓库根目录解析。
 
 ```powershell
 .\start.ps1 -Data .\anywhere-dev\windows-desktop
+.\start.ps1 -App -Data .\anywhere-dev\windows-desktop
 .\start.ps1 -Help
 ```
 
-启动完成后会看到 Anywhere 窗口。点右上角 × 会隐藏窗口，不结束正在运行的会话。点击系统托盘中的 Anywhere（可能在任务栏的隐藏图标区）或再次启动 Anywhere 可恢复窗口。选择托盘菜单或「文件」菜单中的「退出 Anywhere」才会停止服务。若系统托盘不可用，关闭窗口会退出，避免应用隐藏后无法恢复。
+用 `-App` 时，启动完成后会看到 Anywhere 窗口。点右上角 × 会隐藏窗口，不结束正在运行的会话。点击系统托盘中的 Anywhere（可能在任务栏的隐藏图标区）或再次启动 Anywhere 可恢复窗口。选择托盘菜单或「文件」菜单中的「退出 Anywhere」才会停止服务。若系统托盘不可用，关闭窗口会退出，避免应用隐藏后无法恢复。
 
 <a id="windows-command-sandbox"></a>
 
@@ -100,7 +113,7 @@ Windows 的 `windows-acl-write` 是**部分写限制**，不隔离读取、凭�
 | --- | --- |
 | `running scripts is disabled on this system` | 按本指南的启动步骤核对 PowerShell 执行策略。 |
 | `Node.js was not found on PATH` 或 `Unsupported Node.js version` | 安装准备章节列出的 Node.js 版本并重开 PowerShell，确认 `node --version`。 |
-| `Missing build output` | 从产品仓库根目录执行本指南的构建命令，再启动。 |
+| `-App: missing build output` | 从产品仓库根目录执行本指南的构建命令，再启动。Web 形态不需要构建产物。 |
 | `Browser manual is stale` | 运行 `node desktop/scripts/sync-browser-manual.cjs --write`，然后重新构建桌面入口。 |
 | 找不到本机 Device | 核对同一轮构建的 `anywhere-device.exe` 是否位于引擎程序旁。 |
 | Electron 安装时报 `TypeError: fetch failed` | 检查能否访问 Electron 下载源。也可在当前 PowerShell 会话将 `ELECTRON_MIRROR` 指向可信的 Electron 镜像，再运行 `npm.cmd --prefix desktop run install:electron`。安装器仍会校验锁定版本的压缩包。 |

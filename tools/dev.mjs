@@ -49,8 +49,27 @@ function duration(name, fallback) {
   return Number(value);
 }
 
-// This same executable anchors one POSIX process group. npm may exit and its
-// descendants may close stdio, but the anchor survives until the group is killed.
+/**
+ * Signal every process that descends from `pid`, the way a POSIX process group is signalled.
+ *
+ * POSIX: the group leader's id is negated, so the whole group is reached at once. Windows has no process
+ * groups; `taskkill /T` ends the tree rooted at the pid, grandchildren included (a plain child.kill only
+ * ends the direct child and leaves its descendants holding the port). The tree is the one this launcher
+ * started, because every member descends from the anchor it spawned: an unrelated process is never in it.
+ */
+function signalTree(pid, signal) {
+  if (!pid) return;
+  if (process.platform !== "win32") {
+    process.kill(-pid, signal);
+    return;
+  }
+  // Windows has no graceful tree signal; the stop is the force-kill that reaches the whole tree.
+  const taskkill = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  taskkill.once("error", () => { /* the direct child's close is still awaited below */ });
+}
+
+// This same executable anchors one process group (POSIX) or one process tree (Windows). npm may
+// exit and its descendants may close stdio, but the anchor survives until the group is killed.
 function worker(name) {
   if (!process.send || !["backend", "frontend"].includes(name)) {
     console.error("[dev] Internal worker requires its supervisor IPC channel.");
@@ -78,7 +97,11 @@ function worker(name) {
     if (process.platform !== "win32") {
       process.kill(-process.pid, "SIGTERM");
       setTimeout(() => process.kill(-process.pid, "SIGKILL"), Math.max(1, Math.floor(duration("DEV_SHUTDOWN_TIMEOUT_MS", 3000) / 2)));
-    } else process.exit(1);
+    } else {
+      // The anchor is the tree's root: ending it here ends npm and the watcher it started.
+      signalTree(process.pid);
+      setTimeout(() => process.exit(1), Math.max(1, Math.floor(duration("DEV_SHUTDOWN_TIMEOUT_MS", 3000) / 2)));
+    }
   });
   process.send({ type: "anchored" });
 }
@@ -136,7 +159,6 @@ async function supervise() {
     readinessTimeout = duration("DEV_READY_TIMEOUT_MS", 45000);
     shutdownTimeout = duration("DEV_SHUTDOWN_TIMEOUT_MS", 3000);
     if (!Number.isInteger(backendPort) || backendPort < 1 || backendPort > 65535) throw new Error("PORT must be an integer from 1 to 65535");
-    if (process.platform === "win32") throw new Error("The Bash development launcher requires POSIX process groups");
   } catch (error) {
     console.error(`[dev] ${error.message}`);
     process.exit(2);
@@ -144,10 +166,10 @@ async function supervise() {
 
   function signalOwned(entry, signal) {
     const { child } = entry;
-    // Never address a historic PGID after the direct anchor's lifetime ended.
+    // Never address a historic group or tree root after the direct anchor's lifetime ended.
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
     try {
-      if (entry.anchored) process.kill(-child.pid, signal);
+      if (entry.anchored) signalTree(child.pid, signal);
       else child.kill("SIGKILL"); // No npm is spawned before the IPC anchor handshake.
     } catch (error) {
       if (error.code !== "ESRCH") console.error(`[dev] Could not signal owned anchor ${child.pid}: ${error.message}`);

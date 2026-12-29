@@ -88,8 +88,9 @@ test('Windows package argument parsing accepts the Rust Device directory and sti
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'desktop', 'scripts');
   await fs.mkdir(scripts, { recursive: true });
+  // `engine-source-option.mjs` is package-windows.mjs's own handling of --engine.
   for (const name of ['package-windows.mjs', 'npm-command.mjs', 'device-artifact-common.mjs',
-    'rust-device-runtime-artifact.mjs', 'remote-device-runtime-engine.mjs']) {
+    'rust-device-runtime-artifact.mjs', 'remote-device-runtime-engine.mjs', 'engine-source-option.mjs']) {
     await fs.copyFile(path.resolve(import.meta.dirname, '../scripts', name), path.join(scripts, name));
   }
   // The entry imports the published protocol package by name for the protocol version this build declares, and

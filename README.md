@@ -61,7 +61,14 @@ npm --prefix desktop ci
 .\start.ps1                # Windows
 ```
 
-Open `http://127.0.0.1:9002`. The back end starts this machine's engine itself and owns it; nothing has to be imported or configured for that.
+The two start scripts are the same launcher written twice: `./start.sh` on macOS and Linux and `.\start.ps1` on Windows take the same options, in each shell's own spelling.
+
+| Option (macOS / Linux) | Option (Windows) | Starts |
+| --- | --- | --- |
+| `--web` (default) | `-Web` (default) | The back end and the frontend development server; open `http://127.0.0.1:9002`. |
+| `--app` | `-App` | The built desktop App. Needs the back end, frontend and desktop build outputs. |
+
+The back end starts this machine's engine itself and owns it. The engine and the device program come from the npm platform packages. To run the pair currently built in the sibling `../anywhere-harness`, add `--engine` (`-Engine`); `--engine build` (`-Engine build`) builds it first, and `--engine restore` (`-Engine restore`) puts the published pair back. Nothing has to be imported or configured for that.
 
 Development data lives under `~/.anywhere-code-dev` by default, separate from the packaged app's `~/.anywhere-code`. Configuration is listed in [.env.example](.env.example) and [config/product-dev.yaml](config/product-dev.yaml).
 

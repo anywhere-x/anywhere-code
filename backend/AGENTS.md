@@ -4,7 +4,7 @@
 
 ## 启动形态与数据路径
 
-- 只有一种引擎形态：后端始终自己启动本机引擎，没有开关，也不默认连接远端引擎。可执行文件由 `services/engine/executable.ts` 的 `resolveEngineExecutable()` 解析——打包 App 用 `<产品根>/engine/bin`，开发检出经入口包 `@anywhere-x/engine` 取已安装的引擎平台包；本机设备由 `localDeviceExecutable()` 以同样顺序解析，开发检出经入口包 `@anywhere-x/device` 取设备自己的平台包 `@anywhere-x/device-<os>-<cpu>`（引擎平台包只带引擎，产品把解析到的设备路径经部署配置 `server.local_runtime.device_executable` 告诉引擎）。没有任何环境变量指名引擎或设备程序。
+- 只有一种引擎形态：后端始终自己启动本机引擎，没有开关，也不默认连接远端引擎。可执行文件由 `services/engine/executable.ts` 的 `resolveEngineExecutable()` 解析——打包 App 用 `<产品根>/engine/bin`，开发检出经入口包 `@anywhere-x/engine` 取已安装的引擎平台包；本机设备由 `localDeviceExecutable()` 以同样顺序解析，开发检出经入口包 `@anywhere-x/device` 取设备自己的平台包 `@anywhere-x/device-<os>-<cpu>`（引擎平台包只带引擎，产品把解析到的设备路径经部署配置 `server.local_runtime.device_executable` 告诉引擎）。没有任何环境变量指名引擎或设备程序。开发时要用同级 `../anywhere-harness` 当前构建的引擎和设备，用仓库根的 `./start.sh --engine`（先构建再拷用 `--engine build`，换回发布版用 `--engine restore`）：它在应用启动前把那一对可执行文件拷进 `backend/node_modules/@anywhere-x/` 已安装的平台包并改写清单里的摘要，应用的解析逻辑不变、也不知道文件被换过；引擎和设备成对替换，缺一个就拒绝启动。
 - 引擎地址由 `startEngine()` 返回（端口自选），经 `setRuntimeEngineUrl()` 写回进程内配置；`connection.ts` 的 `engineBaseUrl()` 每次现读。引擎是后端的子进程，由 `services/engine/runtime.ts` 监督：意外退出先立即重启，之后指数退避（封顶 30s）且不限次数，期间 `/api/health` 报 `engine.state=degraded`，就绪后回到 `healthy`；正常停机不计故障。因为端口会变，每次启动都要重新写回地址。桌面壳只启动后端，不再启动引擎。
 - 引擎数据根固定为 `<产品数据根>/engine/`（SQLite 库、锁、临时配置都在里面，重启数据还在）；退出钩子先停引擎（SIGTERM 优雅退出）再关产品库，顺序不得反。
 - 仓库根 `start.sh` 是一键启动入口：`./start.sh --data <路径>` 把产品（`product.db`）、引擎（`engine/`）、本机设备（`devices/local/`）全部统一到该路径下；不给 `--data` 默认当前用户主目录下的 `~/.anywhere-code-dev`。直接后端无显式根时始终使用 `~/.anywhere-code-dev`，`NODE_ENV=production` 不改变数据根或使其读取 App 配置。源码 Electron 显式传入开发 profile；只有打包 App 默认选择 `~/.anywhere-code` 并显式传给后端。相对数据路径从仓库根解析，目录由应用创建，不删除已有数据来排错。
