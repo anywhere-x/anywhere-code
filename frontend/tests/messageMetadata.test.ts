@@ -49,3 +49,36 @@ test("inbox → 未读节点/撤回稿及 timeline 两类消息保留外层 meta
     assert.equal("metadata" in absent, false);
   }
 });
+
+test("聊天请求的模型和思考档位成对：都带或都不带；只带其一时整体不发送并沿用会话", async () => {
+  adoptUserScope("pair-owner");
+  (globalThis as any).window = { location: { origin: "http://localhost:9001" } };
+  const realFetch = globalThis.fetch, realError = console.error;
+  const bodies: any[] = [], reported: unknown[] = [];
+  globalThis.fetch = (async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ status: "accepted" }), { status: 200 });
+  }) as typeof fetch;
+  console.error = (...args: unknown[]) => { reported.push(args); };
+  try {
+    const { sessions } = await import("../src/api");
+    // The keys the request actually carries: a half must be absent, not present as undefined.
+    const pick = (body: any) => Object.fromEntries(["model_id", "thinking"].filter(key => key in body).map(key => [key, body[key]]));
+    // Both: the pair is sent exactly as named.
+    await sessions.chat("s", { request_id: "both", content: "body" }, { model_id: "m1", thinking: "high" });
+    assert.deepEqual(pick(bodies[0]), { model_id: "m1", thinking: "high" });
+    // Neither: the session keeps the pair it last ran on, so the request names no half.
+    await sessions.chat("s", { request_id: "neither", content: "body" }, {});
+    assert.deepEqual(pick(bodies[1]), {});
+    // One without the other is a caller's defect. The request still names neither — the product refuses a half,
+    // and no half is invented here — and the defect is reported rather than swallowed.
+    await sessions.chat("s", { request_id: "model-only", content: "body" }, { model_id: "m1" });
+    assert.deepEqual(pick(bodies[2]), {});
+    await sessions.chat("s", { request_id: "tier-only", content: "body" }, { thinking: "high" });
+    assert.deepEqual(pick(bodies[3]), {});
+    // An empty string is not a named half.
+    await sessions.chat("s", { request_id: "blank", content: "body" }, { model_id: "m1", thinking: "" });
+    assert.deepEqual(pick(bodies[4]), {});
+    assert.equal(reported.length, 3);
+  } finally { globalThis.fetch = realFetch; console.error = realError; }
+});
