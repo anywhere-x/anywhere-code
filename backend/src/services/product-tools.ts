@@ -160,8 +160,12 @@ function fieldHelp(key: string, field: CommandDeclaration["inputSchema"]["proper
   let hint = "";
   if (field.enum) hint = field.enum.join("|");
   else {
+    const parts: string[] = [];
+    // A field that must be written `model:tier` says so on the line: the format is not guessable from the type.
+    if (/\bmodel:tier\b/.test(field.description ?? "")) parts.push("model:tier");
     const source = SOURCE.exec(field.description ?? "")?.[1];
-    if (source) hint = `from ${source}`;
+    if (source) parts.push(`from ${source}`);
+    hint = parts.join(", ");
   }
   const type = field.enum ? "string" : field.type ?? "string";
   return `${key}${required ? "" : "?"}:${type}${hint ? `(${hint})` : ""}`;

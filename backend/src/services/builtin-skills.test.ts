@@ -177,12 +177,25 @@ describe("ensureBuiltinSkillsMaterialized", () => {
         // call from this line, so it must not drift from what the command accepts.
         const line = advertised.description.split("\n").find(text => text.startsWith(`${input.command} {`))!;
         const inside = line.slice(line.indexOf("{") + 1, line.indexOf("}"));
-        // A command without fields shows "{}".
-        const spelled = new Map((inside ? inside.split(", ") : []).map(item => {
-          const head = item.slice(0, item.indexOf(":"));
-          const hintAt = item.indexOf("(");
-          const end = hintAt === -1 ? item.length : hintAt;
-          return [head.replace(/\?$/, ""), { optional: head.endsWith("?"), type: item.slice(head.length + 1, end), hint: hintAt === -1 ? "" : item.slice(hintAt) }];
+        // A command without fields shows "{}". Fields are separated by ", " outside parentheses: a hint in
+        // parentheses may itself contain a comma and a colon, as in (model:tier, from list_models).
+        const items: string[] = [];
+        let depth = 0, current = "";
+        for (const ch of inside) {
+          if (ch === "(") depth++;
+          if (ch === ")") depth--;
+          if (ch === "," && depth === 0) { items.push(current); current = ""; continue; }
+          current += ch;
+        }
+        if (current.trim()) items.push(current);
+        const spelled = new Map(items.map(item => {
+          // Split on the first colon: the hint in parentheses may itself contain one, as in (model:tier, …).
+          const colon = item.trim().indexOf(":");
+          const text = item.trim();
+          const hintAt = text.indexOf("(");
+          const end = hintAt === -1 ? text.length : hintAt;
+          const head = text.slice(0, colon);
+          return [head.replace(/\?$/, ""), { optional: head.endsWith("?"), type: text.slice(colon + 1, end), hint: hintAt === -1 ? "" : text.slice(hintAt) }];
         }));
         const properties = tool.inputSchema.properties as Record<string, { type?: string; enum?: string[] }>;
         expect([...spelled.keys()].sort(), input.command).toEqual(Object.keys(properties).sort());
