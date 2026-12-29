@@ -222,7 +222,8 @@ import { captureSessionMutationScope, applyRemovedSessionReferences, applySessio
 import { captureProjectScope, selectedProjectScope, selectedProjectScopeKey, type ProjectScopeCapture } from "../../services/projectScope";
 import { onUserScopeReset } from "../../utils/userScope";
 import { loadExpandedGroups, saveExpandedGroups } from "../../utils/persistedSidebar";
-import { resolveBatchUpdateOutcome, batchFailureMessage } from "../../utils/batchResults";
+import { resolveBatchUpdateOutcome, batchFailureMessage, mergeSessionResourceCleanup, partitionArchiveBlocked } from "../../utils/batchResults";
+import { archiveBlockedMessage, archiveWithConsent } from "../../utils/archiveConsent";
 import { ElMessage, ElMessageBox } from "element-plus/es/components/index.mjs";
 import {
   Plus, Search, Folder, FolderAdd, Edit, MoreFilled, FolderRemove, Setting, MagicStick,
@@ -614,9 +615,20 @@ async function onUngroupedCommand(cmd: string, sessions: api.SessionItem[]) {
       { type: "warning", confirmButtonText: t("sidebar.archive"), cancelButtonText: t("common.cancel") },
     );
     if (!current()) return;
-    const result = await api.sessions.batchUpdate(ids, { archived: 1 });
+    // The first request only checks every session. Those the engine refused because they still have
+    // work are asked about once; only the confirmed ones are sent again with the wind-down.
+    const first = await api.sessions.batchUpdate(ids, { archived: 1 });
     if (!current()) return;
-    const { updated, failed, resource_cleanup } = resolveBatchUpdateOutcome(result, ids, true);
+    const checked = resolveBatchUpdateOutcome(first, ids, true);
+    const { running } = partitionArchiveBlocked(checked.failed);
+    const retry = running.length && await confirmStopAndArchive(running) ? running : [];
+    if (!current()) return;
+    const result = retry.length ? await api.sessions.batchUpdate(retry, { archived: 1, force: true }) : first;
+    if (!current()) return;
+    const confirmed = retry.length ? resolveBatchUpdateOutcome(result, retry, true) : undefined;
+    const updated = [...checked.updated, ...(confirmed?.updated ?? [])];
+    const failed = [...checked.failed.filter(item => !retry.includes(item.id)), ...(confirmed?.failed ?? [])];
+    const resource_cleanup = mergeSessionResourceCleanup([checked.resource_cleanup, confirmed?.resource_cleanup]);
     const offers = failed.flatMap(({ id, removal_confirmation_id }) => removal_confirmation_id ? [{ id, removal_confirmation_id }] : []);
     if (failed.length > offers.length) console.warn("Archive not confirmed for some sessions", failed.length - offers.length);
     if (updated.length) {
@@ -640,13 +652,36 @@ async function onUngroupedCommand(cmd: string, sessions: api.SessionItem[]) {
   }
 }
 
+/** Ask once whether to stop what is still running in the given sessions and archive them. */
+async function confirmStopAndArchive(blocked: string[]): Promise<boolean> {
+  if (!blocked.length) return false;
+  try {
+    await ElMessageBox.confirm(t("sidebar.archiveBlockedMessage", { work: t("sidebar.archiveBlocked.count", { n: blocked.length }) }),
+      t("sidebar.archiveBlockedTitle"), { type: "warning", confirmButtonText: t("sidebar.archiveBlockedConfirm"), cancelButtonText: t("common.cancel") });
+    return true;
+  } catch { return false; }
+}
+
 async function archiveSession(session: api.SessionItem) {
   if (pendingArchives.value.has(session.id) || archivingGroup.value) return;
   const { current } = captureSessionMutationScope();
   pendingArchives.value.add(session.id);
   try {
-    await store.updateSession(session.id, { archived: 1 });
-    if (current()) showArchiveNotice([session.id]);
+    // The first request only checks. A session that still has work is archived only after the user
+    // confirms stopping it; the message names what the engine said is still pending.
+    const consent = await archiveWithConsent({
+      check: () => store.updateSession(session.id, { archived: 1 }),
+      force: () => store.updateSession(session.id, { archived: 1, force: true }),
+      confirm: async details => {
+        try {
+          await ElMessageBox.confirm(archiveBlockedMessage(details), t("sidebar.archiveBlockedTitle"),
+            { type: "warning", confirmButtonText: t("sidebar.archiveBlockedConfirm"), cancelButtonText: t("common.cancel") });
+          return current();
+        } catch { return false; }
+      },
+      alive: current,
+    });
+    if (consent.outcome === "archived" && current()) showArchiveNotice([session.id]);
   } catch (error) {
     if (!current()) return;
     if (error instanceof api.ApiError && error.removalConfirmationId) {
