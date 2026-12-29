@@ -4,6 +4,7 @@
       <header class="question-header">
         <ChatIcon name="ask-user" />
         <h3>{{ titleOf(item) }}</h3>
+        <span v-if="remainingOf(item)" class="question-deadline" :class="{ expired: isExpired(item) }">{{ remainingOf(item) }}</span>
         <nav v-if="(payloadOf(item)?.questions.length ?? 0) > 1" class="question-navigation" :aria-label="$t('chat.question.panelAria')">
           <button type="button" :aria-label="questionLabel(item, -1)" :disabled="busy[item.blockId] || indexOf(item) === 0" @click="move(item, -1)">‹</button>
           <span aria-live="polite">{{ indexOf(item) + 1 }} / {{ payloadOf(item)!.questions.length }}</span>
@@ -11,11 +12,11 @@
         </nav>
         <slot v-if="item === questions[0]" name="header-actions" />
       </header>
-      <EnvironmentForm v-if="environmentForm(item.blockPayload)" :request="environmentForm(item.blockPayload)!"
+      <EnvironmentForm v-if="environmentForm(item.blockPayload)" :request="environmentForm(item.blockPayload)!" :expired="isExpired(item)"
         :save="values => onEnvironment(item.blockId, values)" :cancel="() => onAnswer(item.blockId, '', 'cancelled', item.agentId)" />
       <div v-else :id="`question-fields-${item.blockId}`" class="question-details">
         <div class="question-fields">
-          <fieldset v-if="currentQuestion(item)" :id="`question-current-${item.blockId}`" :key="currentQuestion(item)!.id" tabindex="-1" :disabled="busy[item.blockId] || submitted[item.blockId]">
+          <fieldset v-if="currentQuestion(item)" :id="`question-current-${item.blockId}`" :key="currentQuestion(item)!.id" tabindex="-1" :disabled="locked(item)">
             <legend><span class="question-title">{{ currentQuestion(item)!.title }}</span><span class="question-type">{{ $t(`chat.question.type.${currentQuestion(item)!.type}`) }}</span></legend>
             <div v-if="currentQuestion(item)!.options?.length" class="question-options">
               <label v-for="(option, optionIndex) in currentQuestion(item)!.options" :key="option" class="question-option" :class="{ selected: selected(item.blockId, currentQuestion(item)!.id, option) }">
@@ -44,9 +45,9 @@
         <p v-if="errors[item.blockId]" class="question-error" role="alert">{{ errors[item.blockId] }}</p>
         <footer class="question-actions">
           <span class="question-progress">{{ $t('chat.pendingRequests.progress', { answered: answeredCount(item), total: payloadOf(item)?.questions.length ?? 0 }) }}</span>
-          <button type="button" :disabled="busy[item.blockId] || submitted[item.blockId]" @click="finish(item, true)">{{ $t('chat.question.stateCancelled') }}</button>
-          <button v-if="currentQuestion(item) && !isLast(item)" type="button" class="question-submit" :aria-label="questionLabel(item, 1)" :disabled="!questionComplete(item, currentQuestion(item)!) || busy[item.blockId] || submitted[item.blockId]" @click="move(item, 1)">→</button>
-          <button v-else-if="payloadOf(item)" type="button" class="question-submit" :disabled="!complete(item) || busy[item.blockId] || submitted[item.blockId]" @click="finish(item, false)">{{ submitted[item.blockId] ? $t('chat.question.submitted') : busy[item.blockId] ? $t('chat.question.submitting') : $t('chat.question.submit') }}</button>
+          <button type="button" :disabled="locked(item)" @click="finish(item, true)">{{ $t('chat.question.stateCancelled') }}</button>
+          <button v-if="currentQuestion(item) && !isLast(item)" type="button" class="question-submit" :aria-label="questionLabel(item, 1)" :disabled="!questionComplete(item, currentQuestion(item)!) || locked(item)" @click="move(item, 1)">→</button>
+          <button v-else-if="payloadOf(item)" type="button" class="question-submit" :disabled="!complete(item) || locked(item)" @click="finish(item, false)">{{ submitted[item.blockId] ? $t('chat.question.submitted') : busy[item.blockId] ? $t('chat.question.submitting') : $t('chat.question.submit') }}</button>
         </footer>
       </div>
     </article>
@@ -54,11 +55,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import type { PendingView } from "../../services/timeline/viewTypes";
 import type { ProductQuestionItem } from "../../../../contracts/product-tools";
 import EnvironmentForm from "./EnvironmentForm.vue";
 import { environmentForm, parseQuestionPayload, serializeQuestionAnswers } from "./questionPayload";
+import { TIMED_OUT, deadlineLabel, isDeadlineExpired } from "./pendingDeadline";
+import { serverNow } from "../../utils/serverClock";
 import { t } from "../../composables/useLocale";
 import ChatIcon from "./ChatIcon.vue";
 
@@ -77,6 +80,23 @@ const submitted = reactive<Record<string, boolean>>({});
 const errors = reactive<Record<string, string>>({});
 const indices = reactive<Record<string, number>>({});
 const payloadOf = (item: PendingView) => parseQuestionPayload(item.blockPayload);
+
+/**
+ * A question waits ten minutes: the product opens it with a deadline (engine TL-10) and the engine closes
+ * it the moment that passes, so an answer from then on is refused. The panel shows how long is left and
+ * stops taking a submission at the deadline. The deadline is on the engine's clock, hence `serverNow`.
+ */
+const nowSec = ref(Math.floor(serverNow() / 1000));
+let ticker: ReturnType<typeof setInterval> | null = null;
+onMounted(() => { ticker = setInterval(() => { nowSec.value = Math.floor(serverNow() / 1000); }, 1000); });
+onUnmounted(() => { if (ticker) clearInterval(ticker); });
+const isExpired = (item: PendingView) => isDeadlineExpired(item.deadline, nowSec.value);
+const remainingOf = (item: PendingView) => {
+  const label = deadlineLabel(item.deadline, nowSec.value);
+  return label === TIMED_OUT ? t("chat.question.stateTimedOut") : label;
+};
+/** Everything that submits is locked while busy, already sent, or past its deadline. */
+const locked = (item: PendingView) => busy[item.blockId] || submitted[item.blockId] || isExpired(item);
 function titleOf(item: PendingView) {
   const form = environmentForm(item.blockPayload);
   if (form) return form.scope === "public" ? t("settings.deviceEnv.publicTitle") : t("settings.deviceEnv.deviceTitle", { name: form.device_id });
@@ -154,7 +174,7 @@ watch(questions, items => {
   }
 });
 async function finish(item: PendingView, cancelled: boolean): Promise<void> {
-  if (busy[item.blockId] || submitted[item.blockId] || !cancelled && !complete(item)) return;
+  if (locked(item) || !cancelled && !complete(item)) return;
   const payload = payloadOf(item);
   const answer = !cancelled && payload ? serializeQuestionAnswers(payload, Object.fromEntries(
     payload.questions.map(question => [question.id, submittedAnswerOf(item.blockId, question)]),
@@ -177,6 +197,8 @@ async function finish(item: PendingView, cancelled: boolean): Promise<void> {
 .question-header { display: flex; flex: none; align-items: center; gap: 8px; padding: 14px 16px 8px; color: var(--color-text-secondary); }
 .question-header > .chat-icon { width: 16px; height: 16px; flex: none; }
 h3 { flex: 1; min-width: 0; margin: 0; font-size: inherit; font-weight: 500; overflow-wrap: anywhere; }
+.question-deadline { flex: none; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; color: var(--color-text-tertiary); white-space: nowrap; }
+.question-deadline.expired { color: var(--color-error, #c0504d); }
 .question-navigation { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .question-header button { padding: 0; width: 28px; min-height: 28px; border: 0; border-radius: 6px; font-size: 20px; }
 .question-navigation span { font-size: var(--font-size-xs); }

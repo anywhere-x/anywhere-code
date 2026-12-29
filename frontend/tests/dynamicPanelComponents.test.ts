@@ -25,6 +25,10 @@ import * as subagentView from "../src/components/chat/subagentView";
 import * as subagentDisplay from "../src/utils/subagentDisplay";
 import * as agentAvatar from "../src/utils/agentAvatar";
 const { defaultAgentAvatar } = agentAvatar;
+import { AVATAR_ICONS } from "../src/assets/icons/avatar";
+/** The real icon bodies, read from the shipped files the way `bodies.ts` imports them. */
+const avatarIconBodies: Record<string, string> = Object.fromEntries(
+  AVATAR_ICONS.map(icon => [icon, readFileSync(new URL(`../src/assets/icons/avatar/${icon}.svg`, import.meta.url), "utf8").trim()]));
 import * as modelConfig from "../src/utils/modelConfig";
 import * as permissionGroup from "../src/utils/permissionGroup";
 import * as sessionProcessContext from "../src/components/chat/sessionProcessContext";
@@ -399,7 +403,8 @@ function childPending(overrides: Partial<PendingView> = {}): PendingView {
 }
 /** `avatar` 是升级前目录项上的手选值，解析必须忽略它：头像只由 name 哈希决定。 */
 type SubagentDefinition = { state_key: string; name: string; label: string; avatar: AgentAvatarConfig };
-const shapeOf = (name: string) => defaultAgentAvatar(name).shape;
+/** The icon a name resolves to, as the real icon file's markup — what the user actually sees drawn. */
+const iconBodyOf = (name: string) => avatarIconBodies[defaultAgentAvatar(name).icon];
 function subagentComponents() {
   const definitions = Vue.ref<SubagentDefinition[]>([
     { state_key: "worker", name: "worker", label: "工作定义", avatar: { shape: "star", color: "blue" } },
@@ -423,14 +428,10 @@ function subagentComponents() {
         props.editIntent ? [Vue.h("button", { "aria-label": locale.t("chat.message.editAndResend") })] : []);
     },
   });
-  // Observe the real AgentAvatar's state mapping and animation gate without starting an SVG animator.
-  const character = Vue.defineComponent({
-    inheritAttrs: false, props: ["state", "animated", "shape", "color"],
-    setup: props => () => Vue.h("svg", { role: "img", "aria-label": `头像 ${props.state}`,
-      "data-animated": props.animated, "data-shape": props.shape, "data-color": props.color }),
-  });
+  // The real AgentAvatar: it renders one role="img" element carrying the state, the animation gate and the icon body.
   const avatar = compile("../src/components/common/AgentAvatar.vue", {
-    "./IdleCharacter.vue": character, "../../caches/resources": resources, "../../utils/agentAvatar": agentAvatar,
+    "../../caches/resources": resources, "../../utils/agentAvatar": agentAvatar,
+    "../../assets/icons/avatar/bodies": { AVATAR_ICON_BODIES: avatarIconBodies }, "../../composables/useLocale": locale,
   });
   const chatIcon = Vue.defineComponent({ props: ["name"], setup: props => () => Vue.h("i", { "data-icon": props.name }) });
   const statusIcons = Object.fromEntries(["Lock", "Warning"].map(name => [name,
@@ -479,11 +480,25 @@ function directoryDetail(root: Host): subagentView.SubagentInfo {
   assert.ok(output, "应展示选中的子代理详情");
   return JSON.parse(text(output));
 }
+/** What the real AgentAvatar announces and draws: one role="img" labelled with the icon's name.
+ *  The icon carries no state any more, so this reads identity only; state is asserted on the stop control,
+ *  the waiting marker and the title, which the same cases check. */
 function avatarReadout(root: Host) {
   const avatar = all(root, node => node.props.role === "img");
   assert.equal(avatar.length, 1, "详情只有当前 child 的一个头像");
-  return avatar[0].props;
+  return { "aria-label": String(avatar[0].props["aria-label"]), "data-icon-body": iconBody(avatar[0]) };
 }
+/** The icon markup the badge hands to `v-html` on its icon layer: this test renderer records innerHTML as a prop
+ *  instead of parsing it, and that prop is exactly what the browser would be given. */
+function iconBody(node: Host): string {
+  const group = all(node, child => /\bagent-avatar-icon\b/.test(String(child.props.class ?? "")));
+  assert.equal(group.length, 1, "头像里恰有一个图标层");
+  return String(group[0].props.innerHTML ?? "").trim();
+}
+/** The label the real component builds for a definition name and a state. */
+/** The label the real component builds for a definition name: the icon's name, nothing else. */
+const avatarLabel = (name: string) => locale.t(`avatar.icon.${defaultAgentAvatar(name).icon}`);
+
 function stopControl(root: Host) {
   const control = all(root, node => node.tag === "button" && [locale.t("chat.subagent.stopAgent"), locale.t("chat.subagent.notRunning")].includes(node.props["aria-label"]))[0];
   assert.ok(control, "真实状态栏必须展示停止能力");
@@ -647,8 +662,8 @@ test("恢复的 child 在当前目录迟到时不显示猜测头像，自己的�
   assert.equal(all(panel.root, node => node.props.role === "img").length, 0, "目录未确认时不展示默认或旧入口头像");
   assert.ok(text(panel.root).includes("current child completed")); assert.equal(stopControl(panel.root).props.disabled, true);
   panel.props.finishedSubagents = [finishedSubagent({ agentName: "reviewer" })]; await flush();
-  assert.ok(text(panel.root).includes("审核定义")); assert.equal(avatarReadout(panel.root)["data-shape"], shapeOf("reviewer"));
-  assert.equal(avatarReadout(panel.root)["aria-label"], "头像 finished"); assert.equal(avatarReadout(panel.root)["data-animated"], false);
+  assert.ok(text(panel.root).includes("审核定义")); assert.equal(avatarReadout(panel.root)["data-icon-body"], iconBodyOf("reviewer"));
+  assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("reviewer"));
   assert.deepEqual(components.timelineMounts, [JSON.stringify(["late-directory", "child"])]);
   panel.unmount();
 });
@@ -660,21 +675,21 @@ test("真实 Dock/Detail 的同 child 目录与定义更新自动刷新标签头
   await flush();
   assert.ok(text(panel.root).includes("child own title")); assert.ok(!text(panel.root).includes("running task"));
   assert.ok(text(panel.root).includes("工作定义"));
-  assert.equal(avatarReadout(panel.root)["data-shape"], shapeOf("worker"));
-  assert.equal(avatarReadout(panel.root)["data-animated"], true);
+  assert.equal(avatarReadout(panel.root)["data-icon-body"], iconBodyOf("worker"));
+
   components.definitions.value[0] = { state_key: "worker", name: "worker", label: "重命名工作定义", avatar: { shape: "flower", color: "pink" } };
   await flush();
   assert.ok(text(panel.root).includes("重命名工作定义"), "标签随目录更新");
   // 头像只由 name 哈希决定：改 label 或残留的 avatar 都不改变外观。
-  assert.equal(avatarReadout(panel.root)["data-shape"], shapeOf("worker"), "名称不变，头像不变");
+  assert.equal(avatarReadout(panel.root)["data-icon-body"], iconBodyOf("worker"), "名称不变，头像不变");
   panel.props.activeSubagents = []; panel.props.finishedSubagents = [finishedSubagent({ agentName: "reviewer" })];
   snapshot.agent.value = childAgent({ status: "idle", lastTitle: "child completed title", lastOutcome: "completed" });
   await flush();
   assert.ok(text(panel.root).includes("审核定义")); assert.ok(!text(panel.root).includes("重命名工作定义"));
   assert.ok(text(panel.root).includes("child completed title")); assert.ok(!text(panel.root).includes("finished task"));
-  assert.equal(avatarReadout(panel.root)["data-shape"], shapeOf("reviewer"));
-  assert.equal(avatarReadout(panel.root)["aria-label"], "头像 finished");
-  assert.equal(avatarReadout(panel.root)["data-animated"], false); assert.equal(stopControl(panel.root).props.disabled, true);
+  assert.equal(avatarReadout(panel.root)["data-icon-body"], iconBodyOf("reviewer"));
+  assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("reviewer"));
+  assert.equal(stopControl(panel.root).props.disabled, true);
   assert.deepEqual(components.timelineMounts, [JSON.stringify(["live-detail", "child"])], "目录状态变化保留已挂载的 child timeline");
   panel.unmount();
 });
@@ -792,7 +807,7 @@ test("真实组件的 focus-change 交给 useWorkbenchPanels 保存，A→B→A 
   panel.unmount();
 });
 
-for (const [outcome, expected] of [[null, "idle"], ["completed", "finished"], ["failed", "failed"], ["interrupted", "sleeping"]] as const) {
+for (const [outcome, expected] of [[null, "idle"], ["completed", "finished"], ["failed", "failed"], ["interrupted", "stopped"]] as const) {
   test(`旧入口 running，真实详情以 child 自身 idle/${outcome ?? "无结果"} 的标题、头像与停止能力为准`, async () => {
     const components = subagentComponents(), snapshot = components.source("own-status", "child"), stops: string[] = [];
     snapshot.agent.value = childAgent({ status: "idle", lastOutcome: outcome, lastTitle: `own ${outcome ?? "idle"} title` });
@@ -800,8 +815,9 @@ for (const [outcome, expected] of [[null, "idle"], ["completed", "finished"], ["
     const panel = mount(components.detail, { sessionId: "own-status", childAgentId: "child", subagent: { ...subagentView.toSubagentInfo(running), awaitsProduct: true }, onStop: (id: string) => stops.push(id) });
     await flush();
     assert.ok(text(panel.root).includes(`own ${outcome ?? "idle"} title`)); assert.ok(!text(panel.root).includes("running task"));
-    assert.equal(avatarReadout(panel.root)["aria-label"], `头像 ${expected}`);
-    assert.equal(avatarReadout(panel.root)["data-animated"], false); assert.equal(stopControl(panel.root).props.disabled, true);
+    // 图标按入口的定义名 "worker" 取；状态才是 child 自己的。
+    assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"), "无障碍名称报出入口定义的图标");
+    assert.equal(stopControl(panel.root).props.disabled, true);
     assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct"))); assert.deepEqual(stops, []);
     snapshot.agent.value = childAgent({ status: "idle", lastOutcome: outcome, lastTitle: null }); await flush();
     assert.ok(text(panel.root).includes(locale.t("chat.subagent.taskFallbackLabel")), "已加载 child 的空标题也不能借用旧入口标题");
@@ -815,23 +831,23 @@ test("真实详情的 machine suspend 仍工作，只有自身 product pending �
   snapshot.agent.value = childAgent({ suspended: true });
   const panel = mount(components.detail, { sessionId: "own-pending", childAgentId: "child", subagent: { ...subagentView.toSubagentInfo(running), awaitsProduct: true }, onStop: (id: string) => stops.push(id) });
   await flush();
-  assert.equal(avatarReadout(panel.root)["aria-label"], "头像 working"); assert.equal(avatarReadout(panel.root)["data-animated"], true);
+  assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"));
   assert.equal(stopControl(panel.root).props.disabled, false); assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct")));
   for (const pending of [childPending({ agentId: "other-child" }), childPending({ agentId: null }), childPending({ blockKind: "automatic" })]) {
     snapshot.pending.value = [pending]; await flush();
-    assert.equal(avatarReadout(panel.root)["aria-label"], "头像 working"); assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct")));
+    assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker")); assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct")));
   }
   panel.props.subagent = { ...subagentView.toSubagentInfo(running), awaitsProduct: false };
   for (const pending of [childPending({ kind: "approval" }), childPending()]) {
     snapshot.pending.value = [pending]; await flush();
-    assert.equal(avatarReadout(panel.root)["aria-label"], "头像 waiting"); assert.equal(avatarReadout(panel.root)["data-animated"], false);
+    assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"));
     assert.ok(text(panel.root).includes(locale.t("chat.subagent.awaitingProduct"))); assert.equal(stopControl(panel.root).props.disabled, false);
   }
   stopControl(panel.root).props.onClick(); await flush(); assert.deepEqual(stops, ["child"]);
   panel.props.stopPending = true; await flush(); assert.equal(stopControl(panel.root).props.disabled, true);
   stopControl(panel.root).props.onClick(); await flush(); assert.deepEqual(stops, ["child"], "停止在途不重复发送");
   panel.props.stopPending = false; snapshot.pending.value = []; await flush();
-  assert.equal(avatarReadout(panel.root)["aria-label"], "头像 working"); assert.equal(avatarReadout(panel.root)["data-animated"], true);
+  assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"));
   assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct")));
   panel.unmount();
 });
@@ -845,19 +861,19 @@ for (const entryStatus of ["running", "unknown"] as const) {
     if (entryStatus === "unknown") {
       assert.equal(all(panel.root, node => node.props.role === "img").length, 0, "目录未知时只显示静止占位，不猜测头像定义");
     } else {
-      assert.equal(avatarReadout(panel.root)["aria-label"], "头像 idle"); assert.equal(avatarReadout(panel.root)["data-animated"], false);
+      assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"));
     }
     assert.equal(stopControl(panel.root).props.disabled, true); assert.ok(!text(panel.root).includes(locale.t("chat.subagent.awaitingProduct")));
     if (entryStatus === "unknown") {
       panel.props.subagent = { ...subagentView.toSubagentInfo(running), agentName: "reviewer" }; await flush();
-      assert.equal(avatarReadout(panel.root)["data-shape"], shapeOf("reviewer"), "目录确认后显示当前定义的名称哈希头像");
-      assert.equal(avatarReadout(panel.root)["aria-label"], "头像 idle"); assert.equal(avatarReadout(panel.root)["data-animated"], false);
+      assert.equal(avatarReadout(panel.root)["data-icon-body"], iconBodyOf("reviewer"), "目录确认后显示当前定义的名称哈希头像");
+      assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("reviewer"));
       assert.equal(stopControl(panel.root).props.disabled, true, "目录已确认仍不能借用入口 running 解锁停止");
     }
     snapshot.loading.value = false; snapshot.agent.value = childAgent({ status: "idle", lastOutcome: "completed", lastTitle: "loaded child title" });
     await flush();
-    assert.ok(text(panel.root).includes("loaded child title")); assert.equal(avatarReadout(panel.root)["aria-label"], "头像 finished");
-    assert.equal(avatarReadout(panel.root)["data-animated"], false); assert.equal(stopControl(panel.root).props.disabled, true);
+    assert.ok(text(panel.root).includes("loaded child title")); assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel(entryStatus === "unknown" ? "reviewer" : "worker"));
+    assert.equal(stopControl(panel.root).props.disabled, true);
     panel.unmount();
   });
 }
@@ -867,7 +883,7 @@ test("没有 child timeline 的详情保留目录 fallback 标题与结果，未
   const panel = mount(components.detail, { subagent: subagentView.finishedToSubagentInfo(finishedSubagent()) });
   await flush();
   assert.ok(text(panel.root).includes("finished task")); assert.ok(text(panel.root).includes("finished reply"));
-  assert.equal(avatarReadout(panel.root)["aria-label"], "头像 idle"); assert.equal(avatarReadout(panel.root)["data-animated"], false);
+  assert.equal(avatarReadout(panel.root)["aria-label"], avatarLabel("worker"));
   assert.deepEqual(components.timelineMounts, []);
   panel.unmount();
 });

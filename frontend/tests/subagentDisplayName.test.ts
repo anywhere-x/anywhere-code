@@ -10,8 +10,8 @@ const worker = { name: "worker", state_key: "builtin/worker", source: "builtin",
 const reviewer = { name: "reviewer", state_key: "product/reviewer", source: "local", label: "代码审查员" };
 const reviewerPicked = { ...reviewer, avatar: { shape: "star", color: "red" as const } };
 
-const sameAvatar = (a: { shape: string; color: string }, b: { shape: string; color: string }) =>
-  a.shape === b.shape && a.color === b.color;
+const sameAvatar = (a: { icon: string; color: string }, b: { icon: string; color: string }) =>
+  a.icon === b.icon && a.color === b.color;
 
 test("有代理名称就显示它：原样、不翻译，含中文、空格、表情符号与符号", () => {
   const catalog = [worker, reviewer];

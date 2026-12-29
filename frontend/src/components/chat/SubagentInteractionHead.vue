@@ -9,7 +9,7 @@
         <span v-for="(agent, index) in groups" :key="agent.key" class="interaction-participant">
           <span class="tool-row-agent-identity">
             <span v-if="agent.count > 1" class="interaction-participant-count">{{ t('chat.subagent.interactionParticipantCount', { n: agent.count }) }}</span>
-            <span class="interaction-avatar-stack" :class="{ 'is-stacked': agent.memberIds.length > 1 }">
+            <span class="interaction-avatar-stack">
               <InlineSubagentAvatar
                 v-for="memberId in agent.memberIds"
                 :key="memberId"
@@ -63,23 +63,14 @@ const groups = computed(() => {
 </script>
 
 <style scoped>
-/* One avatar per subagent of the group, fanned out with a slight overlap, so the head shows at a
-   glance how many distinct subagent took part — and, with a colour per name, that they differ.
-   The separation between overlapping neighbours and the shadow both follow the shape's own
-   outline (SVG drop-shadow), never a circle around it. A group of one keeps the plain avatar. */
+/* One avatar per subagent of the group, side by side with a small gap. The badge is a rounded tile with its
+   own edge, so overlapping neighbours would only hide each other's icon: what tells the subagents apart is
+   the icon and colour each badge shows in full. */
 .interaction-avatar-stack {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   flex: none;
-}
-.interaction-avatar-stack.is-stacked .interaction-avatar :deep(svg) {
-  /* First coat: the surface colour, so an avatar sitting on top of its neighbour is parted from
-     it along the real edge. Second coat: the soft shadow, cast from the same edge. */
-  filter: drop-shadow(0 0 1px var(--color-bg-base, #121214)) drop-shadow(0 0 1px var(--color-bg-base, #121214))
-    drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
-}
-.interaction-avatar-stack.is-stacked .interaction-avatar + .interaction-avatar {
-  margin-left: -6px;
 }
 .subagent-interaction-head {
   max-width: 100%;

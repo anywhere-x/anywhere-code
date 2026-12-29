@@ -195,7 +195,10 @@ it("shipping subagent guide examples parse and assemble under the current contra
     expect(result.diagnostics).toEqual([]); expect(result.definition).toBeDefined();
     const payload = toEnginePayload(result.definition!, { resolveSkill: () => undefined });
     expect(payload.mcps).toEqual(["search"]);
-    expect(payload.model_selection).toBe("inheritFixed");
+    // The guide's example fixes a model the way a person writes it: model name, colon, thinking tier — one field.
+    expect(payload.model).toMatch(/^[^:\s]+:[^:\s]+$/);
+    expect(payload.thinking_level).toBeUndefined();
+    expect(payload.model_selection).toBe("fixed");
     const overview = fs.readFileSync(path.join(__dirname, "../../builtin-skills/anywhere-usage-guide/references/product-overview.md"), "utf8");
     const dispatch = JSON.parse(overview.match(/```json\r?\n([\s\S]*?)\r?\n```/)![1]);
     expect(dispatch).toMatchObject({ template: payload.name, task: expect.stringMatching(/\S/) });

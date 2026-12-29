@@ -16,7 +16,7 @@
       <template v-if="agentLabel">
         <span class="tool-state-sep" aria-hidden="true">·</span>
         <span class="tool-row-agent-identity dispatch-row-agent">
-          <AgentAvatar class="tool-row-agent-avatar" fit="avatar" :avatar="avatar" :size="16" :animated="false" />
+          <AgentAvatar class="tool-row-agent-avatar" :avatar="avatar" :size="16" :animated="false" />
           <span class="tool-row-agent-label dispatch-row-agent-name" :title="agentLabel">{{ agentLabel }}</span>
         </span>
       </template>

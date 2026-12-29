@@ -1,5 +1,5 @@
 <template>
-  <AgentAvatar class="inline-subagent-avatar" :avatar="avatar" :size="compact ? 16 : 18" :animated="false" fit="avatar" />
+  <AgentAvatar class="inline-subagent-avatar" :avatar="avatar" :size="compact ? 16 : 18" :animated="false" />
 </template>
 
 <script setup lang="ts">

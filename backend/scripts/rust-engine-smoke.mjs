@@ -1077,9 +1077,14 @@ async function fixedLocalQuestion(t, { baseUrl, headers, connection, registratio
     assert.equal(pending.length, 1);
     const [waiting] = pending;
     assert.equal(waiting.agent_id, session.agent_id);
+    // The public snapshot carries the form only; the two engine-read fields (deadline_at, timeout_result)
+    // stay on the engine's private row and never reach the product (engine SV-12 whitelist).
     assert.deepEqual(waiting.block, { kind: "question", payload: question });
     assert.equal(waiting.kind, "wait");
-    assert.equal(waiting.deadline, null);
+    // The product opens the question with a ten-minute deadline (engine TL-10); the engine publishes it.
+    const deadlineLeft = waiting.deadline - Date.now() / 1000;
+    assert.ok(Number.isFinite(deadlineLeft) && deadlineLeft > 9 * 60 && deadlineLeft < 10 * 60 + 30,
+      `the question must carry a deadline about ten minutes out, got ${waiting.deadline}`);
     assert.ok(waiting.block_id && waiting.run_id);
     const parked = await readMatrixTimeline(baseUrl, session, headers);
     assert.equal(parked.snapshot.session_id, session.id);

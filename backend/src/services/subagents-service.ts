@@ -37,6 +37,7 @@ import {
 } from "./subagent-models";
 import { normalizeSubagentMcpSelection, readSubagentMcpSelections, writeSubagentMcpSelection, type SubagentMcpFields, type SubagentMcpSelection } from "./subagent-mcps";
 import { definitionModelMode } from "./subagents/contracts";
+import { readModelDeclaration, resolveSubagentModelReference, subagentModelReferenceOf } from "./subagent-model-reference";
 import type {
   EngineSubagentDefinition,
   EngineSubagentPayload,
@@ -246,6 +247,22 @@ function mergeDefinitionModel(previous: Record<string, unknown> | undefined, inc
   return next;
 }
 
+/**
+  * A saved definition must name a model the owner's catalogue can resolve, with a tier the model has — so a
+  * misspelt name or tier is refused here, in the editor, instead of failing the first dispatch. The definition
+  * is stored exactly as written; only the check is by catalogue. An older spelling that inherits the main agent's
+  * tier cannot be checked now (the tier is not known yet) and is left to request assembly, as it always was.
+  */
+function assertResolvableModelDeclaration(definition: EngineSubagentDefinition, owner: string): void {
+  const declaration = readModelDeclaration(definition.model, definition.thinking_level);
+  if (declaration.kind === "fixed") resolveSubagentModelReference(declaration.reference, owner);
+  else if (declaration.kind === "missingTier") {
+    throw Object.assign(new Error(`model "${declaration.reference}" must be written as 型号:档位; there is no default thinking tier`), {
+      status: 400, code: "INVALID_ARGUMENT", retryable: false,
+    });
+  }
+}
+
 export function upsertSubagent(input: {
   name?: string;
   description?: string;
@@ -324,17 +341,25 @@ export function upsertSubagent(input: {
   }
   if (Object.hasOwn(definition, "permission")) definition.permission = normalizeSubagentPermission(definition.permission);
   if (Object.prototype.hasOwnProperty.call(input, "model") || Object.prototype.hasOwnProperty.call(input, "thinking_level")) {
+    // The Markdown `model` reference is `型号:档位` (or an explicit `$inherit`/`null`). A reference that names a
+    // catalogue model is checked against the owner's catalogue here, so a misspelt name or tier is refused at save
+    // time instead of failing the first dispatch; it is stored as written.
     if (input.model !== undefined) {
       if (input.model === null) definition.model = null;
       else if (typeof input.model === "string" && input.model.trim()) definition.model = input.model.trim();
       else throw Object.assign(new Error("model must be a non-empty string or null"), { status: 400, code: "INVALID_ARGUMENT" });
     }
+    // `thinking_level` is retired in favour of the tier in the `model` reference. It is still accepted so an older
+    // client's save is not refused; it only has an effect while the reference carries no tier of its own.
     if (input.thinking_level !== undefined) {
       if (input.thinking_level === null) definition.thinking_level = null;
       else if (typeof input.thinking_level === "string" && input.thinking_level.trim()) definition.thinking_level = input.thinking_level.trim();
       else throw Object.assign(new Error("thinking_level must be a non-empty string or null"), { status: 400, code: "INVALID_ARGUMENT" });
     }
     delete definition.model_config;
+    // A definition that fixes a catalogue model is checked against the owner's catalogue here, so a misspelt name
+    // or tier is refused at save time instead of failing the first dispatch. It is stored as written.
+    if (owner) assertResolvableModelDeclaration(definition, owner);
   }
   if (input.model_config) definition.model_config = mergeDefinitionModel(definition.model_config, input.model_config);
   if (Object.prototype.hasOwnProperty.call(input, "limit_config") && input.limit_config !== undefined) {
@@ -350,8 +375,9 @@ export function upsertSubagent(input: {
     if (!useDefinition) {
       const preference = normalizeSubagentModelPreference(input.model_mode, input.model_selection, owner);
       if (preference.mode === "fixed") {
-        definition.model = preference.selection.model_id;
-        definition.thinking_level = preference.selection.thinking;
+        // The settings page picks by catalogue identity; the file records the name and tier a person can read.
+        definition.model = subagentModelReferenceOf(preference.selection.model_id, preference.selection.thinking, owner);
+        delete definition.thinking_level;
       } else if (preference.mode === "inheritFixed") {
         definition.model = null;
         definition.thinking_level = null;

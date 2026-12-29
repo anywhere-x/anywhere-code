@@ -58,6 +58,7 @@ import { ElDialog } from "element-plus/es/components/index.mjs";
 import ChatIcon from "./ChatIcon.vue";
 import WaitingHourglass from "./toolcards/WaitingHourglass.vue";
 import { commandOf, questionOf, whyOf } from "./decisionCopy";
+import { TIMED_OUT, deadlineLabel, isDeadlineExpired } from "./pendingDeadline";
 import { serverNow } from "../../utils/serverClock";
 
 import type { PendingView } from "../../services/timeline/viewTypes";
@@ -99,7 +100,7 @@ watch([() => props.interactive, () => props.pending], () => {
 });
 
 function isExpired(item: PendingView): boolean {
-  return !!item.deadline && item.deadline <= nowSec.value;
+  return isDeadlineExpired(item.deadline, nowSec.value);
 }
 
 /** Per-second ticking: while the panel is present it advances once a second so the countdown updates live
@@ -119,20 +120,12 @@ onUnmounted(() => { if (ticker) clearInterval(ticker); });
  * after it (the engine settles per A-03; buttons are disabled to prevent invalid submissions).
  * It reads nowSec rather than Date.now() — the per-second ref drives the re-render that keeps the countdown
  * moving. */
+/** The shared formatting (pendingDeadline); only the "timed out" wording is this panel's. */
 function remainingOf(item: PendingView): string {
-  if (!item.deadline) return "";
-  const left = Math.floor(item.deadline - nowSec.value);
-  if (left <= 0) return t("chat.decision.timedOut");
-  if (left > 3600) {
-    const h = Math.floor(left / 3600);
-    const m = Math.ceil((left % 3600) / 60);
-    return m ? `${h}h ${m}m` : `${h}h`;
-  }
-  if (left > 60) return `${Math.floor(left / 60)}m ${left % 60}s`;
-  return `${left}s`;
+  const label = deadlineLabel(item.deadline, nowSec.value);
+  return label === TIMED_OUT ? t("chat.decision.timedOut") : label;
 }
-const anyExpired = computed(() =>
-  approvals.value.some((item) => item.deadline && item.deadline <= nowSec.value));
+const anyExpired = computed(() => approvals.value.some((item) => isDeadlineExpired(item.deadline, nowSec.value)));
 
 /** Countdown at the right of the big heading: with several items it shows the soonest deadline (that one constrains the overall button). */
 const nearestDeadlineText = computed(() => {

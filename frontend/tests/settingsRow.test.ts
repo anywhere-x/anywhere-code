@@ -4,14 +4,15 @@ import * as resourceDisplay from '../src/utils/resourceDisplay'
 import * as subagentDisplay from '../src/utils/subagentDisplay'
 import * as subagentEditor from '../src/components/settings/subagentEditor'
 import * as agentAvatar from '../src/utils/agentAvatar'
-const { defaultAgentAvatar, AVATAR_SHAPES, AVATAR_COLORS } = agentAvatar
+import { AVATAR_ICONS } from '../src/assets/icons/avatar'
+const { defaultAgentAvatar, AVATAR_COLORS } = agentAvatar
 const { subagentDefinitionDisplay } = subagentDisplay
-/** 升级前存下的手选头像：形状和颜色都保证与该名称的哈希结果不同，用例才能分清"按哈希"和"用残留值"。 */
-const STALE_SHAPE = AVATAR_SHAPES.find(shape => shape !== defaultAgentAvatar('reader').shape)!
+/** 升级前存下的手选头像：图标和颜色都保证与该名称的哈希结果不同，用例才能分清"按哈希"和"用残留值"。 */
+const STALE_ICON = AVATAR_ICONS.find(icon => icon !== defaultAgentAvatar('reader').icon)!
 const STALE_COLOR = AVATAR_COLORS.find(color => color !== defaultAgentAvatar('reader').color)!
 const staleAvatar = (name: string) => {
   const hash = defaultAgentAvatar(name)
-  return { shape: AVATAR_SHAPES.find(shape => shape !== hash.shape)!, color: AVATAR_COLORS.find(color => color !== hash.color)! }
+  return { icon: AVATAR_ICONS.find(icon => icon !== hash.icon)!, color: AVATAR_COLORS.find(color => color !== hash.color)! }
 }
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -431,13 +432,13 @@ test('子代理设置页没有头像：不渲染头像组件，没有配置入�
     // 升级前后端下发过的手选头像；新后端不再有这个字段。
     avatar: staleAvatar('reader'),
   } as SubagentItem
-  for (const item of [stale, { ...stale, avatar: null }, { ...stale, avatar: { shape: STALE_SHAPE, color: STALE_COLOR } }]) {
+  for (const item of [stale, { ...stale, avatar: null }, { ...stale, avatar: { icon: STALE_ICON, color: STALE_COLOR } }]) {
     assert.deepEqual(subagentDefinitionDisplay('product/reader', [item]).avatar, defaultAgentAvatar('reader'), '列表项的 avatar 字段不影响展示头像')
   }
 
   // 真实 SubagentSettings + 真实 ResourceRow：整页不渲染头像，行首是与其他资源一致的类别图标，也不触发任何头像接口。
   const Empty = Vue.defineComponent(() => () => null)
-  const Avatar = Vue.defineComponent({ props: ['avatar'], setup: (props) => () => Vue.h('i', { 'data-avatar': 'rendered', 'data-shape': props.avatar.shape }) })
+  const Avatar = Vue.defineComponent({ props: ['avatar'], setup: (props) => () => Vue.h('i', { 'data-avatar': 'rendered', 'data-icon': props.avatar.icon }) })
   const Icon = Vue.defineComponent({ props: ['name'], setup: (props) => () => Vue.h('i', { 'data-kind-icon': props.name }) })
   const calls: string[] = []
   const Settings = loadComponent('SubagentSettings.vue', {
@@ -474,7 +475,7 @@ test('子代理设置页没有头像：不渲染头像组件，没有配置入�
 
 test('子代理详情统一展示来源、当前工具与技能语义，只有自建定义提供编辑入口', () => {
   const Empty = Vue.defineComponent(() => () => null)
-  const Avatar = Vue.defineComponent({ props: ['avatar'], setup: (props) => () => Vue.h('i', { 'data-avatar': 'rendered', 'data-shape': props.avatar.shape }) })
+  const Avatar = Vue.defineComponent({ props: ['avatar'], setup: (props) => () => Vue.h('i', { 'data-avatar': 'rendered', 'data-icon': props.avatar.icon }) })
   const Detail = loadComponent('SubagentDetail.vue', {
     '../../utils/permissionGroup': permissionGroup,
     // The detail view reads the tool-selection shape (inherit / select / exclude) from the editor's pure helpers.
@@ -487,7 +488,7 @@ test('子代理详情统一展示来源、当前工具与技能语义，只有�
     const item = {
       name: 'reader', state_key: `${source}/reader`, source, discovered_from: source === 'discovered' ? 'Claude' : null,
       description: '第一行\n第二行', system_prompt: '## 阅读者', editable: source === 'local', enabled: true,
-      avatar: { shape: STALE_SHAPE, color: STALE_COLOR },
+      avatar: { icon: STALE_ICON, color: STALE_COLOR },
       diagnostics: [{ code: 'unmapped_field', field: 'is_background', message: '内部字段映射说明' }, { code: 'missing_resource', message: '技能未找到' }],
       definition: { name: 'reader', system_prompt: '## 阅读者', permission: { description: '只读路径', paths: { write: { allow: ['{tmp}'] } } }, tools: source === 'builtin' ? undefined : ['Read'], skills: source === 'builtin' ? undefined : [] },
     } satisfies SubagentItem
@@ -497,7 +498,7 @@ test('子代理详情统一展示来源、当前工具与技能语义，只有�
     app.component('el-button', Vue.defineComponent({ setup: (_, { attrs, slots }) => () => Vue.h('button', attrs, slots.default?.()) }))
     const text = (current: Host): string => current.text + current.children.map(text).join(' ')
     const countControls = (current: Host): number => Number(current.props['aria-label'] === '配置头像') + current.children.reduce((sum, child) => sum + countControls(child), 0)
-    const shapes = (current: Host, out: string[] = []): string[] => { if (current.props['data-avatar'] !== undefined) out.push(String(current.props['data-shape'])); current.children.forEach(child => shapes(child, out)); return out }
+    const shapes = (current: Host, out: string[] = []): string[] => { if (current.props['data-avatar'] !== undefined) out.push(String(current.props['data-icon'])); current.children.forEach(child => shapes(child, out)); return out }
     const findEdit = (current: Host): Host | undefined => current.props.onClick && text(current) === '编辑定义'
       ? current : current.children.map(findEdit).find(Boolean)
     try {

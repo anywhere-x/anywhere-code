@@ -2,6 +2,7 @@
   <form autocomplete="off" @submit.prevent="finish(false)">
     <div class="fields">
       <p>{{ t('chat.env.protection') }}</p>
+    <p v-if="expired" class="env-expired" role="status">{{ t('chat.question.stateTimedOut') }}</p>
       <p v-if="request.scope === 'public'">{{ t('settings.deviceEnv.publicBrief') }}</p>
       <label v-for="(key, index) in request.keys" :key="key">
         <span><code>{{ key }}</code> <small v-if="request.replacing.includes(key)">{{ t('chat.env.replace') }}</small></span>
@@ -10,8 +11,8 @@
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <footer>
-      <button type="button" :disabled="busy || submitted" @click="finish(true)">{{ t('common.cancel') }}</button>
-      <button type="submit" :disabled="busy || submitted || !complete">{{ t(submitted ? 'chat.question.submitted' : busy ? 'chat.question.submitting' : 'chat.env.submit') }}</button>
+      <button type="button" :disabled="busy || submitted || expired" @click="finish(true)">{{ t('common.cancel') }}</button>
+      <button type="submit" :disabled="busy || submitted || expired || !complete">{{ t(submitted ? 'chat.question.submitted' : busy ? 'chat.question.submitting' : 'chat.env.submit') }}</button>
     </footer>
   </form>
 </template>
@@ -24,13 +25,15 @@ const props = defineProps<{
   request: EnvironmentForm;
   save: (values: Record<string, string>) => Promise<void>;
   cancel: () => Promise<void>;
+  /** The wait's deadline has passed: the engine has closed it, so neither button can do anything now. */
+  expired?: boolean;
 }>();
 // Only this mounted block holds plaintext. It never enters the chat draft or question serializer.
 const draft = ref<string[]>([]);
 const busy = ref(false), submitted = ref(false), error = ref("");
 const complete = computed(() => props.request.keys.every((_, i) => !!draft.value[i]));
 async function finish(cancel: boolean) {
-  if (busy.value || submitted.value || (!cancel && !complete.value)) return;
+  if (busy.value || submitted.value || props.expired || (!cancel && !complete.value)) return;
   error.value = "";
   busy.value = true;
   try {
@@ -55,5 +58,6 @@ button { cursor: pointer; }
 button[type=submit] { background: var(--color-text-primary); color: var(--color-bg-primary); }
 button:disabled { opacity: .5; cursor: default; }
 [role=alert] { color: var(--color-error); }
+.env-expired { color: var(--color-error); }
 @media (max-width: 480px) { label { grid-template-columns: 1fr; gap: 4px; } }
 </style>

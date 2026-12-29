@@ -45,7 +45,12 @@ const meta = () => ({ session_id: "same-engine-session", agent_id: "main", call_
 it("answers legitimate callbacks for distinct product IDs even when two deployments return the same Engine session ID", async () => {
   for (const context of contexts) await withClient(context, async (client, token) => {
     const result = await client.callTool({ ...productCommand("ask_user_question", question), _meta: meta() });
-    expect(result.isError).not.toBe(true); expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: question } });
+    expect(result.isError).not.toBe(true);
+    const block = (result._meta as { block: Record<string, unknown> }).block;
+    expect(Object.keys(block).sort()).toEqual(["deadline_at", "kind", "payload", "timeout_result"]);
+    expect({ ...block, deadline_at: null }).toEqual({ kind: "question", payload: question, deadline_at: null,
+      timeout_result: "用户在 10 分钟内没有回答，已超时结束。" });
+    expect((block.deadline_at as number) - Date.now() / 1000).toBeGreaterThan(9 * 60);
     // The credential is readable text; the binding it names is exactly the caller's own.
     expect(verifyProductToolsPrincipal(token)).toEqual({ owner: "alice", scope: {
       owner_user_id: "alice", connection_id: context.connection.connection_id, product_id: context.connection.product_id,
@@ -553,5 +558,35 @@ it("limits environment lists and forms to the signed session's current workspace
   });
   await withClient(contexts[1], async client => {
     expect(await list(client)).toEqual({ public: [], devices: [item("unselected")] });
+  });
+});
+
+it("a question and a key form suspend with a deadline and the sentence the model is told on timeout", async () => {
+  await withClient(contexts[0], async client => {
+    const before = Date.now();
+    const question = await client.callTool({ ...productCommand("ask_user_question", {
+      title: "Scope", questions: [{ id: "scope", title: "Which files?", type: "text" }],
+    }), _meta: meta() });
+    const form = await client.callTool({ ...productCommand("request_environment_variables", { scope: "public", keys: ["TOKEN"] }),
+      _meta: { ...meta(), run_id: "run-env" } });
+    for (const [result, kind] of [[question, "question"], [form, "environment"]] as const) {
+      const block = (result._meta as { outcome: string; block: Record<string, unknown> }).block;
+      // TL-10: the product is the one that says how long it waits and what a timeout says.
+      expect(result._meta).toMatchObject({ outcome: "suspended" });
+      expect(block.timeout_result).toBe("用户在 10 分钟内没有回答，已超时结束。");
+      const deadlineAt = block.deadline_at as number;
+      expect(typeof deadlineAt).toBe("number");
+      // Ten minutes from now, on the engine's clock basis (epoch seconds); tolerant of the call's own latency.
+      expect(deadlineAt - before / 1000).toBeGreaterThan(9 * 60);
+      expect(deadlineAt - before / 1000).toBeLessThan(10 * 60 + 30);
+      // The engine reads only deadline_at and timeout_result; the form itself is untouched.
+      expect(block.kind).toBe("question");
+      expect((block.payload as Record<string, unknown>).form ?? kind).toBe(kind);
+    }
+    // The key form's proof covers exactly what it signed: adding the two engine-read fields must not
+    // change the payload the proof is computed over, or the later confirmation would be refused.
+    const payload = (form._meta as { block: { payload: Record<string, unknown> } }).block.payload;
+    expect(payload).not.toHaveProperty("deadline_at");
+    expect(payload).not.toHaveProperty("timeout_result");
   });
 });

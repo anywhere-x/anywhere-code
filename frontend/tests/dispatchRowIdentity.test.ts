@@ -64,7 +64,7 @@ const chatIcon = Vue.defineComponent({
   setup: (props, { attrs }) => () => Vue.h(chatIconComponents[props.name] ?? chatIconComponents.tool, attrs),
 });
 const avatar = Vue.defineComponent({
-  props: ["avatar", "size", "animated", "fit"],
+  props: ["avatar", "size", "animated"],
   setup: props => () => Vue.h("span", { "data-avatar-stub": String(props.size) }),
 });
 
@@ -124,7 +124,7 @@ test("注册表与图标入口：派遣行映射到魔杖，两张消息行继�
 test("真实的创建代理行：魔杖在前、带子代理紫身份类、文案为「创建代理」，且不再出现气泡", async () => {
   setLocale("zh-CN");
   const html = await renderToString(Vue.createSSRApp(row, {
-    avatar: { shape: "star", color: "blue" } as never,
+    avatar: { icon: "star", color: "blue" },
     agentLabel: "审查员",
     task: "检查全部修改并报告结果",
     canOpen: true,
@@ -149,7 +149,7 @@ test("准备中才扫光：sweeping 为真时动作词带扫光，默认与落�
   const seen: unknown[] = [];
   const scan = { getSSRProps({ value }: { value: unknown }) { seen.push(value); return { "data-scan-value": JSON.stringify(Boolean(value)) }; } };
   const render = (sweeping?: boolean) => renderToString(Vue.createSSRApp(row, {
-    avatar: { shape: "star", color: "blue" } as never,
+    avatar: { icon: "star", color: "blue" },
     agentLabel: "审查员",
     task: "检查全部修改并报告结果",
     canOpen: false,

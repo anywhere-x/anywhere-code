@@ -214,7 +214,7 @@ test("status carries the selected connection and fences late A results after Aâ†
   } finally { engineDirectory.value = null; leaveEngineSession(); directory.dispose(); globalThis.fetch = originalFetch; }
 });
 
-test("session device status uses its product session ID and fences late facts even on the same Engine", async () => {
+test("session device status names its session to the server, and switching sessions on one Engine reuses the verdict", async () => {
   adoptUserScope("bound-status-owner");
   const requests: Array<{ body: Record<string, unknown>; resolve(response: Response): void }> = [];
   globalThis.fetch = async (_url, init) => new Promise<Response>(resolve => {
@@ -224,53 +224,79 @@ test("session device status uses its product session ID and fences late facts ev
     engine_session_id: `engine-${id}`, binding_state: "bound" } as NonNullable<typeof activeEngineSession.value>);
   try {
     activeEngineSession.value = session("a");
-    const old = refreshDeviceStatus();
+    const opening = refreshDeviceStatus();
+    assert.deepEqual(requests.map(request => request.body), [{ session_id: "a" }]);
+    // The session only names which Engine is asked. Two sessions bound to the same Engine get the same answer,
+    // so a switch sends nothing and the picture already on screen stays put (the unreachable device is not
+    // probed again, and the switch does not queue behind it).
     activeEngineSession.value = session("b");
-    const fresh = refreshDeviceStatus();
-    assert.deepEqual(requests.map(request => request.body), [{ session_id: "a" }, { session_id: "b" }]);
-    requests[1].resolve(Response.json(facts)); await fresh;
-    requests[0].resolve(Response.json({ devices: [], engine_reachable: true })); await old;
+    const switched = refreshDeviceStatus();
+    assert.equal(requests.length, 1, "a session switch on the same Engine must not probe the devices again");
+    requests[0].resolve(Response.json(facts)); await Promise.all([opening, switched]);
     assert.equal(devicesState.deviceInfo.value.local.online, true);
+    // Once that picture is published, a forced re-read is carried by the session the page is on then.
+    activeEngineSession.value = session("c");
+    const reread = refreshDeviceStatus({ force: true });
+    assert.deepEqual(requests.map(request => request.body), [{ session_id: "a" }, { session_id: "c" }]);
+    requests.at(-1)!.resolve(Response.json(facts));
+    await reread;
     leaveEngineSession();
-    const local = refreshDeviceStatus();
-    assert.deepEqual(requests[2].body, {});
-    requests[2].resolve(Response.json(facts)); await local;
+    const local = refreshDeviceStatus({ force: true });
+    assert.deepEqual(requests.at(-1)?.body, {});
+    requests.at(-1)!.resolve(Response.json(facts)); await local;
   } finally { leaveEngineSession(); globalThis.fetch = originalFetch; }
 });
 
-test("only the current session or account can publish a selected-device verdict", async () => {
-  adoptUserScope("selected-session-owner");
+test("a verdict asked through one Engine cannot publish under another Engine or account", async () => {
+  const owner = "selected-session-owner";
+  adoptUserScope(owner);
+  const connection = (id: string): EngineConnectionDTO => ({ owner_user_id: owner, connection_id: id, product_id: `product-${id}`,
+    kind: "manual_remote", endpoint: `https://${id}.invalid`, name: id, connection_revision: "1", product_auth_version: "1",
+    product_key_version: "1", state: "active", credential_configured: true, configuration_sharing_allowed: true,
+    local_device_allowed: true, created_at: "", updated_at: "" });
+  const directory = createEngineDirectoryState(owner, "selected-session-window", { list: async () => ({ connections: [] }) });
+  directory.acceptConnection(connection("remote"));
+  directory.acceptConnection(connection("other-remote"));
+  engineDirectory.value = directory;
   const requests: Array<{ body: Record<string, unknown>; resolve(response: Response): void }> = [];
   globalThis.fetch = async (_url, init) => new Promise<Response>(resolve => {
     requests.push({ body: JSON.parse(String(init?.body)), resolve });
   });
-  const session = (id: string) => ({ id, archived: 0, connection_id: "remote", product_id: "remote-product",
-    engine_session_id: "engine-session", binding_state: "bound" } as NonNullable<typeof activeEngineSession.value>);
+  const session = (id: string, engine: "remote" | "other-remote" = "remote") => ({ id, archived: 0, connection_id: engine, product_id: `product-${engine}`,
+    engine_session_id: `engine-${engine}`, binding_state: "bound" } as NonNullable<typeof activeEngineSession.value>);
   try {
     activeEngineSession.value = session("a");
-    const bulkA = refreshDeviceStatus();
+    // Entering a session's Engine is itself a change of view: the watcher starts the catalogue read.
+    const bulkA = refreshDeviceStatus({ force: false });
     const old = refreshSelectedDeviceStatus("local");
+    assert.deepEqual(requests.map(({ body }) => body), [{ session_id: "a" }, { session_id: "a", device_id: "local" }]);
+    // Another session of the same Engine joins the read in flight instead of sending its own.
     activeEngineSession.value = session("b");
-    const bulkB = refreshDeviceStatus();
+    const joined = refreshSelectedDeviceStatus("local");
+    assert.equal(requests.length, 2, "the same device on the same Engine has one read in flight");
+    // A forced refresh of the same Engine joins the read that is already in flight as well.
+    const forced = refreshDeviceStatus({ force: true });
+    assert.equal(requests.length, 2, "force re-reads a published picture; it does not start a second read beside one in flight");
+    // Moving to a session on another Engine retires that read: its late answer belongs to the old Engine.
+    activeEngineSession.value = session("c", "other-remote");
+    const bulkC = refreshDeviceStatus({ force: false });
     const current = refreshSelectedDeviceStatus("local");
     assert.deepEqual(requests.map(({ body }) => body), [
       { session_id: "a" }, { session_id: "a", device_id: "local" },
-      { session_id: "b" }, { session_id: "b", device_id: "local" },
+      { session_id: "c" }, { session_id: "c", device_id: "local" },
     ]);
-    requests[1].resolve(Response.json(facts));
-    await old;
-    assert.equal(getDevicePresence("local"), "loading");
-    const duplicate = refreshSelectedDeviceStatus("local");
-    assert.equal(requests.length, 4);
+    // The old Engine's two reads answer late; neither may become this page's fact.
     requests[0].resolve(Response.json(facts));
+    requests[1].resolve(Response.json(facts));
+    // The new Engine's catalogue read says nothing about the device; its selected read is still in flight.
     requests[2].resolve(Response.json({ devices: [], engine_reachable: true }));
-    await Promise.all([bulkA, bulkB]);
-    assert.equal(getDevicePresence("local"), "loading");
+    await Promise.all([old, joined, forced, bulkA, bulkC]);
+    assert.equal(getDevicePresence("local"), "loading", "the old Engine's answer is not this page's fact");
     adoptUserScope("selected-new-owner");
     requests[3].resolve(Response.json(facts));
-    await Promise.all([current, duplicate]);
+    await current;
     assert.deepEqual(devicesState.deviceInfo.value, {});
-  } finally { leaveEngineSession(); globalThis.fetch = originalFetch; }
+  } finally { engineDirectory.value = null; leaveEngineSession(); directory.dispose(); globalThis.fetch = originalFetch; }
 });
 
 test("an imported WS stays in its source picker during probe failure and never appears under another engine", async () => {

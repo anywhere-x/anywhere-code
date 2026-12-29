@@ -2,17 +2,18 @@
 
 Anywhere 是桌面智能体产品。每个会话可绑定多台设备，文件和命令工具使用当前设备及
 当前工作目录。路径属于所在设备，跨设备复制使用 CopyFile。
+当前工作目录、可用设备和已挂载的工作区已经在环境信息里，确认它们不需要调用工具。
 
 | 资源或任务 | 当前用法 |
 |---|---|
-| 会话和项目 | 用 [APP 控制工具](app-control.md) 确认当前项目、查找历史、给会话改名、跨会话发送消息或处理审批与提问 |
+| 其他会话 | 用户提到时用 [APP 控制工具](app-control.md) 查找历史、给会话改名、跨会话发送消息或处理审批与提问 |
 | 常驻约束 | 遵守系统提示词中的全局规则与项目规则 |
 | 按需技能 | 从 available-skills 清单选名字，通过 Skill 加载正文 |
 | 子智能体 | 从 available-subagents 清单选名字，调用 DispatchSubagent |
 | 外部工具 | 调用当前清单中的 MCP 工具 |
 | 后台进程 | ShellTaskList 查看，ShellTaskKill 停止，日志按返回路径用 Read 读取 |
 
-派遣[注册 Subagent](register-subagent.md) 中的 `test-writer`（继承并固定主代理模型）时，给 `DispatchSubagent` 传入：
+派遣[注册 Subagent](register-subagent.md) 中的 `test-writer`（固定使用 `GLM-5.4:high`）时，给 `DispatchSubagent` 传入：
 
 ```json
 {"template":"test-writer","task":"为当前改动补最小必要测试","task_title":"补测试","inherit_context":false}

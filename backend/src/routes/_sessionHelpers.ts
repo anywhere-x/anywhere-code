@@ -7,6 +7,14 @@
 
 import { RESOURCE_SOURCE_DEVICE_ID } from "../services/resource-paths";
 import { buildModelConfigFromModelId, registerNextLevels } from "../services/model-config";
+import {
+  SubagentModelReferenceError,
+  formatSubagentModelReference,
+  readModelDeclaration,
+  resolveSubagentModelName,
+  resolveSubagentModelReference,
+} from "../services/subagent-model-reference";
+import type { SubagentModelSelection } from "../../../contracts/subagent-model";
 import type { Response } from "express";
 import { browserOwnerCredential } from "../services/browser-owner-token";
 import { assertDeviceDefinitionCurrent, currentEngineRequest } from "../services/engine/request-context";
@@ -914,23 +922,55 @@ export async function buildEngineRequestConfig(
     if (resources.subagents.length) {
       config.subagents = await Promise.all(resources.subagents.map(async ({ modelConfig, modelId, thinkingLevel, skills: childSkills, mcps: declaredMcps, ...item }) => {
         let selectedModel = modelConfig as Record<string, unknown> | undefined;
-        if (typeof modelId === "string" || typeof thinkingLevel === "string") {
-          const id = typeof modelId === "string" ? modelId : input.modelConfig?.id;
-          if (typeof id !== "string" || !id || !input.userId) {
+        // The Markdown `model` reference is `型号:档位`; it names a model the way a person reads it and is resolved
+        // against the owner's catalogue here, at request assembly. Only the resolved identity reaches the engine (CF-23).
+        const declaration = readModelDeclaration(modelId, thinkingLevel);
+        if (declaration.kind !== "inheritModel" || declaration.tier) {
+          if (!input.userId) {
             throw validationError(`Subagent "${String(item.name)}" requires a model from the owner's catalogue`, "INVALID_CONFIG");
           }
-          const tier = thinkingLevel === undefined ? null : thinkingLevel ?? input.modelConfig?.thinking_level;
-          if (thinkingLevel === null && (typeof tier !== "string" || !tier)) {
-            throw validationError(`Subagent "${String(item.name)}" requires an effective parent thinking tier to inherit`, "MODEL_CONFIG_INVALID");
+          const owner = input.userId;
+          // An older tier-less spelling takes the tier from the main agent, so the pair can only be checked once
+          // that tier is known: an unusable pair is a configuration problem, not an unknown model.
+          const inheritTier = declaration.kind === "inheritTier" || (declaration.kind === "inheritModel" && !!declaration.tier);
+          const modelHalf = declaration.kind === "inheritModel" ? String(input.modelConfig?.model ?? "") : declaration.reference;
+          const parentTier = declaration.kind === "inheritModel" ? declaration.tier
+            : typeof thinkingLevel === "string" && thinkingLevel !== "$inherit" ? thinkingLevel : input.modelConfig?.thinking_level;
+          try {
+            let resolved: SubagentModelSelection;
+            if (declaration.kind === "fixed") {
+              resolved = resolveSubagentModelReference(declaration.reference, owner);
+            } else if (declaration.kind === "inheritTier") {
+              if (typeof parentTier !== "string" || !parentTier) {
+                throw validationError(`Subagent "${String(item.name)}" requires an effective parent thinking tier to inherit`, "MODEL_CONFIG_INVALID");
+              }
+              const named = resolveSubagentModelName(declaration.reference, owner);
+              resolved = resolveSubagentModelReference(formatSubagentModelReference(named.model_id, parentTier), owner);
+            } else if (declaration.kind === "inheritModel") {
+              // A tier alone (the retired field's other spelling): the main agent's model at that tier. The main model
+              // is named by its model name, the one spelling a definition may use.
+              resolved = resolveSubagentModelReference(formatSubagentModelReference(modelHalf, parentTier as string), owner);
+            } else {
+              throw Object.assign(
+                new Error(`Subagent "${String(item.name)}": model "${declaration.reference}" must be written as 型号:档位; there is no default thinking tier`),
+                { status: 400, code: "INVALID_ARGUMENT", retryable: false },
+              );
+            }
+            selectedModel = buildModelConfigFromModelId(resolved.model_id, resolved.thinking, getDb(), owner) ?? undefined;
+          } catch (error) {
+            if (error instanceof SubagentModelReferenceError) {
+              // The model is named in the definition, so "no such model" is the author's mistake (MODEL_NOT_FOUND);
+              // a tier that came from elsewhere (the main agent's) and does not fit is a configuration problem.
+              throw Object.assign(new Error(`Subagent "${String(item.name)}": ${(error as Error).message}`), {
+                status: error.status, code: inheritTier ? "MODEL_CONFIG_INVALID" : error.code, retryable: false,
+              });
+            }
+            throw error;
           }
-          selectedModel = buildModelConfigFromModelId(id, typeof tier === "string" ? tier : null, getDb(), input.userId) ?? undefined;
           if (!selectedModel) {
             throw Object.assign(new Error(`The model configured for subagent "${String(item.name)}" is missing or its provider is disabled`), {
               status: 409, code: "MODEL_NOT_FOUND", retryable: false,
             });
-          }
-          if (typeof tier === "string" && selectedModel.thinking_level !== tier) {
-            throw validationError(`Subagent "${String(item.name)}" model does not support thinking tier "${tier}"`, "MODEL_CONFIG_INVALID");
           }
         }
         return {

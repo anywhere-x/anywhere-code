@@ -45,6 +45,24 @@ function statusTarget() {
 }
 
 /**
+ * Which Engine's view this is. A session names an Engine to ask — it is the credential the request travels
+ * under, not part of the answer. Two sessions bound to the same Engine are told the same thing about the same
+ * device, so the verdict is kept across a session switch and the switch neither probes the devices again nor
+ * queues behind a device that takes seconds to answer. Only a change of Engine (or of its credential
+ * generations) retires the picture: that is the one thing that can make the next answer different.
+ */
+function statusViewKey(): string {
+  const connection = currentEngine.value;
+  const { sessionId } = statusTarget();
+  // The view is which Engine the page is on. It deliberately does not include the device catalogue: which Engine
+  // answers for a WebSocket device is worked out when a read is sent (see deviceStatusViews), so loading or
+  // refreshing the catalogue changes what the next read asks about without retiring what is already known.
+  return JSON.stringify([sessionId ? "session" : "home", connection?.owner_user_id, connection?.connection_id, connection?.product_id,
+    connection?.endpoint, connection?.connection_revision, connection?.product_auth_version, connection?.product_key_version,
+    connection?.configuration_sharing_allowed, connection?.local_device_allowed]);
+}
+
+/**
  * Which Engine's view answers for each device when the page is not a session. Every device has exactly one: a
  * WebSocket device is answered by the Engine that issued it, and every other kind by the Engine the page is on.
  * The whole list travels in one request, so a catalogue page learns every device's state at once — including the
@@ -67,16 +85,6 @@ function deviceStatusViews(): DeviceStatusView[] | undefined {
   // Before the catalogue has loaded there is nothing to name a view for. The plain read still goes out: it is
   // what learns the Local machine's state, and an empty list of views is not a request.
   return views.length ? views : undefined;
-}
-
-function statusViewKey(): string {
-  const connection = currentEngine.value;
-  // The view is which Engine the page is on. It deliberately does not include the device catalogue: which Engine
-  // answers for a WebSocket device is worked out when a read is sent (see deviceStatusViews), so loading or
-  // refreshing the catalogue changes what the next read asks about without retiring what is already known.
-  return JSON.stringify([statusTarget(), connection?.owner_user_id, connection?.connection_id, connection?.product_id,
-    connection?.endpoint, connection?.connection_revision, connection?.product_auth_version, connection?.product_key_version,
-    connection?.configuration_sharing_allowed, connection?.local_device_allowed]);
 }
 
 export const devicesState = {
@@ -119,6 +127,7 @@ export async function loadManagedDevices() {
 
 export async function refreshDeviceStatus(opts?: { force?: boolean; afterPending?: boolean }): Promise<void> {
   const version = userScopeVersion(), generation = deviceStatusGeneration, viewKey = statusViewKey();
+  // Each read names the session the page is on right now; that is the server's credential, not this cache's key.
   const { connectionId, sessionId } = statusTarget();
   const views = deviceStatusViews();
   const isCurrent = () => version === userScopeVersion() && generation === deviceStatusGeneration && viewKey === statusViewKey();
@@ -158,13 +167,16 @@ export async function refreshDeviceStatus(opts?: { force?: boolean; afterPending
       deviceStatusError.value = error instanceof Error ? error.message : String(error);
       deviceStatusFetchedAt = 0;
     } finally {
-      if (isCurrent()) {
-        deviceStatusLoading.value = false;
-        statusRequest = undefined;
-      }
+      if (isCurrent()) deviceStatusLoading.value = false;
     }
   })();
-  statusRequest = { version, generation, promise };
+  const pending = { version, generation, promise };
+  statusRequest = pending;
+  // The slot belongs to this read and is released when this read ends, whether or not it is still the
+  // current view: a read that outlived its view would otherwise stay in the slot as a settled promise and
+  // every later call would hand back that dead promise instead of reading again. Only this read's own slot
+  // is released, so a slow read that outlived its view cannot clear the slot a newer read now holds.
+  void promise.finally(() => { if (statusRequest === pending) statusRequest = undefined; });
   return promise;
 }
 
@@ -174,6 +186,7 @@ export async function refreshSelectedDeviceStatus(deviceId: string): Promise<voi
   const pending = selectedStatusRequests.get(deviceId);
   if (pending) return pending;
   const version = userScopeVersion(), generation = deviceStatusGeneration, viewKey = statusViewKey();
+  // Asked through the session the page is on now, of the one Engine this view is.
   const { connectionId, sessionId } = statusTarget();
   // Asked of the one view that answers for this device: its issuing Engine for a WebSocket device.
   const view = deviceStatusViews()?.find(view => view.device_id === deviceId);

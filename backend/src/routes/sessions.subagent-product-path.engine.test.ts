@@ -225,11 +225,14 @@ it.each([
 }, 120_000);
 
 it.each([
-  { declaration: "model: model-child\nthinking_level: high\ntools: [\"!Bash\"]\n", tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed", tools: ["!Bash"] },
-  { declaration: "model: model-child\n", tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed" },
+  // The Markdown names the model as a person reads it — `型号:档位` — and the product resolves it to the catalogue identity.
+  { declaration: `model: ${CHILD_WIRE}:high\ntools: ["!Bash"]\n`, tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed", tools: ["!Bash"] },
+  { declaration: `model: ${CHILD_WIRE}:high\n`, tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed" },
+  { declaration: `model: ${CHILD_WIRE}:medium\n`, tier: "medium", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed" },
+  // An older spelling: the catalogue id in `model`, the tier inherited from the main agent.
   { declaration: "model: model-child\nthinking_level: $inherit\n", tier: "medium", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed" },
   { declaration: "", tier: "low", wire: EXPLICIT_WIRE, modelId: "model-explicit", expectedWindow: 32000, selection: "model-explicit:low", mode: "automatic" },
-  { declaration: "model: model-child\nthinking_level: high\ntools: [\"!Edit\"]\n", tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed", tools: ["!Write"] },
+  { declaration: `model: ${CHILD_WIRE}:high\ntools: ["!Edit"]\n`, tier: "high", wire: CHILD_WIRE, modelId: "model-child", expectedWindow: 64000, selection: "", mode: "fixed", tools: ["!Write"] },
 ])("uses $wire at tier $tier in $mode mode and delivers one result to the parent", async ({ declaration, tier, wire, modelId, expectedWindow, selection, mode, tools }) => {
   if (selection) dispatch.arguments.model = selection;
   const since = loopback.requests.length;
@@ -370,7 +373,7 @@ it.each(["approval", "interrupt"])("another main agent can discover and resolve 
   state.auditTool = true;
   childTurn.tool = { call_id: "child-review", name: "fixture__review", arguments: {} };
   delete childTurn.text;
-  const sid = await submitDefinition("model: model-child\n", true);
+  const sid = await submitDefinition(`model: ${CHILD_WIRE}:high\n`, true);
   const { services } = state as unknown as { services: ReturnType<typeof fixtureEngineServices> };
   const binding = services.store.session("local-user", sid)!;
   const principal = { owner_user_id: "local-user", authentication_mode: "trusted_local_single_user", principal_epoch: "1" } as const;

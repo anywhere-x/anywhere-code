@@ -1,6 +1,6 @@
 <template>
   <button type="button" class="inherited-subagent-row" :class="{ 'is-dispatch': avatarSize === 40 }" :title="`${tooltip} · ${$t('chat.subagent.openOriginal')}`" :aria-label="`${display.label} · ${reference.taskTitle} · ${$t('chat.subagent.openOriginal')}`" @click="$emit('open', reference)">
-    <AgentAvatar fit="avatar" :avatar="display.avatar" :size="avatarSize" :animated="false" />
+    <AgentAvatar :avatar="display.avatar" :size="avatarSize" :animated="false" />
     <span class="inherited-subagent-label" :title="display.label">{{ display.label }}</span>
     <span class="tool-state-sep" aria-hidden="true">·</span>
     <span class="inherited-subagent-title" :title="tooltip">{{ reference.taskTitle }}</span>

@@ -83,7 +83,7 @@ import CodeEditor from '../common/CodeEditor.vue'
 import MarkdownRenderer from '../chat/MarkdownRenderer.vue'
 import { useAppStore } from '../../stores/app'
 import SubagentResourceSelect from './SubagentResourceSelect.vue'
-import { createSubagentDraft, subagentDefinitionModelLabel, subagentDraftError, subagentDraftPayload, subagentModelChoices } from './subagentEditor'
+import { createSubagentDraft, readSubagentModel, subagentDefinitionModelLabel, subagentDraftError, subagentDraftPayload, subagentModelChoices } from './subagentEditor'
 import { useLocale } from '../../composables/useLocale'
 import { permissionPresetDisplay } from '../../utils/permissionGroup'
 
@@ -102,6 +102,12 @@ const catalogError = ref('')
 const modelChoices = computed(subagentModelChoices)
 const definitionModelLabel = computed(() => subagentDefinitionModelLabel(props.item, draft.value.modelId))
 const thinkingOptions = computed(() => availableModelsCache.items.value.find((model) => model.id === draft.value.modelId)?.thinking_options ?? [])
+// The draft was read before the catalogue arrived; once the models are known, match the definition's model
+// reference again so the picker shows the very catalogue entry the Markdown names. Only the model fields are
+// re-read: whatever the user has already typed in the other fields stays as typed.
+watch([() => props.open, () => availableModelsCache.items.value.map((model) => `${model.id}\u0000${model.model}\u0000${model.provider_name ?? ''}`).join('\n')], ([open]) => {
+  if (open && props.item) draft.value = { ...draft.value, ...readSubagentModel(props.item, availableModelsCache.items.value) }
+}, { immediate: true })
 let loadRevision = 0
 async function loadOptions() {
   const revision = ++loadRevision
@@ -120,7 +126,7 @@ async function loadOptions() {
 }
 watch(() => props.open, (open) => {
   if (open) {
-    draft.value = createSubagentDraft(props.item)
+    draft.value = createSubagentDraft(props.item, availableModelsCache.items.value)
     promptView.value = 'edit'
     error.value = ''
     void loadOptions()

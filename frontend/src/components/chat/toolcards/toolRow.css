@@ -140,6 +140,13 @@
   font-variant-numeric: tabular-nums;
   color: var(--color-text-tertiary, #9e978d);
 }
+/* Tool progress (SV-13): a fixed-width share (`42%`) at the end of the summary, the same row metrics as the countdown. */
+.tool-row-progress {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary, #6f6a63);
+}
 .tool-row-detail {
   font-family: var(--font-mono, "SF Mono", Menlo, monospace);
   overflow: hidden;

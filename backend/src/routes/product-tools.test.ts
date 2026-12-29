@@ -696,6 +696,20 @@ it("a valid tool credential for the same account stays stable, so a retry does n
   } finally { clock.mockRestore(); }
 });
 
+/** The block a question suspends with (engine TL-10): the form, and the two fields the engine reads
+ *  from it — the deadline, and the sentence put in the failed tool result when nobody answers in time.
+ *  Exact shape: nothing else may ride on the block. The clock reading is checked by its distance
+ *  from now, not as a literal. */
+function expectSuspendedBlock(meta: unknown, payload: unknown) {
+  const block = (meta as { outcome: string; block: Record<string, unknown> }).block;
+  expect((meta as { outcome: string }).outcome).toBe("suspended");
+  expect(Object.keys(block).sort()).toEqual(["deadline_at", "kind", "payload", "timeout_result"]);
+  expect({ ...block, deadline_at: null }).toEqual({ kind: "question", payload, deadline_at: null,
+    timeout_result: "用户在 10 分钟内没有回答，已超时结束。" });
+  const left = (block.deadline_at as number) - Date.now() / 1000;
+  expect(left).toBeGreaterThan(9 * 60); expect(left).toBeLessThan(10 * 60 + 30);
+}
+
 it("the product MCP advertises session controls and the structured question contract and suspends with all question types", async () => {
   await withClient("alice", async client => {
     const listed = await client.listTools();
@@ -717,7 +731,7 @@ it("the product MCP advertises session controls and the structured question cont
     ] };
     const result = await client.callTool({ name: "use", arguments: { command: "ask_user_question", ...payload }, _meta: identity("alice-session") });
     expect(result.isError).not.toBe(true);
-    expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload } });
+    expectSuspendedBlock(result._meta, payload);
     expect(JSON.stringify(result).includes("block_id")).toBe(false);
   });
 });
@@ -735,7 +749,7 @@ it("accepts the shipped ask_user_question examples from the skill and reference 
         const result = await client.callTool({ ...call, _meta: identity("alice-session") });
         expect(result.isError).not.toBe(true);
         const fields = Object.fromEntries(Object.entries(call.arguments).filter(([key]) => key !== "command"));
-        expect(result._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: fields } });
+        expectSuspendedBlock(result._meta, fields);
       }
     }
   });
@@ -775,7 +789,7 @@ it("the retired two-level shape is refused with the fix named, and creates no wa
     // The flat equivalent of each is accepted: the fields reach the command unwrapped.
     const flat = await client.callTool({ ...productCommand("ask_user_question", releaseQuestion), _meta: meta });
     expect(flat.isError).not.toBe(true);
-    expect(flat._meta).toEqual({ outcome: "suspended", block: { kind: "question", payload: releaseQuestion } });
+    expectSuspendedBlock(flat._meta, releaseQuestion);
   });
 });
 

@@ -94,27 +94,18 @@
         </label>
       </div>
     </fieldset>
-    <fieldset class="appearance-group" data-testid="pref-avatar">
-      <legend>{{ t('avatar.title') }}</legend>
-      <AvatarPicker :model-value="mainAvatar" identity="main" @update:model-value="updateMainAvatar" />
-    </fieldset>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { AgentAvatarConfig } from '../../types/agentAvatar'
-import AvatarPicker from '../common/AvatarPicker.vue'
 import { Monitor, Sunny, Moon, RefreshLeft } from '../../icons/element'
 import { useAppStore } from '../../stores/app'
 import { useLocale } from '../../composables/useLocale'
 import { ACCENT_COLORS, TEXT_SIZES, useAppearance } from '../../composables/useAppearance'
 
 const store = useAppStore()
+const { accent, textSize, setAccent, setTextSize } = useAppearance()
 const { localePreference, setLocale, localeOptions, t } = useLocale()
-const { accent, textSize, setAccent, setTextSize, mainAvatar, setMainAvatar } = useAppearance()
-function updateMainAvatar(value: AgentAvatarConfig | null) {
-  if (value) setMainAvatar(value)
-}
 const themes = [
   { value: 'system', label: 'settings.appearance.themeSystem', icon: Monitor },
   { value: 'light', label: 'settings.appearance.themeLight', icon: Sunny },

@@ -191,7 +191,13 @@ async function checkMacLaunch(appPath, electronVersion) {
     assert.deepEqual(window, { packaged: true, profile, app: resourceApp, count: 1, visible: true, bridge: 'object' });
     const health = await fetch(`${origin}/api/health`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { ok: true });
+    // The backend reports the engine it owns (backend/src/index.ts, /api/health): the packaged app must have
+    // started it, not be waiting to. `pid` differs per launch, so each field is read on its own.
+    const healthBody = await health.json();
+    assert.equal(healthBody.ok, true);
+    assert.equal(healthBody.engine?.state, 'healthy', 'the packaged app starts its engine and it is ready');
+    assert.equal(healthBody.engine?.restarts, 0, 'a fresh launch has not had to restart the engine');
+    assert.equal(typeof healthBody.engine?.pid, 'number', 'the engine is a live process');
     // Like an unsaved editor, keep the unload guard installed until the user saves, not just its first invocation.
     const page = `${electron}.BrowserWindow.getAllWindows()[0].webContents`;
     await inspector.evaluate(`(async () => {

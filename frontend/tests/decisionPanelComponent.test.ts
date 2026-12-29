@@ -6,6 +6,7 @@ import * as Vue from "vue";
 import { renderToString } from "@vue/server-renderer";
 import * as locale from "../src/composables/useLocale";
 import * as copy from "../src/components/chat/decisionCopy";
+import * as pendingDeadline from "../src/components/chat/pendingDeadline";
 import type { PendingView } from "../src/services/timeline/viewTypes";
 
 const require = createRequire(import.meta.url);
@@ -19,6 +20,7 @@ const modules: Record<string, unknown> = {
   "./ChatIcon.vue": Vue.defineComponent({ setup: () => () => null }),
   "./toolcards/WaitingHourglass.vue": Vue.defineComponent({ setup: () => () => null }),
   "./decisionCopy": copy,
+  "./pendingDeadline": pendingDeadline,
   "../../utils/serverClock": { serverNow: () => 1000000 },
   "../../composables/useLocale": locale,
 };

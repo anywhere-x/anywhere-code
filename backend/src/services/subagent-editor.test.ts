@@ -188,9 +188,13 @@ it("writes MCP and model choices into the custom Markdown and emits them from th
   const { upsertSubagent, buildGlobalSubagents } = await import("./subagents-service");
   upsertSubagent({ name: "markdown-configured", description: "Configured in Markdown", system_prompt: "Use the declared resources", mcps: ["aop-dev-api"], model_mode: "fixed", model_selection: { model_id: "m", thinking: "off" } }, "local-user");
   const file = fs.readFileSync(path.join(state.root, "subagents/markdown-configured.md"), "utf8");
-  expect(file).toContain("mcps:"); expect(file).toContain("aop-dev-api"); expect(file).toContain("model: m"); expect(file).toContain("thinking_level: 'off'");
+  // The file records the pick as `型号:档位` — the model's name and tier, never the catalogue id — in one field.
+  expect(file).toContain("mcps:"); expect(file).toContain("aop-dev-api"); expect(file).toContain("model: test-model:off");
+  expect(file).not.toContain("thinking_level"); expect(file).not.toMatch(/model: m\b/);
   expect(state.db.prepare("SELECT COUNT(*) AS n FROM settings WHERE owner_user_id=? AND (key LIKE 'subagent_model:%' OR key LIKE 'subagent_mcps:%')").get("local-user")).toEqual({ n: 0 });
-  expect(buildGlobalSubagents(undefined, "local-user").find((item) => item.name === "markdown-configured")).toMatchObject({ mcps: ["aop-dev-api"], model: "m", thinking_level: "off" });
+  const emitted = buildGlobalSubagents(undefined, "local-user").find((item) => item.name === "markdown-configured");
+  expect(emitted).toMatchObject({ mcps: ["aop-dev-api"], model: "test-model:off" });
+  expect(emitted).not.toHaveProperty("thinking_level");
 });
 
 it.each([

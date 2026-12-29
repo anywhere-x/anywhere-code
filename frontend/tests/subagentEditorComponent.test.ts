@@ -60,7 +60,6 @@ test('新建表单选择只改草稿，点击保存才统一提交模型、权�
     } },
     '../../utils/userScope': userScope,
     '../common/AgentAvatar.vue': Vue.defineComponent(() => () => null),
-    '../common/AvatarPicker.vue': Vue.defineComponent(() => () => null),
     '../../utils/permissionGroup': permissionGroup,
     '../../caches/resources': { availableModelsCache, subagentsCache },
     '../chat/ModelSelect.vue': ModelSelect, './SubagentResourceSelect.vue': ResourceSelect, './subagentEditor': editor,
@@ -192,7 +191,7 @@ test('新建表单选择只改草稿，点击保存才统一提交模型、权�
       await flush()
       assert.ok(picker, '定义提供固定模型时也展示同一选择器')
       assert.equal(picker.specialValue, undefined)
-      assert.equal(picker.unlistedLabel, '定义：markdown-model · 思考强度：deep-review')
+      assert.equal(picker.unlistedLabel, '定义：markdown-model:deep-review')
       find(editRoot)!.props.onClick()
       await flush()
       assert.equal(calls.length, 3)

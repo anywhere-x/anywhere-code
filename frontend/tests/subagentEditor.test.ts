@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createSubagentDraft, subagentDefinitionModelLabel, subagentDraftError, subagentDraftPayload } from '../src/components/settings/subagentEditor'
+import { createSubagentDraft, formatModelReference, matchDefinitionModel, readModelDeclaration, readSubagentModel, splitModelReference, subagentDefinitionModelLabel, subagentDraftError, subagentDraftPayload } from '../src/components/settings/subagentEditor'
 import { resolveAgentAvatar } from '../src/utils/agentAvatar'
-import { defaultAgentAvatar, AVATAR_SHAPES, AVATAR_COLORS, AVATAR_COLOR_VALUES, isAgentAvatarConfig } from '../src/utils/agentAvatar'
-import { CHARACTER_BODIES } from '../src/components/common/character/catalog'
+import { defaultAgentAvatar, AVATAR_COLORS, AVATAR_COLOR_VALUES, isAgentAvatarConfig } from '../src/utils/agentAvatar'
+import { AVATAR_ICONS } from '../src/assets/icons/avatar'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import type { SubagentItem } from '../src/api'
 
+const definitionIdOf = (row: SubagentItem) => `definition:${row.state_key}`
 function item(definition: Record<string, unknown>): SubagentItem {
   return { name: 'reviewer', description: '审查', system_prompt: '检查代码', state_key: 'product/reviewer',
     source: 'local', editable: true, enabled: true, discovered_from: null,
@@ -14,16 +16,30 @@ function item(definition: Record<string, unknown>): SubagentItem {
   }
 }
 
-test('完整角色目录每种形状配色均合法，非法项拒绝', () => {
-  assert.deepEqual([...AVATAR_SHAPES].sort(), Object.keys(CHARACTER_BODIES).sort())
-  assert.equal(AVATAR_SHAPES.length, 25)
+test('头像池每个图标都有素材与中英名称、互不重复，每种配色合法，非法项拒绝', () => {
+  // 池是唯一来源：分配、渲染和无障碍名称都读它，所以先守住它自己的完整性。
+  assert.equal(new Set(AVATAR_ICONS).size, AVATAR_ICONS.length, '图标池没有重复')
+  assert.ok(AVATAR_ICONS.length >= 40, `图标池足够分散不同名字（现有 ${AVATAR_ICONS.length}）`)
+  for (const icon of AVATAR_ICONS) {
+    assert.match(icon, /^[a-z0-9-]+$/, `图标名是文件名安全的：${icon}`)
+    assert.equal(existsSync(new URL(`../src/assets/icons/avatar/${icon}.svg`, import.meta.url)), true, `缺素材：${icon}`)
+    for (const locale of ['zh-CN', 'en']) {
+      const source = readFileSync(new URL(`../src/i18n/locales/${locale}.ts`, import.meta.url), 'utf8')
+      assert.ok(source.includes(`"avatar.icon.${icon}":`), `${locale} 缺无障碍名称：${icon}`)
+    }
+  }
+  // 素材目录里没有池外的孤儿文件，免得有人加了图标却忘了登记。
+  const onDisk = readdirSync(new URL('../src/assets/icons/avatar/', import.meta.url)).filter(name => name.endsWith('.svg')).map(name => name.replace(/\.svg$/, ''))
+  assert.deepEqual(onDisk.sort(), [...AVATAR_ICONS].sort(), '素材文件与池一一对应')
   assert.equal(AVATAR_COLORS.length, 12)
   assert.equal(AVATAR_COLOR_VALUES.violet, '#9159FE')
   assert.equal(AVATAR_COLOR_VALUES.black, 'var(--color-text-primary, #000000)')
-  for (const shape of AVATAR_SHAPES) for (const color of AVATAR_COLORS) {
-    assert.equal(isAgentAvatarConfig({ shape, color }), true)
+  for (const icon of AVATAR_ICONS) for (const color of AVATAR_COLORS) {
+    assert.equal(isAgentAvatarConfig({ icon, color }), true)
   }
-  for (const avatar of [{ shape: 'invalid', color: 'blue' }, { shape: 'blob', color: 'invalid' }, { shape: '__proto__', color: 'blue' }, null]) assert.equal(isAgentAvatarConfig(avatar), false)
+  for (const avatar of [{ icon: 'invalid', color: 'blue' }, { icon: 'git-merge', color: 'invalid' }, { icon: '__proto__', color: 'blue' }, { shape: 'blob', color: 'blue' }, null]) {
+    assert.equal(isAgentAvatarConfig(avatar), false, JSON.stringify(avatar))
+  }
 })
 
 test('头像按资源key和name解析为名称哈希，重名label不借用其他定义的身份', () => {
@@ -89,7 +105,57 @@ test('定义模型摘要只显示声明的模型和档位，支持单独声明�
   assert.equal(subagentDefinitionModelLabel(inline, definitionId), '定义：inline-model · 思考强度：inline-tier')
   assert.equal(subagentDefinitionModelLabel(inline, 'catalog-model'), '')
   assert.equal(subagentDefinitionModelLabel(fixedDefinition({ model: 'declared-model', thinking_level: null }), definitionId), '定义：declared-model')
-  assert.equal(subagentDefinitionModelLabel(fixedDefinition({ model: null, thinking_level: 'declared-tier' }), definitionId), '定义：思考强度：declared-tier')
+  assert.equal(subagentDefinitionModelLabel(fixedDefinition({ model: null, thinking_level: 'declared-tier' }), definitionId), '定义：主模型 · 思考强度：declared-tier')
+})
+
+test('定义的 model 写法是 型号:档位：按型号匹配目录，档位是最后一个冒号之后', () => {
+  const models = [
+    { id: 'model_glm', model: 'GLM-5.4', provider_name: 'GLM官网', thinking_options: [{ value: 'off' }, { value: 'low' }, { value: 'high' }] },
+    { id: 'model_ds', model: 'deepseek-v4.1-flash', provider_name: '公司token平台', thinking_options: [{ value: 'low' }, { value: 'high' }] },
+    { id: 'model_glm_other', model: 'GLM-5.4', provider_name: '另一家', thinking_options: [{ value: 'high' }] },
+    { id: 'model_llama', model: 'llama3:8b', provider_name: '本地', thinking_options: [{ value: 'high' }] },
+  ]
+  assert.deepEqual(splitModelReference('GLM-5.4:high'), { name: 'GLM-5.4', tier: 'high' })
+  // A model name may itself contain a colon: the LAST colon separates the tier.
+  assert.deepEqual(splitModelReference('llama3:8b:high'), { name: 'llama3:8b', tier: 'high' })
+  assert.deepEqual(splitModelReference('公司token平台/GLM-5.4:high'), { name: '公司token平台/GLM-5.4', tier: 'high' })
+  // No tier is not a reference: there is no default tier.
+  assert.equal(splitModelReference('GLM-5.4'), null)
+  assert.equal(splitModelReference('GLM-5.4:'), null)
+  assert.equal(splitModelReference(':high'), null)
+
+  const fixed = (definition: Record<string, unknown>): SubagentItem => ({ ...item(definition), model_mode: 'fixed', model_source: 'definition' })
+  // The picker shows the entry the Markdown names, by model name — never by catalogue id.
+  assert.deepEqual(readSubagentModel(fixed({ model: 'deepseek-v4.1-flash:high' }), models), { modelMode: 'fixed', modelId: 'model_ds', thinking: 'high' })
+  assert.deepEqual(readSubagentModel(fixed({ model: 'llama3:8b:high' }), models), { modelMode: 'fixed', modelId: 'model_llama', thinking: 'high' })
+  // A shared model name must name its provider; without it nothing is selected.
+  assert.equal(matchDefinitionModel({ model: 'GLM-5.4:high' }, models), undefined)
+  assert.deepEqual(matchDefinitionModel({ model: '另一家/GLM-5.4:high' }, models), { id: 'model_glm_other', thinking: 'high' })
+  // A tier the model does not have, an unknown model, or a tier-less reference names no entry.
+  assert.equal(matchDefinitionModel({ model: 'deepseek-v4.1-flash:off' }, models), undefined)
+  assert.equal(matchDefinitionModel({ model: 'GLM-5.4' }, models), undefined)
+  assert.equal(matchDefinitionModel({ model: 'no-such-model:high' }, models), undefined)
+  // An older spelling (the model in `model`, the tier in the retired `thinking_level`) still matches.
+  assert.deepEqual(matchDefinitionModel({ model: 'deepseek-v4.1-flash', thinking_level: 'high' }, models), { id: 'model_ds', thinking: 'high' })
+  // The older spelling used the catalogue id in `model`; it still shows its entry selected.
+  assert.deepEqual(matchDefinitionModel({ model: 'model_ds', thinking_level: 'high' }, models), { id: 'model_ds', thinking: 'high' })
+  // A shared model name still needs the provider in the older spelling too.
+  assert.equal(matchDefinitionModel({ model: 'GLM-5.4', thinking_level: 'low' }, models), undefined)
+  // Inheriting the main agent's model is not a fixed pick.
+  assert.equal(matchDefinitionModel({ model: '$inherit' }, models), undefined)
+  assert.equal(readSubagentModel({ ...item({ model: '$inherit' }), model_mode: 'inheritFixed', model_source: 'inherit' }, models).modelId, '')
+  // Without the catalogue nothing can be matched and the definition is shown as unlisted, as before.
+  assert.equal(readSubagentModel(fixed({ model: 'deepseek-v4.1-flash:high' })).modelId, definitionIdOf(fixed({ model: 'deepseek-v4.1-flash:high' })))
+
+  const declaration = readModelDeclaration
+  assert.deepEqual(declaration('GLM-5.4:high', undefined), { kind: 'fixed', reference: 'GLM-5.4:high' })
+  assert.deepEqual(declaration('GLM-5.4:high', 'max'), { kind: 'fixed', reference: 'GLM-5.4:high' }, '引用里的档位优先')
+  assert.deepEqual(declaration('$inherit', '$inherit'), { kind: 'inheritModel' })
+  assert.deepEqual(declaration(undefined, undefined), { kind: 'inheritModel' })
+  assert.deepEqual(declaration('GLM-5.4', '$inherit'), { kind: 'inheritTier', reference: 'GLM-5.4' })
+  assert.deepEqual(declaration(undefined, 'high'), { kind: 'inheritModel', tier: 'high' })
+  assert.deepEqual(declaration('GLM-5.4', undefined), { kind: 'missingTier', reference: 'GLM-5.4' }, '没有档位不是一种选择')
+  assert.equal(formatModelReference('GLM-5.4', 'high'), 'GLM-5.4:high')
 })
 
 test('工具和技能按当前各自语义还原，技能缺省继承而显式空数组禁用', () => {

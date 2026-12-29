@@ -114,21 +114,45 @@ it("sends all three explicit model selection rules and the shared candidate rang
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it("uses the fixed catalogue model's default tier unless Markdown explicitly inherits the parent tier", async () => {
+it("a fixed model is written 型号:档位; there is no default tier, and only an older tier-less definition inherits the parent tier", async () => {
   const { parseSubagentMarkdown } = await import("../services/subagents/adapters");
-  const definitions = ["", "thinking_level: $inherit\n", "thinking_level: high\n"].map((tier, index) => {
-    const parsed = parseSubagentMarkdown({ sourceKind: "anywhere", raw: `---\nname: tier-${index}\ndescription: Fixture\nmodel: m\n${tier}---\nRun the task.\n` });
+  const markdown = (name: string, fields: string) =>
+    parseSubagentMarkdown({ sourceKind: "anywhere", raw: `---\nname: ${name}\ndescription: Fixture\n${fields}---\nRun the task.\n` });
+  const options = { mainDefinition: { thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }, mainThinking: "high" };
+  // The Markdown names the model the way a person reads it: model name, colon, tier. One field, no catalogue id.
+  const named = ["sample:low", "sample:high"].map((reference, index) => {
+    const parsed = markdown(`named-${index}`, `model: ${reference}\n`);
     expect(parsed.diagnostics).toEqual([]);
     return parsed.definition!;
   });
-  const { status, config } = await chatThroughRoute(definitions, {
-    mainDefinition: { thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } },
-    mainThinking: "high",
-  });
+  // Written before the tier moved into the reference: the model is a catalogue id and the tier is inherited.
+  const inherited = markdown("legacy-inherit", "model: m\nthinking_level: $inherit\n");
+  expect(inherited.diagnostics).toEqual([]);
+  const { status, config } = await chatThroughRoute([...named, inherited.definition!], options);
   expect(status).toBe(200);
-  expect(childrenOf(config)).toMatchObject(["low", "high", "high"].map((thinking_level) => ({
-    model_policy: { model_id: "m", thinking_level },
-  })));
+  expect(childrenOf(config)).toMatchObject([
+    { name: "named-0", model_policy: { model_id: "m", thinking_level: "low" } },
+    { name: "named-1", model_policy: { model_id: "m", thinking_level: "high" } },
+    { name: "legacy-inherit", model_policy: { model_id: "m", thinking_level: "high" } },
+  ]);
+
+});
+
+it.each([
+  // A model without any tier is not a choice: there is no default tier to fall back on.
+  { what: "a tier-less model", fields: "model: m\n", code: "INVALID_ARGUMENT", reason: /must be written as 型号:档位; there is no default thinking tier/ },
+  { what: "a tier the model does not have", fields: "model: sample:ultra\n", code: "MODEL_NOT_FOUND", reason: /the model "sample" has no thinking tier "ultra"; choose from: low, high/ },
+  { what: "a model that is not in the catalogue", fields: "model: no-such-model:high\n", code: "MODEL_NOT_FOUND", reason: /matches no enabled model/ },
+])("refuses $what in a definition instead of dispatching with it", async ({ fields, code, reason }) => {
+  const { parseSubagentMarkdown } = await import("../services/subagents/adapters");
+  const parsed = parseSubagentMarkdown({ sourceKind: "anywhere", raw: `---\nname: bad\ndescription: Fixture\n${fields}---\nRun the task.\n` });
+  expect(parsed.diagnostics).toEqual([]);
+  const { status, body } = await chatThroughRoute([parsed.definition!], {
+    mainDefinition: { thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }, mainThinking: "high",
+  });
+  expect(status).toBe(400);
+  expect(body.code).toBe(code);
+  expect(String(body.error)).toMatch(reason);
 });
 
 it("same-generation request must express a pinned subagent model as model_policy (catalog reference), never as the legacy inline model", async () => {

@@ -142,8 +142,19 @@ test('子代理行内用同一选模器即时保存三种选择，失败保留�
       definition: { ...previousRow.definition, model: 'markdown-model', thinking_level: 'deep-review' },
     }])
     await flush()
-    assert.equal(selector!.unlistedLabel, '定义：markdown-model · 思考强度：deep-review')
+    // Not in the catalogue: shown exactly as the Markdown names it, in the file's own spelling.
+    assert.equal(selector!.unlistedLabel, '定义：markdown-model:deep-review')
+    assert.equal(selector!.modelValue, 'definition:builtin/explore')
     assert.equal(calls.length, 4)
+
+    // A definition whose 型号:档位 names a catalogue entry shows that entry selected, with its tier — never an id.
+    availableModelsCache.set([{ id: 'model_glm', model: 'GLM-5.4', thinking_options: [{ value: 'low', label: '低' }, { value: 'high', label: '高' }] }] as AvailableModelItem[])
+    subagentsCache.set([{ ...previousRow, model_mode: 'fixed', model_selection: null, model_source: 'definition', definition: { ...previousRow.definition, model: 'GLM-5.4:high' } }])
+    await flush()
+    assert.equal(selector!.unlistedLabel, '')
+    assert.equal(selector!.modelValue, 'model_glm')
+    assert.equal(selector!.thinkingValue, 'high')
+    assert.equal(calls.length, 4, '读回匹配不算一次保存')
   } finally {
     app.unmount()
     subagentsCache.get = getAgents

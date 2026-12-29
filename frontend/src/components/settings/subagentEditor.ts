@@ -53,28 +53,106 @@ export interface SubagentDraft {
   mcps: ResourceChoice
 }
 
-export function readSubagentModel(item: SubagentItem) {
+/** The catalogue fields a definition's model reference is matched against. */
+export interface DefinitionModelCandidate { id: string; model: string; provider_name?: string | null; thinking_options?: Array<{ value: string }> }
+
+/** `型号:档位` → its two halves; the LAST colon separates, as a model name may itself contain colons. */
+export function splitModelReference(reference: string): { name: string; tier: string } | null {
+  const text = reference.trim()
+  const separator = text.lastIndexOf(':')
+  if (separator <= 0 || separator === text.length - 1) return null
+  const tier = text.slice(separator + 1)
+  if (/\s/.test(tier)) return null
+  return { name: text.slice(0, separator), tier }
+}
+
+/** The Markdown spelling of a catalogue pick. */
+export function formatModelReference(name: string, tier: string): string { return `${name}:${tier}` }
+
+/** What a definition's two model fields declare, after reading them together (mirrors the product backend). */
+export type ModelDeclaration =
+  | { kind: 'fixed'; reference: string }
+  | { kind: 'inheritTier'; reference: string }
+  | { kind: 'inheritModel'; tier?: string }
+  | { kind: 'missingTier'; reference: string }
+export function readModelDeclaration(model: unknown, thinkingLevel: unknown): ModelDeclaration {
+  const reference = typeof model === 'string' ? model.trim() : ''
+  const tier = typeof thinkingLevel === 'string' ? thinkingLevel.trim() : ''
+  const modelInherited = model === null || model === undefined || reference === '$inherit' || reference === ''
+  const tierInherited = thinkingLevel === null || thinkingLevel === undefined || tier === '$inherit' || tier === ''
+  if (modelInherited) return tierInherited ? { kind: 'inheritModel' } : { kind: 'inheritModel', tier }
+  if (splitModelReference(reference)) return { kind: 'fixed', reference }
+  if (!tierInherited) return { kind: 'fixed', reference: formatModelReference(reference, tier) }
+  if (thinkingLevel === null || tier === '$inherit') return { kind: 'inheritTier', reference }
+  return { kind: 'missingTier', reference }
+}
+
+/**
+  * Match a definition's Markdown `model` reference (`型号:档位`, or `供应商/型号:档位`) against the model catalogue.
+  *
+  * The file names a model the way a person reads it, never by the catalogue id, so the picker's selected entry is
+  * found by model name (and provider when the reference names one). Returns the catalogue id and tier the picker
+  * shows as selected, or `undefined` when the reference names no catalogue entry with that tier — the caller then
+  * shows the reference as written, and saving keeps it only when the author picks a model again.
+  */
+export function matchDefinitionModel(
+  definition: Pick<SubagentItem['definition'], 'model' | 'thinking_level'> | undefined,
+  models: readonly DefinitionModelCandidate[],
+): { id: string; thinking: string } | undefined {
+  const declaration = readModelDeclaration(definition?.model, definition?.thinking_level)
+  if (declaration.kind !== 'fixed') return undefined
+  const split = splitModelReference(declaration.reference)
+  if (!split) return undefined
+  const slash = split.name.indexOf('/')
+  const provider = slash > 0 ? split.name.slice(0, slash) : null
+  const modelName = slash > 0 ? split.name.slice(slash + 1) : split.name
+  // By model name, as the file names it; a definition written before this spelling used the catalogue id, which is
+  // matched too so such a definition still shows its entry selected.
+  const candidates = models.filter((item) => (item.model === modelName || (provider === null && item.id === split.name)) && (provider === null || item.provider_name === provider))
+  if (candidates.length !== 1) return undefined
+  if (!candidates[0].thinking_options?.some((option) => option.value === split.tier)) return undefined
+  return { id: candidates[0].id, thinking: split.tier }
+}
+
+export function readSubagentModel(item: SubagentItem, models: readonly DefinitionModelCandidate[] = []) {
+  // A definition's own reference is matched by model name so the picker shows the very entry the file names.
+  const matched = item.model_mode === 'fixed' && item.model_source === 'definition'
+    ? matchDefinitionModel(item.definition, models) : undefined
   return {
     modelMode: item.model_mode,
     modelId: item.model_mode === 'fixed'
-      ? item.model_selection?.model_id ?? (item.model_source === 'definition' ? `definition:${item.state_key}` : '')
+      ? matched?.id ?? item.model_selection?.model_id ?? (item.model_source === 'definition' ? `definition:${item.state_key}` : '')
       : '',
-    thinking: item.model_mode === 'fixed' ? item.model_selection?.thinking ?? 'off' : 'off',
+    thinking: item.model_mode === 'fixed' ? matched?.thinking ?? item.model_selection?.thinking ?? 'off' : 'off',
   }
 }
 
-/** Project only the public model name and explicitly declared thinking level for display. */
+/** Project only the model reference the definition declares, for display when the catalogue cannot show it. */
 export function subagentDefinitionModelLabel(item: SubagentItem | null, modelId: string): string {
   if (!item || item.model_source !== 'definition' || modelId !== `definition:${item.state_key}`) return ''
+  const declaration = readModelDeclaration(item.definition.model, item.definition.thinking_level)
+  if (declaration.kind !== 'inheritModel') {
+    // Shown exactly as the file names it, so what the user sees is what they can look up in the Markdown.
+    return translate('settings.subagents.definitionModel', { model: declaration.reference })
+  }
+  // A tier alone keeps the main agent's model at that tier.
   const { definition } = item
-  const model = definition.model ?? definition.model_config?.model
-  const thinking = definition.thinking_level ?? definition.model_config?.thinking_level
+  const model = definition.model_config?.model
+  const thinking = definition.model_config?.thinking_level
+  const mainTier = declaration.kind === 'inheritModel' ? declaration.tier : undefined
+  const tierLabel = mainTier
+    ? translate('settings.subagents.mainModelAtTier', { tier: thinkingNameLabel(mainTier) })
+    : ''
+  if (tierLabel) return translate('settings.subagents.definitionModel', { model: tierLabel })
   const thinkingLabel = thinking ? translate('chat.model.thinkingAria', { name: thinkingNameLabel(thinking) }) : ''
   const summary = [model, thinkingLabel].filter(Boolean).join(' · ')
   return translate('settings.subagents.definitionModel', { model: summary || translate('settings.subagents.customModel') })
 }
 
-export function createSubagentDraft(item: SubagentItem | null): SubagentDraft {
+export function createSubagentDraft(
+  item: SubagentItem | null,
+  models: readonly DefinitionModelCandidate[] = [],
+): SubagentDraft {
   const definition = item?.definition
   const permission = definition?.permission ? JSON.parse(JSON.stringify(definition.permission)) : undefined
   // preset is a legal spelling (the engine expands it into fragments): keep it aligned with the backend validation list
@@ -86,7 +164,7 @@ export function createSubagentDraft(item: SubagentItem | null): SubagentDraft {
   return {
     name: item?.name ?? '', label: definition?.label ?? '', description: item?.description ?? '',
     systemPrompt: item?.system_prompt ?? '',
-    ...(item ? readSubagentModel(item) : { modelMode: 'automatic', modelId: '', thinking: 'off' }),
+    ...(item ? readSubagentModel(item, models) : { modelMode: 'automatic', modelId: '', thinking: 'off' }),
     permissionChoice: permissionProblem ? '__invalid__' : permission ? '__custom__' : '',
     permissionProblem,
     originalPermission: permission,

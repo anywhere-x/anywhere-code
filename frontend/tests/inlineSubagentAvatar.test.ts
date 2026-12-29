@@ -34,7 +34,7 @@ const empty = Vue.defineComponent({ setup: () => () => null });
 const avatar = Vue.defineComponent({
   props: ["avatar", "size", "animated", "identity"],
   setup: props => () => Vue.h("span", {
-    "data-avatar": props.avatar.shape, "data-color": props.avatar.color,
+    "data-avatar": props.avatar.icon, "data-color": props.avatar.color,
     "data-size": props.size, "data-animated": String(props.animated),
     "data-identity": props.identity,
   }),
@@ -169,8 +169,8 @@ test("collaboration head names the definition, not the first subagent's own name
     const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     assert.match(text, /和 5 个 执行者 进行了 10 次交互/, text);
     assert.doesNotMatch(text, /time-checker/, "the head names the definition; own names show in the expanded rows");
-    assert.equal([...html.matchAll(/data-avatar=/g)].length, 5, "one avatar per subagent of the group, stacked");
-    assert.equal([...html.matchAll(/class="[^"]*interaction-avatar-stack[^"]*is-stacked/g)].length, 1, "the group's avatars overlap");
+    assert.equal([...html.matchAll(/data-avatar=/g)].length, 5, "one avatar per subagent of the group");
+    assert.doesNotMatch(html, /is-stacked/, "the group's avatars sit side by side; none overlaps a neighbour");
   } finally {
     catalog.value = previousCatalog;
     setLocale(previousLocale);
@@ -212,7 +212,7 @@ test("real send and both inbox consumers retain original icons and static 18px s
   }
   for (const html of [sent, ...received]) {
     assert.equal((html.match(/data-avatar=/g) || []).length, 1);
-    assert.ok(html.includes(`data-avatar="${defaultAgentAvatar("reviewer").shape}"`), "发送与收件头像都按定义名称哈希");
+    assert.ok(html.includes(`data-avatar="${defaultAgentAvatar("reviewer").icon}"`), "发送与收件头像都按定义名称哈希");
     assert.ok(html.includes('data-animated="false"'));
     assert.ok(!html.includes("data-identity="), "explicit avatar must not trigger AgentAvatar identity loading");
   }
@@ -396,11 +396,11 @@ test("missing inbox directory keeps real id; later directory values resolve the 
   const agents = Vue.ref<identity.SubagentDirectoryEntry[]>([]);
   const fallback = await render(inbox, { noticeKind: "inbox.subagent_message", sourceAgentId: "child-b" }, agents);
   assert.ok(fallback.includes("child-b"));
-  assert.ok(fallback.includes(`data-avatar="${defaultAgentAvatar("child-b").shape}"`));
+  assert.ok(fallback.includes(`data-avatar="${defaultAgentAvatar("child-b").icon}"`));
   agents.value = directory.value;
   const resolved = await render(inbox, { noticeKind: "inbox.subagent_message", sourceAgentId: "child-b" }, agents);
   assert.ok(resolved.includes("同名代理"));
-  assert.ok(resolved.includes(`data-avatar="${defaultAgentAvatar("reviewer").shape}"`), "目录到达后按定义名称哈希，不再用目录项上的手选值");
+  assert.ok(resolved.includes(`data-avatar="${defaultAgentAvatar("reviewer").icon}"`), "目录到达后按定义名称哈希，不再用目录项上的手选值");
   const noOrigin = await render(inbox, { noticeKind: "inbox.subagent_result" });
   assert.ok(!noOrigin.includes("data-avatar="));
 });

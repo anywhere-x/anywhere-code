@@ -8,7 +8,6 @@ import { getDb } from "../db";
 import { productConfig } from "../config";
 import { PRODUCT_TOOLS_MCP_NAME, type EngineMcpConfig } from "./subagents/contracts";
 import type { McpCallMeta } from "@anywhere-x/engine-sdk";
-import type { ProductQuestion } from "../../../contracts/product-tools";
 import type { EngineContext } from "./engine/context";
 import { currentEngineRequest } from "./engine/request-context";
 import { captureProductToolsScope, parseProductToolsScope, PRODUCT_TOOLS_SCOPE_FIELDS, productToolsCallerMatches, type ProductToolsScope } from "./product-tools-scope";
@@ -17,6 +16,21 @@ import { captureProductToolsScope, parseProductToolsScope, PRODUCT_TOOLS_SCOPE_F
 const PRODUCT_TOOLS_NAME = PRODUCT_TOOLS_MCP_NAME;
 const ASK_USER_QUESTION_NAME = "ask_user_question";
 export { PRODUCT_TOOLS_MCP_NAME };
+
+/** How long a question waits for the user, and what the model is told when nobody answers in time.
+ *  The wait is a tool wait the product opens (engine TL-10): the product says how long and what a
+ *  timeout says, the engine keeps the deadline and puts the sentence in the failed tool result.
+ *  Ten minutes matches how long the engine lets a human approval wait. */
+const QUESTION_WAIT_MS = 10 * 60 * 1000;
+export const QUESTION_TIMEOUT_RESULT = "用户在 10 分钟内没有回答，已超时结束。";
+
+/** The block a question or a key form suspends with: the product's form, plus the two fields the
+ *  engine reads. They sit on the block, never inside `payload`: the key form's proof is signed over
+ *  its payload, and a field the engine strips would break the later confirmation. */
+function questionBlock(payload: Record<string, unknown>) {
+  return { kind: "question", payload, deadline_at: Date.now() / 1000 + QUESTION_WAIT_MS / 1000,
+    timeout_result: QUESTION_TIMEOUT_RESULT };
+}
 
 export function pendingEnvironmentRequest(owner: string, item: Record<string, unknown>) {
   const scope = captureProductToolsScope(owner, currentEngineRequest()?.context);
@@ -94,7 +108,7 @@ const FLAT_SHAPE_ERROR = 'The product tools take a flat shape: put "command" and
 export { FLAT_SHAPE_ERROR };
 const questionTool = {
   name: ASK_USER_QUESTION_NAME, title: "Ask the user",
-  description: "Attended only. Wait for the user. Give a nonblank panel title and at least one question: {id, title, type, options?}. IDs and titles must be nonblank; IDs must be unique. single_select and multi_select require options (distinct nonblank strings); text forbids options. No extra fields. Never ask for secrets here.",
+  description: "Ask the user in a panel and wait for the answer. Rejected when the session is unattended. Use when the user must pick from options or fill in a form; a simple yes/no or open question can go in the reply instead. Give a nonblank panel title and at least one question: {id, title, type, options?}. IDs and titles must be nonblank; IDs must be unique. single_select and multi_select require options (distinct nonblank strings); text forbids options. No extra fields. Never ask for secrets here. The wait ends after 10 minutes with nobody answering; the tool then fails and does not retry on its own.",
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -133,7 +147,9 @@ function commandTool(name: "use" | "use_with_approval", title: string, readOnlyH
   const commands = productCommands.filter(tool => tool.annotations.readOnlyHint === readOnlyHint);
   return {
     name, title,
-    description: `Main agent only. ${readOnlyHint ? "Queries and user prompts" : "Operations requiring approval"}. `
+    description: `Main agent only. ${readOnlyHint
+      ? "Reads other sessions and asks the user. Use only when the user mentions another session, a message arrives from one, or the user asks to see or handle other sessions; also for asking the user a question."
+      : "Changes other sessions: create, send, rename, interrupt, answer or approve. Only on the user's explicit request."} `
       + `Put the command name in "command" and that command's own fields beside it at the top level; a command `
       + `without fields takes "command" alone. Field names and examples: anywhere-usage-guide/references/app-control.md.`,
     inputSchema: {
@@ -146,8 +162,8 @@ function commandTool(name: "use" | "use_with_approval", title: string, readOnlyH
     annotations: { readOnlyHint },
   };
 }
-const anywhereTool = commandTool("use", "Anywhere", true);
-const anywhereApprovalTool = commandTool("use_with_approval", "产品操作", false);
+const anywhereTool = commandTool("use", "会话查询与提问", true);
+const anywhereApprovalTool = commandTool("use_with_approval", "会话操作", false);
 
 /** The model reads this text and nothing else, so keep the engine's one-line
  *  explanation beside the code. A bare code turns a fixable argument conflict
@@ -193,7 +209,7 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
         if ((meta.permission as McpCallMeta["permission"] | undefined)?.presence !== "attended") return error("User presence is required");
         const payload = createEnvironmentForm(signingSecret(), scope, meta.run_id, meta.call_id, commandArgs);
         if (!payload) return error("Provide unique environment keys and a valid public or device destination");
-        return { content: [], _meta: { outcome: "suspended", block: { kind: "question", payload } } };
+        return { content: [], _meta: { outcome: "suspended", block: questionBlock(payload) } };
       } catch { return error("Environment settings are unavailable"); }
     }
     if (command !== questionTool.name) {
@@ -214,8 +230,7 @@ export function createProductToolsServer(owner: string, scope?: ProductToolsScop
     const permission = meta.permission as McpCallMeta["permission"] | undefined;
     if (permission?.presence === "unattended") return error("The session is unattended, so no user answer is available.");
     if (permission?.presence !== "attended") return error("Missing a valid engine permission context; cannot ask the user.");
-    const payload: ProductQuestion = commandArgs as ProductQuestion;
-    return { content: [], _meta: { outcome: "suspended", block: { kind: "question", payload } } };
+    return { content: [], _meta: { outcome: "suspended", block: questionBlock(commandArgs) } };
   });
   return server;
 }

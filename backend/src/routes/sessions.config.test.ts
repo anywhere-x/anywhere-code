@@ -1345,7 +1345,10 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(prompt).toContain("不能代替用户授权");
     expect(prompt).toContain("request_environment_variables");
     expect(prompt).not.toContain("create_session 必填");
-    expect(prompt.length).toBeLessThan(1500);
+    // The bound is on the persona alone: the rule blocks that follow it are not under its control.
+    const persona = prompt.split("\n\n<\\global-rules>")[0].split("\n\n<\\project-rules>")[0];
+    expect(persona).toMatch(/^你是 Anywhere/);
+    expect(persona.length).toBeLessThan(1500);
         // No persona copy is readable from the DB.
     const cols = testDb.current.prepare("PRAGMA table_info(agents)").all() as Array<{ name: string }>;
     expect(cols.map((c) => c.name)).not.toContain("system_prompt");

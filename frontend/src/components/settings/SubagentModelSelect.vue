@@ -30,7 +30,7 @@ const thinkingOptions = computed(() => availableModelsCache.items.value
   .find((model) => model.id === modelId.value)?.thinking_options ?? [])
 
 function restore() {
-  const model = readSubagentModel(props.subagent)
+  const model = readSubagentModel(props.subagent, availableModelsCache.items.value)
   modelMode.value = model.modelMode
   modelId.value = model.modelId
   thinking.value = model.thinking
@@ -41,6 +41,8 @@ watch([
   () => props.subagent.model_selection?.model_id,
   () => props.subagent.model_selection?.thinking,
   () => props.subagent.model_source,
+  // The catalogue is loaded separately: a definition's reference can only be matched once the models are known.
+  () => availableModelsCache.items.value.map((model) => `${model.id}\u0000${model.model}\u0000${model.provider_name ?? ''}\u0000${(model.thinking_options ?? []).map((option) => option.value).join(',')}`).join('\n'),
 ], restore, { immediate: true })
 
 function selectMode(mode: string) {
