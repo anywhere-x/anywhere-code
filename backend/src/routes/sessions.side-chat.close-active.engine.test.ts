@@ -214,28 +214,58 @@ it.each(["single", "batch"])("%s archive closes an actually running host, its ch
   const repeat = await request(app).post("/api/sessions/withdraw").send({ session_id: sideId, request_id: withdrawnId }).expect(200);
   expect(repeat.body).toEqual({ status: "not_found" });
 
+  // Without the user's confirmation the product only checks: the real engine refuses because the host,
+  // its child and the side chat are running, states what is pending, and stops nothing.
+  const checked = mode === "single"
+    ? await request(app).post("/api/sessions/update").send({ id: hostId, archived: true })
+    : await request(app).post("/api/sessions/batch-update").send({ ids: [hostId, sideId], archived: true });
+  expect(checked.status, JSON.stringify(checked.body)).toBe(mode === "single" ? 400 : 200);
+  if (mode === "single") expect(checked.body).toMatchObject({ code: "ARCHIVE_BLOCKED", retryable: false,
+    details: { activity: "running", pending_block_count: 0, queued_input_count: expect.any(Number) } });
+  else {
+    expect(checked.body.updated).toEqual([]);
+    expect(checked.body.failed).toHaveLength(2);
+    for (const [id, queued] of [[hostId, 1], [sideId, 1]] as const) {
+      expect(checked.body.failed.find((item: { id: string }) => item.id === id)).toEqual({ id, code: "ARCHIVE_BLOCKED",
+        details: { activity: "running", pending_block_count: 0, queued_input_count: queued } });
+    }
+  }
+  expect(archiveRequests.filter(item => item.session_id === source.session_id).every(item => item.close_active !== true)).toBe(true);
+  expect(state.db.prepare("SELECT archived FROM sessions WHERE id=?").get(hostId)).toEqual({ archived: 0 });
+  expect(state.db.prepare("SELECT archived FROM sessions WHERE id=?").get(sideId)).toEqual({ archived: 0 });
+  const stillRunning = await client.readSessionStatuses([source.session_id, binding.engine_session_id]);
+  expect(stillRunning.items.find(item => item.session_id === source.session_id)).toMatchObject({ lifecycle: "active", activity: "running" });
+  const checksSoFar = archiveRequests.length;
+
+  // The user confirms stopping the session: only then does the product send the explicit wind-down. In the
+  // single mode its receipt is lost after the engine committed, so the retry must confirm the same request.
+  if (mode === "single") dropArchiveFor = source.session_id;
+  const result = mode === "single"
+    ? await request(app).post("/api/sessions/update").send({ id: hostId, archived: true, force: true })
+    : await request(app).post("/api/sessions/batch-update").send({ ids: [hostId, sideId], archived: true, force: true });
+  expect(result.status, JSON.stringify(result.body)).toBe(mode === "single" ? 502 : 200);
+  // A lost receipt is never read as success: nothing is archived until the retry confirms the engine's commit.
   if (mode === "single") {
-    dropArchiveFor = source.session_id;
-    await request(app).post("/api/sessions/update").send({ id: hostId, archived: true }).expect(502);
+    expect(result.body).toMatchObject({ code: "ENGINE_UNAVAILABLE", removal_confirmation_id: expect.any(String) });
     expect(state.db.prepare("SELECT archived FROM sessions WHERE id=?").get(hostId)).toEqual({ archived: 0 });
-    expect(state.db.prepare("SELECT archived FROM sessions WHERE id=?").get(sideId)).toEqual({ archived: 0 });
     const opposite = await request(app).post("/api/sessions/update").send({ id: hostId, archived: false }).expect(409);
     expect(opposite.body.code).toBe("SESSION_ARCHIVE_PENDING");
   }
-  const result = mode === "single"
-    ? await request(app).post("/api/sessions/update").send({ id: hostId, archived: true })
-    : await request(app).post("/api/sessions/batch-update").send({ ids: [hostId, sideId], archived: true });
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  const cleanup: SessionResourceCleanupDTO = result.body.resource_cleanup;
+  const cleanup: SessionResourceCleanupDTO = mode === "single"
+    ? (await request(app).post("/api/sessions/update").send({ id: hostId, archived: true }).expect(200)).body.resource_cleanup
+    : result.body.resource_cleanup;
   expect(cleanup).toEqual({ closed_session_ids: [hostId, sideId], deleted_side_chat_ids: [sideId] });
   if (mode === "batch") expect(result.body).toMatchObject({ updated: [hostId, sideId], failed: [] });
   expect(state.db.prepare("SELECT archived FROM sessions WHERE id=?").get(hostId)).toEqual({ archived: 1 });
   expect(state.db.prepare("SELECT 1 FROM sessions WHERE id=?").get(sideId)).toBeUndefined();
   expect(services.store.session("local-user", sideId)).toBeUndefined();
-  const hostArchives = archiveRequests.filter(item => item.session_id === source.session_id);
+  // The wind-down is a new request after the refused check, never the check's request id under another mode.
+  const hostArchives = archiveRequests.slice(checksSoFar).filter(item => item.session_id === source.session_id);
   expect(hostArchives).toHaveLength(mode === "single" ? 2 : 1);
   expect(hostArchives.every(item => item.close_active === true && item.request_id === hostArchives[0]?.request_id)).toBe(true);
-  expect(archiveRequests.find(item => item.session_id === binding.engine_session_id)?.close_active).toBe(true);
+  expect(new Set(archiveRequests.slice(0, checksSoFar).filter(item => item.session_id === source.session_id).map(item => item.request_id))
+    .has(hostArchives[0]!.request_id)).toBe(false);
+  expect(archiveRequests.slice(checksSoFar).find(item => item.session_id === binding.engine_session_id)?.close_active).toBe(true);
   const statuses = await client.readSessionStatuses([source.session_id, binding.engine_session_id]);
   expect(statuses.items).toMatchObject([
     { session_id: source.session_id, result: "ok", lifecycle: "archived", activity: "idle" },
