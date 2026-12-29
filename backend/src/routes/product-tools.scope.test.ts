@@ -210,7 +210,19 @@ it("names the offending field instead of returning a bare error code, so a rejec
         .toContain('"include_messages": false returns product metadata alone, so "limit" cannot be combined with it');
       expect(await errorText("send_message", { product_session_id: "product-session-a", message: "probe", permission: "full_access" }))
         .toContain('Unknown field "permission"');
+      // For optional fields, null is the field omitted: the call succeeds exactly as if they had been left out,
+      // so a model's "null for not applicable" costs it nothing.
+      const optionalNulls = await client.callTool({ ...productCommand("read_session", { session_id: "product-session-a", agent_id: null, limit: null }), _meta: meta() });
+      expect(optionalNulls.isError, JSON.stringify(optionalNulls.content)).not.toBe(true);
+      // The exact values a model got wrong on 12-29 are accepted now: an optional field omitted rather than null,
+      // an allowed permission name, and a model by display name.
+      const created = await client.callTool({ ...productCommand("create_session", { title: "T", model: "GLM-5.4:high", message: "M", project_id: "project-not-owned", permission: "full_access" }), _meta: meta() });
+      expect(JSON.stringify(created.content)).toContain("NOT_FOUND");
       expect(await errorText("create_session", { title: "T", model: "qm", message: "M" })).toContain("Missing the required field \"project_id\"");
+      // A model writes null for a field it does not use. For a required field that is the field missing, and the
+      // reason says so.
+      expect(await errorText("create_session", { title: "T", model: "qm", message: "M", project_id: null }))
+        .toContain('Missing the required field "project_id": it was given as null, but a value is required.');
       expect(await errorText("list_pending_requests", { product_session_id: "product-session-a", offset: 32 }))
         .toContain('"offset" cannot be combined with a session target');
       expect(await errorText("answer_question", { product_session_id: "product-session-b", agent_id: "main", block_id: "b", answers: [] }))

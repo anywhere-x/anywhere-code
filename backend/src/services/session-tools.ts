@@ -109,39 +109,53 @@ function tool(name: string, description: string, properties: Record<string, Fiel
  * Name the offending field instead of answering "invalid arguments". The model
  * only sees this text, so an unnamed conflict makes it retry the same shape.
  */
-function argumentProblem(schema: { required: string[]; properties: Record<string, Field> }, args: Record<string, unknown>): string | undefined {
+type ArgumentCheck = { fields: Record<string, unknown> } | { problem: string };
+
+/** Validate a command's fields and return the fields to run it with, or the one problem found.
+ *
+ *  Name the offending field instead of answering "invalid arguments". The model only sees this text, so an
+ *  unnamed conflict makes it retry the same shape.
+ *
+ *  `null` is JSON's way of saying a value is absent. For an optional field it means the field was omitted: it is
+ *  dropped from the returned fields, so nothing downstream reads it. A required field has no "absent", so null
+ *  there is the field missing, and the reason says so. */
+function checkedArguments(schema: { required: string[]; properties: Record<string, Field> }, args: Record<string, unknown>): ArgumentCheck {
+  const required = new Set(schema.required);
+  const missingNull = schema.required.find(key => Object.hasOwn(args, key) && args[key] === null);
+  if (missingNull) return { problem: `Missing the required field "${missingNull}": it was given as null, but a value is required.` };
+  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => !(value === null && !required.has(key))));
   const missing = schema.required.find(key => !Object.hasOwn(args, key));
-  if (missing) return `Missing the required field "${missing}".`;
+  if (missing) return { problem: `Missing the required field "${missing}".` };
   for (const [key, value] of Object.entries(args)) {
     const field = schema.properties[key];
-    if (!field) return `Unknown field "${key}". Accepted fields: ${Object.keys(schema.properties).join(", ")}.`;
+    if (!field) return { problem: `Unknown field "${key}". Accepted fields: ${Object.keys(schema.properties).join(", ")}.` };
     if (field.type === "array") {
-      if (!Array.isArray(value) || !value.length) return `"${key}" must be a non-empty array.`;
+      if (!Array.isArray(value) || !value.length) return { problem: `"${key}" must be a non-empty array.` };
       continue;
     }
     if (field.type === "boolean") {
-      if (typeof value !== "boolean") return `"${key}" must be a boolean.`;
+      if (typeof value !== "boolean") return { problem: `"${key}" must be a boolean.` };
       continue;
     }
     if (field.type === "integer") {
-      if (typeof value !== "number" || !Number.isSafeInteger(value)) return `"${key}" must be a whole number.`;
-      if (value < field.minimum!) return `"${key}" must be at least ${field.minimum}.`;
-      if (field.maximum !== undefined && value > field.maximum) return `"${key}" must be at most ${field.maximum}.`;
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) return { problem: `"${key}" must be a whole number.` };
+      if (value < field.minimum!) return { problem: `"${key}" must be at least ${field.minimum}.` };
+      if (field.maximum !== undefined && value > field.maximum) return { problem: `"${key}" must be at most ${field.maximum}.` };
       continue;
     }
-    if (typeof value !== "string" || !value.trim()) return `"${key}" must be a non-empty string.`;
-    if (field.enum !== undefined && !field.enum.includes(value)) return `"${key}" must be one of: ${field.enum.join(", ")}.`;
-    if (field.maxLength !== undefined && [...value].length > field.maxLength) return `"${key}" is longer than ${field.maxLength} characters.`;
+    if (typeof value !== "string" || !value.trim()) return { problem: `"${key}" must be a non-empty string.` };
+    if (field.enum !== undefined && !field.enum.includes(value)) return { problem: `"${key}" must be one of: ${field.enum.join(", ")}.` };
+    if (field.maxLength !== undefined && [...value].length > field.maxLength) return { problem: `"${key}" is longer than ${field.maxLength} characters.` };
   }
   if (args.include_messages === false) {
     const conflict = ["agent_id", "cursor", "limit", "max_chars"].find(key => Object.hasOwn(args, key));
-    if (conflict) return `"include_messages": false returns product metadata alone, so "${conflict}" cannot be combined with it.`;
+    if (conflict) return { problem: `"include_messages": false returns product metadata alone, so "${conflict}" cannot be combined with it.` };
   }
   if (args.cursor !== undefined) {
     const conflict = Object.keys(args).find(key => key !== "cursor" && key !== "max_chars");
-    if (conflict) return `"cursor" continues a reference read, so it cannot be combined with "${conflict}". Pass the cursor alone or with "max_chars".`;
+    if (conflict) return { problem: `"cursor" continues a reference read, so it cannot be combined with "${conflict}". Pass the cursor alone or with "max_chars".` };
   }
-  return undefined;
+  return { fields: args };
 }
 const permissionChoices = localizePermissionPresets("en");
 const permissionField = {
@@ -190,8 +204,9 @@ export const sessionTools = [
 export async function runSessionTool(scope: ProductToolsScope, name: string, args: Record<string, unknown>, callId: string, agentId: string) {
   const schema = sessionTools.find(t => t.name === name)?.inputSchema;
   if (!schema) engineFailure("INVALID_ARGUMENT", `Unknown session tool "${name}".`, 400);
-  const problem = argumentProblem(schema, args);
-  if (problem) engineFailure("INVALID_ARGUMENT", problem, 400);
+  const checked = checkedArguments(schema, args);
+  if ("problem" in checked) engineFailure("INVALID_ARGUMENT", checked.problem, 400);
+  args = checked.fields;
   const owner = scope.owner_user_id;
   const requestId = createHash("sha256").update(JSON.stringify([scope.product_session_id, name, callId])).digest("hex");
   const backend = engineBackendServices();
