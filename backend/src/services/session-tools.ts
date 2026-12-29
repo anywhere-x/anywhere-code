@@ -24,7 +24,7 @@ import { withSessionTerminalLock } from "./session-terminals";
 const text = { type: "string", pattern: "\\S" };
 const title = { ...text, maxLength: SESSION_TITLE_MAX_LEN };
 const offset = { type: "integer", minimum: 0 };
-const model_id = { ...text, description: "Model selection from list_models: use the exact model_id, or append a supported thinking tier as model_id:tier (for example model_abc:high). Do not use the display name." };
+const model_id = { ...text, description: "Model from list_models, optionally followed by a thinking tier. Write the display name (for example GLM-5.4:high), the model_id, or protocol/model." };
 const project_id = { ...text, description: "Owned project ID from list_projects." };
 const limit = { type: "integer", minimum: 1, maximum: 10, description: "Runs per history window (default 5)." };
 const max_chars = { type: "integer", minimum: 1, maximum: 16000, description: "Total message characters per response (default 8000)." };
@@ -47,28 +47,58 @@ const answers = {
 type Field = { type: string; enum?: string[]; minimum?: number; maximum?: number; maxLength?: number; description?: string };
 type ToolModelSelection = { modelId: string; thinking?: string };
 
-/** Parse the product-tool spelling model_id[:thinking_tier] without treating the tier as part of the model identity. */
-export function resolveToolModelSelection(raw: string, models: ReturnType<typeof listModels>): ToolModelSelection {
-  const value = raw.trim();
-  const exact = models.find(model => model.id === value);
-  if (exact) return { modelId: exact.id };
-  const separator = value.lastIndexOf(":");
-  if (separator <= 0 || separator === value.length - 1) {
-    throw Object.assign(new Error("Use the exact model_id from list_models, optionally followed by :thinking_tier."), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
+type CatalogueModel = ReturnType<typeof listModels>[number];
+
+/** The model part of a selection, by the engine's SA-17: a display name, the catalogue's model ID, or
+ *  `protocol/model`. One entry only: a display name several entries share resolves to none of them. */
+function catalogueEntry(part: string, models: CatalogueModel[]): CatalogueModel | { ambiguous: CatalogueModel[] } | undefined {
+  const byId = models.find(model => model.id === part);
+  if (byId) return byId;
+  const byName = models.filter(model => String(model.model) === part);
+  if (byName.length > 1) return { ambiguous: byName };
+  if (byName.length === 1) return byName[0];
+  const slash = part.indexOf("/");
+  if (slash > 0 && slash < part.length - 1) {
+    const protocol = part.slice(0, slash), name = part.slice(slash + 1);
+    // A catalogue row carries its protocol as `provider_type`, falling back to the declared provider.
+    const byProtocol = models.filter(model => {
+      const row = model as Record<string, unknown>;
+      return String(row.provider_type || row.provider || "openai") === protocol && String(model.model) === name;
+    });
+    if (byProtocol.length > 1) return { ambiguous: byProtocol };
+    if (byProtocol.length === 1) return byProtocol[0];
   }
-  const modelId = value.slice(0, separator);
-  const thinking = value.slice(separator + 1);
-  const model = models.find(candidate => candidate.id === modelId);
-  if (!model) {
-    throw Object.assign(new Error("Use the exact model_id from list_models; the model display name is not accepted."), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
-  }
-  const options = model.thinking_options as Array<{ value?: string }> | undefined;
-  if (!options?.some(option => option.value === thinking)) {
-    const supported = options?.map(option => option.value).filter((value): value is string => Boolean(value)) ?? [];
-    throw Object.assign(new Error(`Thinking tier "${thinking}" is not supported by this model. Supported tiers: ${supported.join(", ") || "none"}.`), { status: 400, code: "INVALID_THINKING_TIER", retryable: false });
-  }
-  return { modelId, thinking };
+  return undefined;
 }
+
+const selectionRefusal = (detail: string) => Object.assign(new Error(detail), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
+
+/** Parse `model[:thinking_tier]` the way the engine parses a subagent's model (SA-17). The model part is a
+ *  display name, the catalogue model ID, or `protocol/model`; a tier, when written, must be one the entry
+ *  advertises. The tier is never part of the model identity. */
+export function resolveToolModelSelection(raw: string, models: CatalogueModel[]): ToolModelSelection {
+  const value = raw.trim();
+  const separator = value.lastIndexOf(":");
+  const modelPart = separator > 0 ? value.slice(0, separator) : value;
+  const thinking = separator > 0 ? value.slice(separator + 1) : undefined;
+  const entry = catalogueEntry(modelPart, models);
+  if (entry === undefined) {
+    if (thinking === "") throw selectionRefusal(`No thinking tier follows ":" in "${value}". Write the model alone or as model:tier.`);
+    const known = models.map(model => `${model.model} (${model.id})`).join(", ") || "none";
+    throw selectionRefusal(`"${modelPart}" is not a model in list_models. Write its display name or model_id; available: ${known}.`);
+  }
+  if ("ambiguous" in entry) {
+    throw selectionRefusal(`"${modelPart}" is the display name of ${entry.ambiguous.length} models. Name one by model_id: ${entry.ambiguous.map(model => `${model.model} (${model.id})`).join(", ")}.`);
+  }
+  const options = (entry.thinking_options as Array<{ value?: string }> | undefined)?.map(option => option.value).filter((tier): tier is string => Boolean(tier)) ?? [];
+  if (thinking === undefined) return { modelId: entry.id };
+  if (thinking === "") throw selectionRefusal(`No thinking tier follows ":" in "${value}". Write ${entry.model} alone or as ${entry.model}:tier.`);
+  if (!options.includes(thinking)) {
+    throw Object.assign(new Error(`Thinking tier "${thinking}" is not supported by ${entry.model}. Supported tiers: ${options.join(", ") || "none"}.`), { status: 400, code: "INVALID_THINKING_TIER", retryable: false });
+  }
+  return { modelId: entry.id, thinking };
+}
+
 function tool(name: string, description: string, properties: Record<string, Field>, required: string[], readOnlyHint = true) {
   return { name, title: `chat.appTools.${name}`, description,
     inputSchema: { type: "object" as const, properties, required, additionalProperties: false },
@@ -123,7 +153,7 @@ const permissionField = {
 
 export const sessionTools = [
   tool("list_engines", "List active Engine connections available to this owner. Use connection_id to select the destination of create_session.", { offset }, []),
-  tool("list_models", "List enabled models available to your main sessions. Each item includes the exact model_id, description, and supported thinking_options. Use model_id or model_id:thinking_tier to create a session or change the model for a cross-session message.", { offset }, []),
+  tool("list_models", "List enabled models available to your main sessions. Each item includes the model display name, the model_id, and the supported thinking_options. To create a session or change the model for a cross-session message, write the display name (for example GLM-5.4:high), the model_id, or protocol/model, optionally followed by :thinking_tier.", { offset }, []),
   tool("list_projects", "List the user's projects and registered workspace directories, primary first. Use next_offset for more.", { offset }, []),
   tool("list_sessions", "List active sessions with up to five child agents each, optionally in one project. Use next_offset for more sessions and pass session_id plus subagents_next to list_session_subagents for more children. null subagents means unavailable.", { project_id, offset }, []),
   tool("search_sessions", "Search titles and public messages, optionally in one project. Use next_offset even for empty pages. Pass a match cursor to read_session to start at the matched text.", { project_id, query: { ...text, maxLength: 128 }, offset }, ["query"]),
@@ -133,13 +163,13 @@ export const sessionTools = [
     cursor: { ...text, description: "Continuation or search hit. Use alone or with max_chars only." }, limit, max_chars,
   }, []),
   tool("create_session", "Create a session in an existing project and send its first message. The project supplies the workspace and device. Use list_projects if you need the project ID. The Engine defaults to this connection. Only on explicit user request.", {
-    connection_id: text,
+    connection_id: { ...text, description: "Omit to create the session on the current engine. To use another engine, copy its connection_id from list_engines." },
     project_id: { ...project_id, description: "Required project ID from list_projects. The project supplies its workspace and device." },
     title,
-    model: { ...model_id, description: "Model selection from list_models: model_id[:thinking_tier]. Example: model_abc:high." },
+    model: { ...model_id, description: "Model from list_models, optionally followed by a thinking tier: display name (for example GLM-5.4:high), model_id, or protocol/model." },
     message: text, permission: permissionField },
   ["title", "model", "message", "project_id"], false),
-  tool("send_message", "Send a message with the destination session’s existing permissions. To reply to an <anywhere_ai_message>, use its <product_session_id> as product_session_id. message is the body text alone: do not write the <anywhere_ai_message> envelope or its tags in it, and do not escape XML. Delivery does not wait for a reply. Optional model: model_id[:thinking_tier] from list_models.", { ...destinationFields, message: text, model: { ...model_id, description: "Optional model selection: model_id[:thinking_tier]. By default use the destination session’s selected model." } }, ["message"], false),
+  tool("send_message", "Send a message with the destination session’s existing permissions. To reply to an <anywhere_ai_message>, use its <product_session_id> as product_session_id. message is the body text alone: do not write the <anywhere_ai_message> envelope or its tags in it, and do not escape XML. Delivery does not wait for a reply. Optional model: model_id[:thinking_tier] from list_models.", { ...destinationFields, message: text, model: { ...model_id, description: "Optional model from list_models, optionally followed by a thinking tier: display name (for example GLM-5.4:high), model_id, or protocol/model. Omit to use the destination session’s selected model." } }, ["message"], false),
   tool("list_pending_requests", "List actions and questions in other sessions that are waiting for a human to approve or answer. Not a task list for this session. Use when the user asks what is waiting or names a session to handle. Two mutually exclusive shapes. (1) Directory: no session target; summaries grouped by session_id, optionally filtered by project_id; an empty page with next_offset still has more pages. (2) Details: give exactly one of session_id, product_session_id or target, and nothing else, to inspect that session's actions, arguments and questions before responding.",
     { ...destinationFields, offset, project_id }, []),
   tool("resolve_approval", "Approve or reject one pending action in another session. Inspect the action first and follow the user's authorization. Use one session identifier plus agent_id and block_id. Only rejection accepts a reason.", {
