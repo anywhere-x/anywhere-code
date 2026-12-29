@@ -130,15 +130,17 @@ it("keeps subagent tools visible while denying their execution with the Side Cha
     .run(hostId, rootId);
   services.store.bindSession({ owner_user_id: "local-user", product_session_id: hostId, connection_id: connection.connection_id,
     product_id: connection.product_id, engine_session_id: host.session_id, main_agent_id: rootId, binding_revision: "1" });
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,created_at,updated_at) VALUES('permission-model','local-user','provider','side-chat-permission','responses','','')").run();
+  // Every real model declares thinking tiers; "off" is one of them here, which the captures below name.
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,created_at,updated_at,definition) VALUES('permission-model','local-user','provider','side-chat-permission','responses','','',?)")
+    .run(JSON.stringify({ thinking: { supports_off: true, off_position: 0, levels: [{ name: "low" }, { name: "high" }] } }));
   const side = await request(app).post("/api/sessions/create").send({
     connection_id: connection.connection_id, side_chat_source: { session_id: hostId },
-    side_chat_captured: { model_id: "permission-model", runtime_overrides: { permission: { preset: "full_access" }, workspaces: [], active_workspace_id: "" } },
+    side_chat_captured: { model_id: "permission-model", thinking: "off", runtime_overrides: { permission: { preset: "full_access" }, workspaces: [], active_workspace_id: "" } },
     window_id: "window", selection_revision: "1", request_id: "permission-side-create",
   }).expect(200);
   const binding = services.store.session("local-user", side.body.id)!;
   await request(app).post("/api/sessions/chat").send({ session_id: side.body.id, request_id: "permission-side-input",
-    model_id: "permission-model", permission: { preset: "full_access" }, workspaces: [], active_workspace_id: "", content: "Answer independently",
+    model_id: "permission-model", thinking: "off", permission: { preset: "full_access" }, workspaces: [], active_workspace_id: "", content: "Answer independently",
     permission: { preset: "full_access", rules: [{ tools: "DispatchSubagent", decision: "allow" }] },
   }).expect(200);
   await until(async () => (await client.contextEntries(binding.engine_session_id, rootId)).entries
