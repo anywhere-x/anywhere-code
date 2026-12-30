@@ -290,6 +290,10 @@ function watchMock(baseUrl, modelKey) {
   return { requests, close: () => starts.unsubscribe(observe) };
 }
 
+// A chat request names a model and its thinking tier together or neither. The fixture model declares one
+// tier, and every send names it.
+const SMOKE_TIER = "low";
+
 async function installModel(baseUrl, mockUrl, modelKey, headers) {
   const provider = await request(baseUrl, "/api/providers/create", { headers, body: {
     name: "Smoke model fixture", provider_type: "openai", base_url: mockUrl, api_key: modelKey,
@@ -297,7 +301,7 @@ async function installModel(baseUrl, mockUrl, modelKey, headers) {
   assert.ok(provider.created && provider.id);
   const model = await request(baseUrl, "/api/models/create", { headers, body: {
     provider_id: provider.id, model: modelName, api_format: "responses",
-    definition: { extra_headers: { "x-mock-scenario": scenario } },
+    definition: { extra_headers: { "x-mock-scenario": scenario }, thinking: { levels: [{ name: SMOKE_TIER }] } },
   } });
   assert.ok(model.created && model.id);
   return model.id;
@@ -371,7 +375,7 @@ test("embedded Rust preserves a product session and its built-in product identit
     const session = await createSession(backend.baseUrl, first.connection, modelId);
     const messageId = randomUUID();
     const sent = await request(backend.baseUrl, "/api/sessions/chat", { body: {
-      session_id: session.id, model_id: modelId, request_id: messageId, content: prompt,
+      session_id: session.id, model_id: modelId, thinking: SMOKE_TIER, request_id: messageId, content: prompt,
     } });
     assert.equal(sent.status, "delivered");
     const readOpening = () => request(backend.baseUrl, "/api/sessions/timeline/read", {
@@ -519,7 +523,7 @@ async function measureProcessPanel(t, sandbox, baseUrl, connection, browser, col
     seedColdProcessDirectory(sandbox.profile, session, coldRows);
     page = await browser.newPage();
     const sent = await request(baseUrl, "/api/sessions/chat", { body: {
-      session_id: session.id, model_id: modelId, request_id: randomUUID(),
+      session_id: session.id, model_id: modelId, thinking: SMOKE_TIER, request_id: randomUUID(),
       content: "Run the isolated background process.", permission: { preset: "workspace_default" },
     } });
     assert.equal(sent.status, "delivered");
@@ -962,7 +966,7 @@ const readMatrixTimeline = (baseUrl, session, headers) => request(baseUrl, "/api
 async function sendMatrixTurn(baseUrl, headers, session, modelId, label, signal, workspace = {}) {
   const id = randomUUID();
   const sent = await request(baseUrl, "/api/sessions/chat", { headers, body: {
-    ...workspace, session_id: session.id, model_id: modelId, request_id: id, content: label,
+    ...workspace, session_id: session.id, model_id: modelId, thinking: SMOKE_TIER, request_id: id, content: label,
   } });
   assert.equal(sent.status, "delivered");
   return poll(`committed run for ${label}`, signal, async () => {
@@ -1055,7 +1059,7 @@ async function fixedLocalQuestion(t, { baseUrl, headers, connection, registratio
     await streamCheck("product question SSE ready", () => stream.state.ready);
     const callbacks = witness.watch();
     const requestId = randomUUID();
-    const sent = await api("/api/sessions/chat", { session_id: session.id, model_id: modelId,
+    const sent = await api("/api/sessions/chat", { session_id: session.id, model_id: modelId, thinking: SMOKE_TIER,
       request_id: requestId, content: "Ask where to release.", permission: { preset: "full_ask" },
       workspaces: [], active_workspace_id: "" });
     assert.equal(sent.status, "delivered");

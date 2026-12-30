@@ -61,8 +61,12 @@ async function verifyFirstConversation(backendPort, connectionId, verifyWorkspac
       name: 'Packaged first conversation fixture', provider_type: 'openai',
       base_url: `http://127.0.0.1:${provider.address().port}/v1`, api_key: token,
     });
+    // A chat request names a model and its thinking tier together or neither: the fixture model declares one
+    // tier, and the send names it.
+    const tier = 'low';
     const { id: modelId } = await post('/api/models/create', {
       provider_id: providerId, model: 'package-first-conversation', api_format: 'chat', context_size: 32000,
+      definition: { thinking: { levels: [{ name: tier }] } },
     });
     const session = await post('/api/sessions/create', {
       model_id: modelId, request_id: randomUUID(), standalone_device_id: 'local',
@@ -74,7 +78,7 @@ async function verifyFirstConversation(backendPort, connectionId, verifyWorkspac
     async function sendAndVerify(sessionId) {
       const before = providerRequests;
       const chat = await post('/api/sessions/chat', {
-        session_id: sessionId, model_id: modelId, request_id: randomUUID(), content: 'first conversation fixture',
+        session_id: sessionId, model_id: modelId, thinking: tier, request_id: randomUUID(), content: 'first conversation fixture',
       });
       assert.equal(chat.status, 'delivered');
       const journalUrl = `${productUrl}/api/sessions/event_journal?session_id=${encodeURIComponent(sessionId)}`;
