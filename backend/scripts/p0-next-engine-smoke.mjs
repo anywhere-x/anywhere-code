@@ -237,13 +237,17 @@ async function builtin(baseUrl) {
   return { connection };
 }
 
+// A chat request names a model and its thinking tier together or neither. The fixture model declares one
+// tier, and the send names it.
+const SMOKE_TIER = "low";
+
 async function installModel(baseUrl, mockUrl, modelKey) {
   const provider = await request(baseUrl, "/api/providers/create", { body: {
     name: "P0 next smoke model", provider_type: "openai", base_url: mockUrl, api_key: modelKey,
   } });
   const model = await request(baseUrl, "/api/models/create", { body: {
     provider_id: provider.id, model: "p0-next-responses", api_format: "responses",
-    definition: { extra_headers: { "x-mock-scenario": scenario } },
+    definition: { extra_headers: { "x-mock-scenario": scenario }, thinking: { levels: [{ name: SMOKE_TIER }] } },
   } });
   assert.ok(model.created && model.id);
   return model.id;
@@ -341,7 +345,7 @@ test("A-leg · product routes on the frozen engine through the product-managed c
     await stream.check("product SSE ready", () => stream.state.ready);
     const requestId = randomUUID();
     const sent = await request(backend.baseUrl, "/api/sessions/chat", { body: {
-      session_id: session.id, model_id: modelId, request_id: requestId, content: prompt,
+      session_id: session.id, model_id: modelId, thinking: SMOKE_TIER, request_id: requestId, content: prompt,
     } });
     assert.equal(sent.status, "delivered");
     t.diagnostic("A-leg first send: product POST /api/sessions/chat → SDK submitSessionInput → POST /sessions/inputs/submit");
