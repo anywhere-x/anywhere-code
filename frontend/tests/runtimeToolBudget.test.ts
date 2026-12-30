@@ -7,7 +7,7 @@ import type { AgentItem } from "../src/api";
 
 function agent(context: Record<string, unknown> = {}, adjusted = false): AgentItem {
   return { agent_id: "default", name: "Default", description: "", system_prompt: "", tool_ids: null, is_default: 1,
-    context_config: { user_message_limit: "3%", retained: true, ...context }, tool_result_limit_adjusted: adjusted,
+    context_config: { tool_result_batch_limit: 1200, retained: true, ...context }, tool_result_limit_adjusted: adjusted,
     limit_config: { max_iters: null, max_running_subagents: null, max_wall_s: 86400, retained: true }, created_at: "", updated_at: "" };
 }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
@@ -37,7 +37,7 @@ test("product tool budget defaults/restores to 2, saves 1/2/5, rejects 6 and sur
     assert.equal(state.agentForm.value.context_config.tool_result_percent, 5);
     await state.restoreDefaults();
     assert.equal(persisted.context_config.tool_result_limit, "2%");
-    assert.equal(persisted.context_config.user_message_limit, "3%");
+    assert.equal(persisted.context_config.tool_result_batch_limit, 1200);
     assert.equal(persisted.context_config.retained, true); assert.equal(persisted.limit_config.retained, true);
     agentsCache.clear(); await agentsCache.get(true);
     assert.equal(state.agentForm.value.context_config.tool_result_percent, 2);
@@ -66,7 +66,7 @@ for (const normalizedRead of [false, true]) test(`legacy over-limit budget uses 
     assert.equal(state.toolLimitAdjusted.value, true);
     fail = false; state.agentForm.value.limit_config.max_retries = 4;
     assert.equal(await state.saveField("max_retries"), true);
-    assert.equal(writes.at(-1)!.context_config.user_message_limit, "3%");
+    assert.equal(writes.at(-1)!.context_config.tool_result_batch_limit, 1200);
     assert.equal(writes.at(-1)!.context_config.retained, true);
     assert.equal(state.toolLimitAdjusted.value, false); assert.equal(state.adjustedLegacyValues.value, false);
     assert.equal(agentsCache.items.value[0].context_config.tool_result_limit, "5%");

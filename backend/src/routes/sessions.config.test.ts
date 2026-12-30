@@ -372,7 +372,7 @@ describe("message metadata forwarding", () => {
 describe('tool result product context policy', () => {
   it.each([undefined, null, '1%', '2%', '5%', 3000, 12000])('saves %s through storage, list and real chat assembly', async value => {
     insertSession('s-tool-context');
-    const context = { trigger_ratio: 0.7, user_message_limit: '3%', retained: { extra: true }, ...(value === undefined ? {} : { tool_result_limit: value }) };
+    const context = { trigger_ratio: 0.7, reserve_ratio: 0.3, retained: { extra: true }, ...(value === undefined ? {} : { tool_result_limit: value }) };
     const expected = value == null ? '2%' : value;
     const update = await request(makeApp()).post('/api/agents/update').send({ context_config: context });
     expect(update.status).toBe(200);
@@ -382,14 +382,27 @@ describe('tool result product context policy', () => {
     expect(listing.body.items[0].context_config).toEqual(stored);
     expect(listing.body.items[0].tool_result_limit_adjusted).toBe(false);
     await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-tool-context', model_id: 'm1', thinking: 'high', content: 'tool context' }).expect(200);
-    expect(client.submitSessionInput.mock.calls.at(-1)![0].config.agent.context).toMatchObject({ tool_result_limit: expected, trigger_ratio: 0.7, user_message_limit: '3%' });
+    expect(client.submitSessionInput.mock.calls.at(-1)![0].config.agent.context).toMatchObject({ tool_result_limit: expected, trigger_ratio: 0.7, reserve_ratio: 0.3 });
+  });
+
+  it('does not forward a stored user_message_limit: the engine contract declares no user message size limit', async () => {
+    insertSession('s-stale-user-limit');
+    // A product database written before the key was removed from the engine's request contract still carries it.
+    // Two whitelists sit in series on the chat path (toEngineContext, then the legacy → current config conversion in
+    // request-context.ts): restoring the key in either one alone is masked by the other, so this case stays green
+    // with a single-hole regression and only goes red when both forward it again.
+    testDb.current.prepare("UPDATE agents SET context_config=? WHERE id='agent_default'").run(JSON.stringify({ trigger_ratio: 0.7, tool_result_limit: '3%', user_message_limit: '3%' }));
+    await request(makeApp()).post('/api/sessions/chat').send({ session_id: 's-stale-user-limit', model_id: 'm1', thinking: 'high', content: 'stale key is not forwarded' }).expect(200);
+    const context = client.submitSessionInput.mock.calls.at(-1)![0].config.agent.context;
+    expect(context).toMatchObject({ trigger_ratio: 0.7, tool_result_limit: '3%' });
+    expect(context).not.toHaveProperty('user_message_limit');
   });
 
   it.each(['6%', '7%', '10%'])('rejects new %s atomically without changing context or limits', async value => {
-    testDb.current.prepare("UPDATE agents SET context_config=?, limit_config=? WHERE id='agent_default'").run('{"tool_result_limit":"4%","user_message_limit":"3%"}', '{"max_retries":3}');
+    testDb.current.prepare("UPDATE agents SET context_config=?, limit_config=? WHERE id='agent_default'").run('{"tool_result_limit":"4%","reserve_ratio":"0.3"}', '{"max_retries":3}');
     await request(makeApp()).post('/api/agents/update').send({ context_config: { tool_result_limit: value }, limit_config: { max_retries: 7 } }).expect(400);
     const stored = testDb.current.prepare("SELECT context_config,limit_config FROM agents WHERE id='agent_default'").get() as { context_config: string; limit_config: string };
-    expect(JSON.parse(stored.context_config)).toEqual({ tool_result_limit: '4%', user_message_limit: '3%' });
+    expect(JSON.parse(stored.context_config)).toEqual({ tool_result_limit: '4%', reserve_ratio: '0.3' });
     expect(JSON.parse(stored.limit_config)).toEqual({ max_retries: 3 });
     expect(client.submitSessionInput).not.toHaveBeenCalled();
   });
@@ -404,7 +417,7 @@ describe('tool result product context policy', () => {
 
   it('reads legacy 10 as effective 5 with notice, never mutates on reads, and confirms normalization on the next context save', async () => {
     insertSession('s-tool-legacy');
-    const raw = { tool_result_limit: '10%', user_message_limit: '3%', retained: { extra: true } };
+    const raw = { tool_result_limit: '10%', reserve_ratio: 0.3, retained: { extra: true } };
     testDb.current.prepare("UPDATE agents SET context_config=? WHERE id='agent_default'").run(JSON.stringify(raw));
     const listing = await request(makeApp()).post('/api/agents/list').send({}).expect(200);
     expect(listing.body.items[0]).toMatchObject({ context_config: { ...raw, trigger_ratio: 0.8, tool_result_limit: '5%' }, tool_result_limit_adjusted: true });

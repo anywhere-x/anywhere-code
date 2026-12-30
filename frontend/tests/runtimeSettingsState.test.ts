@@ -6,7 +6,7 @@ import { useRuntimeSettingsState } from "../src/components/settings/runtimeSetti
 import { adoptUserScope } from "../src/utils/userScope.ts";
 import type { AgentItem } from "../src/api/index.ts";
 
-const fixture = (): AgentItem => ({ agent_id: "default", name: "Default", description: "", system_prompt: "", tool_ids: null, is_default: 1, context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_limit: "4%", user_message_limit: "5%" }, limit_config: { max_iters: 500, max_wall_s: 86400, extra: true }, created_at: "", updated_at: "" });
+const fixture = (): AgentItem => ({ agent_id: "default", name: "Default", description: "", system_prompt: "", tool_ids: null, is_default: 1, context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_limit: "4%", tool_result_batch_limit: 1200 }, limit_config: { max_iters: 500, max_wall_s: 86400, extra: true }, created_at: "", updated_at: "" });
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 function gate() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; }
 
@@ -265,7 +265,8 @@ test("未完成保存时卸载并重新进入页面共用同一队列，不会�
     assert.equal(calls.length, 2);
     assert.equal(calls[1].context_config.trigger_ratio, 0.7);
     assert.equal(calls[1].limit_config.max_iters, 600);
-    assert.equal(calls[1].context_config.user_message_limit, "5%");
+    // A key the settings page does not edit is carried through untouched (tool_result_batch_limit).
+    assert.equal(calls[1].context_config.tool_result_batch_limit, 1200);
     assert.equal(agentsCache.items.value[0].context_config.trigger_ratio, 0.7);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -312,7 +313,7 @@ test("自动保存失败回滚，恢复默认自动提交且保留其他配置",
     assert.equal(state.saveState.value, "saved");
     assert.equal(state.agentForm.value.context_config.tool_result_percent, 2);
     assert.equal(agentsCache.items.value[0].context_config.tool_result_limit, "2%");
-    assert.equal(agentsCache.items.value[0].context_config.user_message_limit, "5%");
+    assert.equal(agentsCache.items.value[0].context_config.tool_result_batch_limit, 1200);
     assert.equal(agentsCache.items.value[0].limit_config.extra, true);
   } finally { globalThis.fetch = originalFetch; }
 });

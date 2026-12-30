@@ -208,7 +208,7 @@
           <div v-if="!activeRow.entries.length" class="ctx-empty">{{ activeRow.card.reason || $t('chat.context.noEntries') }}</div>
           <div v-if="activeRow.card.media.length" class="ctx-attachments">
             <figure v-for="(media, index) in activeRow.card.media" :key="index" class="ctx-attachment">
-              <img v-if="media.status === 'included' && media.mime_type.startsWith('image/')" :src="imageUrl(media)" :alt="media.filename" loading="lazy" />
+              <img v-if="previewableImage(media)" :src="imageUrl(media)" :alt="media.filename" loading="lazy" />
               <figcaption>{{ media.filename }} · {{ mediaLabel(media.status) }}<template v-if="media.size !== null"> · {{ $t('chat.context.bytes', { n: media.size }) }}</template></figcaption>
             </figure>
           </div>
@@ -377,6 +377,18 @@ function mediaLabel(status: ContextMedia["status"]): string {
     read_failed: t("chat.context.mediaReadFailed"),
   };
   return Object.hasOwn(labels, status) ? labels[status] : t("chat.role.unknown");
+}
+/**
+ * Which declared media statuses may load a preview image.
+ *
+ * `included`: the engine read the bytes for the request preview. `omitted`: the model supports the media, the engine
+ * declares the reference (device_id + path) and did not read the bytes *for the request preview*; the product can still
+ * read that file for display. `unsupported`, `read_failed` and an unknown status are not a previewable declaration, so
+ * they keep their caption only. The decision is made from the engine's declared `status` field, never from the filename,
+ * the size or whether a read happens to succeed.
+ */
+function previewableImage(media: ContextMedia): boolean {
+  return media.mime_type.startsWith("image/") && (media.status === "included" || media.status === "omitted");
 }
 function imageUrl(media: ContextMedia): string | undefined {
   const location = media.uri == null ? { device: media.device_id, path: media.path } : parseDeviceFileUri(media.uri);

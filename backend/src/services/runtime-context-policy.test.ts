@@ -11,7 +11,7 @@ it("an absent trigger_ratio resolves to the shared product default so settings d
   expect(effectiveRuntimeContext()).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%" });
   expect(effectiveRuntimeContext({})).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%" });
   expect(effectiveRuntimeContext(null)).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%" });
-  expect(effectiveRuntimeContext({ trigger_ratio: null, user_message_limit: "3%" })).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%", user_message_limit: "3%" });
+  expect(effectiveRuntimeContext({ trigger_ratio: null, compaction_prompt: "kept" })).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%", compaction_prompt: "kept" });
   // An explicit ratio is the user's value and must never be replaced by the default.
   for (const trigger_ratio of [0.5, 0.66, 0.75, 0.89]) {
     expect(effectiveRuntimeContext({ trigger_ratio })).toMatchObject({ trigger_ratio });
@@ -21,13 +21,13 @@ it("an absent trigger_ratio resolves to the shared product default so settings d
 it("product context defaults to 2%, caps legacy percentages at 5% and preserves fixed token numbers/other fields", () => {
   expect(effectiveRuntimeContext()).toEqual({ trigger_ratio: 0.8, tool_result_limit: "2%" });
   for (const value of ["1%", "2%", "4%", "5%", 500, 3000, 12000, 200000]) {
-    const source = { tool_result_limit: value, reserve_ratio: 0.2, user_message_limit: "3%", custom: { retained: true } };
+    const source = { tool_result_limit: value, reserve_ratio: 0.2, compaction_prompt: "kept", custom: { retained: true } };
     expect(effectiveRuntimeContext(source)).toEqual({ trigger_ratio: 0.8, ...source });
     expect(toolResultLimitAdjusted(source)).toBe(false);
   }
   for (const value of ["6%", "7%", "10%", "20%"]) {
-    const source = { tool_result_limit: value, user_message_limit: "3%" };
-    expect(effectiveRuntimeContext(source)).toEqual({ trigger_ratio: 0.8, tool_result_limit: "5%", user_message_limit: "3%" });
+    const source = { tool_result_limit: value, compaction_prompt: "kept" };
+    expect(effectiveRuntimeContext(source)).toEqual({ trigger_ratio: 0.8, tool_result_limit: "5%", compaction_prompt: "kept" });
     expect(toolResultLimitAdjusted(source)).toBe(true);
     expect(source.tool_result_limit).toBe(value);
   }
@@ -92,7 +92,7 @@ it("real SDK and Rust Engine commit product 2/5 context policy and explicit chil
         const { main, child, mainOutcome, childOutcome } = await collect(requestId, {
           model: { ...model, id: "context-parent", name: "context-parent" },
           permission: { preset: "readonly" },
-          context: effectiveRuntimeContext({ ...item.main, user_message_limit: "3%" }),
+          context: effectiveRuntimeContext({ ...item.main, compaction_prompt: "kept" }),
           tools: ["DispatchSubagent"],
           subagents: [{ name: "child", description: "Child", system_prompt: "Task", model: { ...model, id: "context-child", name: "context-child" },
             ...(item.child ? { context: effectiveRuntimeContextFragment(item.child) } : {}) }],
@@ -101,7 +101,7 @@ it("real SDK and Rust Engine commit product 2/5 context policy and explicit chil
         expect(mainOutcome).toBe("completed");
         expect(child).toMatchObject({ parent_agent_id: "main" });
         expect(childOutcome).toBe("completed");
-        expect.soft(main.context, requestId).toMatchObject({ tool_result_limit: item.expected, user_message_limit: "3%" });
+        expect.soft(main.context, requestId).toMatchObject({ tool_result_limit: item.expected, compaction_prompt: "kept" });
         expect.soft(child?.context, requestId).toMatchObject({
           tool_result_limit: item.childExpected, tool_result_batch_limit: "10%",
           ...(index === 2 ? { window: 64000 } : {}),

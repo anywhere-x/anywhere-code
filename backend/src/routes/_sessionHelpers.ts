@@ -1214,7 +1214,7 @@ function toEngineContext(
     // The parameter type is already an object: the column's JSON text must be parsed at the assembly entry point (readAgentRunSettings);
     // passing a string here counts as "not configured" and the whole block is silently lost.
   const source = effectiveRuntimeContext(contextConfig);
-  for (const key of ["trigger_ratio", "reserve_ratio", "tool_result_limit", "user_message_limit"]) {
+  for (const key of ["trigger_ratio", "reserve_ratio", "tool_result_limit"]) {
     const value = source[key];
     if (value !== undefined && value !== null) context[key] = value;
   }
