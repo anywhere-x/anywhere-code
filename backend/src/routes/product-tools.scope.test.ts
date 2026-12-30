@@ -214,8 +214,8 @@ it("names the offending field instead of returning a bare error code, so a rejec
       // so a model's "null for not applicable" costs it nothing.
       const optionalNulls = await client.callTool({ ...productCommand("read_session", { session_id: "product-session-a", agent_id: null, limit: null }), _meta: meta() });
       expect(optionalNulls.isError, JSON.stringify(optionalNulls.content)).not.toBe(true);
-      // The exact values a model got wrong on 12-29 are accepted now: an optional field omitted rather than null,
-      // an allowed permission name, and a model by display name.
+      // The values a model is most likely to get wrong are accepted: an optional field sent as null rather than
+      // omitted, an allowed permission name, and a model by display name.
       const created = await client.callTool({ ...productCommand("create_session", { title: "T", model: "GLM-5.4:high", message: "M", project_id: "project-not-owned", permission: "full_access" }), _meta: meta() });
       expect(JSON.stringify(created.content)).toContain("NOT_FOUND");
       expect(await errorText("create_session", { title: "T", model: "qm", message: "M" })).toContain("Missing the required field \"project_id\"");

@@ -85,8 +85,8 @@ describe('saved model configuration', () => {
         levels: [{ name: '深', extra_body: { reasoning: { effort: 'high' } } }],
       },
     })
-    // A model that cannot turn thinking off does not take "off", and no other tier is put in its place: on 12-29
-    // an "off" the model could not take became the model's first — its lowest — tier.
+    // A model that cannot turn thinking off does not take "off", and no other tier is put in its place: an "off"
+    // it cannot take never becomes the model's first — its lowest — tier.
     expect(() => resolveEffectiveThinkingName('off', 'm', db, 'local-user')).toThrow(/cannot turn thinking off; choose one of its tiers: 深/)
     expect(() => buildModelConfigFromModelId('m', 'off', db, 'local-user')).toThrow(/cannot turn thinking off/)
     const cfg = buildModelConfigFromModelId('m', '深', db, 'local-user')!

@@ -480,8 +480,8 @@ export interface SessionRuntimeOverrides {
  *  product refuses one without the other. Neither means the session keeps the pair it last ran on.
  *
  *  A caller that names one alone is a defect, and it is not patched over here by inventing the other half: the
- *  request goes out with neither, and the mismatch is reported. Before 12-29 the missing half was supplied by
- *  defaults — the most recently updated model, and the lowest tier — and a session ran on a pair nobody chose. */
+ *  request goes out with neither, and the mismatch is reported: no half is supplied by a default (the most
+ *  recently updated model, the lowest tier), so a session never runs on a pair nobody chose. */
 function modelPair(modelId: string | undefined, thinking: string | undefined): { model_id?: string; thinking?: string } {
   const hasModel = Boolean(modelId), hasTier = Boolean(thinking);
   if (hasModel !== hasTier) console.error("[chat] model_id and thinking must be named together or not at all; the session keeps its current pair", { modelId, thinking });

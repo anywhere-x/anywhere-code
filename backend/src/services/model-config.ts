@@ -397,8 +397,8 @@ export function resolveEffectiveThinkingName(
     .get(modelId, owner) as Record<string, unknown> | undefined
   if (!row) return null
   const def = storedModelDefinition(row)
-  // "off" that this model cannot take is not the lowest tier. On 12-29 a session that asked for no thinking ran
-  // on the lowest tier instead and did damage a capable model would not have done.
+  // "off" that this model cannot take is not the lowest tier: a session that asked for no thinking does not
+  // run on the lowest one in its place.
   if (thinking === 'off' && !def.thinking.supports_off) {
     throw modelConfigError(`this model cannot turn thinking off; choose one of its tiers: ${def.thinking.levels.map((level) => level.name).join(', ')}`)
   }
@@ -458,8 +458,8 @@ function buildModelConfigWithMode(
     .get(modelId, owner) as Record<string, unknown> | undefined
   if (!row || row.enabled === 0) return null
   const def = storedModelDefinition(row)
-  // No tier is chosen for the caller. Until 12-29 a missing tier took the first tier of the model's list, which
-  // is the lowest one, and a session created without a tier ran on it. A run names its tier or does not start.
+  // No tier is chosen for the caller: the first tier of a model's list is its lowest one, and it is not taken
+  // in place of a missing choice. A run names its tier or does not start.
   const options = modelSelectionMetadata(row).thinking_options
   const tier = mode.tier === "none" ? null
     : mode.tier === "first" ? reviewerTier(row.model, options)

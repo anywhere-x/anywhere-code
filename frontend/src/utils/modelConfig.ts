@@ -3,9 +3,8 @@ import { hasMessage, t } from '../composables/useLocale'
 export interface ThinkingOption { value: string; label: string }
 /** Resolve a tier against the tiers a model declares. A declared tier is kept; anything else — a tier this model
  *  does not have, or any tier at all when the model declares none — resolves to no tier. No tier is picked in its
- *  place: the first tier of a model is its lowest one, and a session that started on it because nothing else was
- *  chosen did damage a capable model would not have done. The selector shows that nothing is chosen and the
- *  composer asks for one before sending. */
+ *  place: the first tier of a model is its lowest one, and a session does not start on a tier nobody chose.
+ *  The selector shows that nothing is chosen and the composer asks for one before sending. */
 export function clampThinkingToOptions(
   options: ThinkingOption[],
   candidate: string,
