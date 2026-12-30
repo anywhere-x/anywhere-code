@@ -92,8 +92,8 @@ export function resolveToolModelSelection(raw: string, models: CatalogueModel[])
     throw selectionRefusal(`"${modelPart}" is the display name of ${entry.ambiguous.length} models. Name one by model_id: ${entry.ambiguous.map(model => `${model.model} (${model.id})`).join(", ")}.`);
   }
   const options = (entry.thinking_options as Array<{ value?: string }> | undefined)?.map(option => option.value).filter((tier): tier is string => Boolean(tier)) ?? [];
-  // No tier means no default is chosen for the caller: on 12-29 a session created without a tier ran on the
-  // lowest one and did damage a capable model would not have done.
+  // No tier means no default is chosen for the caller: the first tier of a model is its lowest one, and a
+  // session must not start on a tier nobody chose.
   if (thinking === undefined || thinking === "") {
     throw selectionRefusal(`"${value}" names no thinking tier, and none is chosen for you. Write ${entry.model} as ${entry.model}:tier; tiers: ${options.join(", ") || "none"}.`);
   }
