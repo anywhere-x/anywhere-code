@@ -113,6 +113,7 @@ import agentsRouter from "./agents";
 import { buildEngineRequestConfig, collectChatResources, toEngineReviewerModel } from "./_sessionHelpers";
 import { toNextInputConfig } from "../services/engine/request-context";
 import { saveSubagentModelScope } from "../services/subagent-models";
+import { saveAiReviewModel } from "../services/ai-review-model";
 
 it("sends one Write grant for both roles, preserving restrictions and unrelated tools", () => {
   const rules = [{ tools: "Edit", decision: "deny", match: { path_matches: "private/*" } }];
@@ -1073,6 +1074,84 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(nextConfig.permission.reviewer.model).not.toHaveProperty("thinking_level");
     for (const field of ["presence", "paths", "rules"]) expect(nextConfig.permission).not.toHaveProperty(field);
   });
+  describe("AI approval: the reviewer is the account's chosen model", () => {
+    const aiPermission = { preset: "workspace_default", name: "ai_review", attitude: "ai_review",
+      description: "Workspace default permissions with AI approval" };
+    const workspaces = [{ id: "d-local", device_id: "d-local", path: "/tmp" }];
+    function insertSecondModel(): void {
+      const now = new Date().toISOString();
+      testDb.current.prepare(`INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, definition, created_at, updated_at)
+        VALUES ('m-review','local-user','p1','judge-model','chat',128000,?,?,?)`).run(JSON.stringify({
+        thinking: { supports_off: false, levels: [
+          { name: "review-low", extra_body: { reasoning: { effort: "low" } } },
+          { name: "review-high", extra_body: { reasoning: { effort: "high" } } },
+        ] },
+      }), now, now);
+    }
+    async function send(session: string, content: string) {
+      return request(makeApp()).post("/api/sessions/chat").send({
+        session_id: session, model_id: "m1", thinking: "high", content, permission: aiPermission,
+        workspaces, active_workspace_id: "d-local",
+      });
+    }
+    beforeEach(() => { insertSession("s-reviewer"); insertDevice("d-local", "local", { root_path: "/tmp" }); });
+
+    it("with no model chosen the session's model reviews, as before", async () => {
+      expect((await send("s-reviewer", "default reviewer")).status).toBe(200);
+      expect(client.submitSessionInput.mock.calls[0][0].config.permission.reviewer.model).toMatchObject({ id: "m1", name: "gpt-4o-mini" });
+    });
+
+    it("a chosen model reviews every session on its first tier, and no tier is sent to the engine", async () => {
+      insertSecondModel();
+      saveAiReviewModel("local-user", { model_id: "m-review" });
+      expect((await send("s-reviewer", "chosen reviewer")).status).toBe(200);
+      const reviewer = client.submitSessionInput.mock.calls[0][0].config.permission.reviewer.model as Record<string, unknown>;
+      expect(reviewer).toMatchObject({ id: "m-review", name: "judge-model" });
+      // The main model is untouched: the reviewer is a second model, not a replacement for the session's.
+      expect(client.submitSessionInput.mock.calls[0][0].config.agent.model_policy).toEqual({ model_id: "m1", thinking_level: "high" });
+      // The first tier of the list is chosen on purpose (a run would have to name one) and reaches the engine the
+      // way its reviewer parser accepts: the tier's effort is narrowed to `reasoning_effort`, never a `thinking_level`.
+      expect(reviewer).not.toHaveProperty("thinking_level");
+      expect(reviewer.extra_body).toEqual({ reasoning_effort: "low" });
+    });
+
+    it("a chosen model that was deleted or disabled refuses the request instead of quietly reviewing on another model", async () => {
+      insertSecondModel();
+      saveAiReviewModel("local-user", { model_id: "m-review" });
+      testDb.current.prepare("UPDATE models SET provider_id='p-off' WHERE id='m-review'").run();
+      testDb.current.prepare(
+        `INSERT INTO providers (id, owner_user_id, name, provider_type, base_url, api_key, enabled, created_at, updated_at)
+         VALUES ('p-off','local-user','p-off','openai','https://api.example.com/v1','sk-test',0,?,?)`,
+      ).run(new Date().toISOString(), new Date().toISOString());
+      const response = await send("s-reviewer", "stale reviewer");
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe("MODEL_NOT_FOUND");
+      expect(response.body.error).toMatch(/AI approval model again/);
+      // Nothing reached the engine: a refusal is not a fallback.
+      expect(client.submitSessionInput).not.toHaveBeenCalled();
+    });
+
+    it("clearing the choice restores the session's model as reviewer", async () => {
+      insertSecondModel();
+      saveAiReviewModel("local-user", { model_id: "m-review" });
+      saveAiReviewModel("local-user", { model_id: null });
+      expect((await send("s-reviewer", "cleared reviewer")).status).toBe(200);
+      expect(client.submitSessionInput.mock.calls[0][0].config.permission.reviewer.model).toMatchObject({ id: "m1" });
+    });
+
+    it("the choice is not consulted when the attitude is not ai_review", async () => {
+      // Written past the write endpoint on purpose: a stale row is exactly what this case must survive.
+      testDb.current.prepare("INSERT INTO settings (owner_user_id, key, value, updated_at) VALUES ('local-user','ai_review_model',?,?)")
+        .run(JSON.stringify({ model_id: "a-model-that-does-not-exist" }), new Date().toISOString());
+      const response = await request(makeApp()).post("/api/sessions/chat").send({
+        session_id: "s-reviewer", model_id: "m1", thinking: "high", content: "no ai review",
+        permission: { preset: "workspace_default" }, workspaces, active_workspace_id: "d-local",
+      });
+      expect(response.status).toBe(200);
+      expect(client.submitSessionInput.mock.calls[0][0].config.permission).not.toHaveProperty("reviewer");
+    });
+  });
+
   it("a model whose provider is disabled is refused for the AI reviewer exactly as for a run (RV-01)", () => {
     // The reviewer chooses the first tier by name, through the same lookup a run uses; it must not be a second,
     // weaker path that reads the model without its provider.

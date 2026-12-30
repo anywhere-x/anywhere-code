@@ -22,7 +22,8 @@ import type { AnywhereMessageSource } from "../../../contracts/product-tools";
 import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/engine-sdk";
 
 import { getDb } from "../db";
-import {buildModelConfigFromModelId, buildReviewerModelConfig, listModelInCatalogue} from "../services/model-config";
+import {buildModelConfigFromModelId, listModelInCatalogue} from "../services/model-config";
+import {resolveReviewerModelConfig} from "../services/ai-review-model";
 import { availableSubagentModelIds } from "../services/subagent-models";
 import {
   defaultAgentSystemPrompt,
@@ -333,9 +334,10 @@ async function assembleRequest(params: {
     resources,
     permission: params.permission,
     requiredPermissionRules: params.sideChat ? SIDE_CHAT_PERMISSION_RULES : undefined,
+    // The reviewer is the account's chosen AI approval model, or the session's model when none is chosen.
     reviewerModelConfig: params.permission && typeof params.permission === "object"
       && (params.permission as Record<string, unknown>).attitude === "ai_review"
-      ? buildReviewerModelConfig(modelId, getDb(), userId) : undefined,
+      ? resolveReviewerModelConfig(modelId, userId, getDb()) : undefined,
     devices: section,
     globalRules,
     projectRules: resources.projectRules,
