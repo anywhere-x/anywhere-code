@@ -15,6 +15,7 @@ import {
   remoteScriptPlatform,
   remoteScriptPreamble,
   remoteScriptProcess,
+  remoteScriptRecordedPackage,
   remoteScriptRequest,
   remoteScriptRootDirectories,
   remoteScriptRunning,
@@ -40,8 +41,11 @@ import {
  * `leafSha256` is the fingerprint the product must see in its own TLS handshake (contract section 3).
  * Exit codes: 0; 2 input; 42 not a supported Linux x64 host (system, architecture or glibc below 2.28); 41 not installed here; 44 it never came up, or left; 46 the installation is
  * not this caller's; 47 the port is taken; 48 another operation is in progress, or the recorded process
- * is not ours; 50 the installation cannot be read; 52 storage unsafe; 53 package; 58 tool; 60 it is up
- * but did not answer as this device; 61 the address or CA differs; 62 the credential differs; 65, including under root a data root in a system directory (H.7); 68; 69.
+ * is not ours; 50 the installation cannot be read; 52 storage unsafe; 53 the package the record names is
+ * missing or does not verify; 58 tool; 60 it is up but did not answer as this device; 61 the address or
+ * CA differs; 62 the credential differs; 65, including under root a data root in a system directory (H.7); 68; 69.
+ * The two digests are still the last two arguments, and are still checked for shape; they are not compared
+ * with anything.
  *
  * Linux only: it reads /proc. Idempotent: a listener that is already running and provably ours is left
  * alone. On any failure after the listener was started, it is stopped before the script exits.
@@ -59,7 +63,7 @@ need uname getconf base64 stat mkdir rm mv cat printf cut sed grep tr head wc sh
 require_platform
 is_digest "\${2:-}" && is_digest "\${3:-}" || fail 2 "arguments"
 [ "$#" -eq 3 ] || fail 2 "arguments"
-${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
+${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptRecordedPackage}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
 ${remoteScriptProcess}${remoteScriptBind}${remoteScriptRequest}${remoteScriptRunning}${remoteScriptSpawn}${remoteScriptStop}${remoteScriptLoopback}${remoteScriptAwait}${remoteScriptLocks}
 read_request
 if is_ipv4 "$endpoint_host"; then anywhere_verify=-verify_ip
@@ -75,13 +79,11 @@ refuse_system_data_root_physical
 # Everything the caller claims is compared before any process is touched.
 bind_installation "$base" || { rc=$?; [ "$rc" = 41 ] && fail 41 "installed"; [ "$rc" = 50 ] && fail 50 "installed"; fail "$rc" "installed"; }
 take_locks "$anywhere_base" "$base"
-package_check "$anywhere_base" "$2" "$3" || fail 53 "package"
-# An unfinished upgrade or renewal holds its own claim on this installation. It is never stepped around:
-# the product settles it (commit or roll back) first. Stop is the one operation allowed meanwhile.
-for r in ../.upgrade-* ../.renew-*; do
-  [ -d "$r" ] && [ ! -L "$r" ] || continue
-  fail 54 "residue"
-done
+# The package that is started is the one the device's own record names. What the product sent as $2/$3 is
+# not compared with it: which package is installed is the device's fact, and the product's copy of it may
+# be behind or absent. The record is read to find the executable, never to judge it.
+recorded_package "$anywhere_base"
+[ -n "$package_real" ] || fail 53 "package"
 if is_ours_running "$package_real" "$device_id"; then
   await_listener "$package_real" 5 || { rc=$?; fail "$rc" "running"; }
   printf '{"started":false,"alreadyRunning":true,"pid":%s,"startTime":%s,"uid":%s,"exe":%s,"listenAddress":%s,"runtimeInstanceId":%s,"leafSha256":"%s"}\\n' \\

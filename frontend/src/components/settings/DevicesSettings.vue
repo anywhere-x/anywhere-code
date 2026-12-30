@@ -71,7 +71,11 @@
           >{{ t(primaryActionLabelKey(row)) }}</el-button>
         </div>
 
-        <footer v-if="deviceLocation(row) || isManualHttpsRuntime(row)" class="device-card-footer">
+        <footer v-if="deviceLocation(row) || isManualHttpsRuntime(row) || deviceProtocolLabelKey(row)" class="device-card-footer">
+          <dl v-if="deviceProtocolLabelKey(row)" class="device-connection" data-device-protocol>
+            <dt>{{ t('settings.devices.protocol.label') }}</dt>
+            <dd>{{ deviceProtocolLabel(row, deviceProtocolLabelKey(row)!) }}</dd>
+          </dl>
           <dl v-if="deviceLocation(row)" class="device-connection">
             <dt>{{ t(deviceLocationLabelKey(row)) }}</dt>
             <dd>
@@ -432,7 +436,7 @@ import DeviceShareIntake from "./DeviceShareIntake.vue";
 import { captureDeviceShareSelection, connectionAddress, DeviceShareClipboardError, deviceShareImportErrorKey, engineShareRevision, isAuthorizedShareEngine, isShareableSavedDevice, matchesDeviceSource, shareSelectedEngineRevision, shareSelectionRevision, writeDeviceShare } from "./deviceShare";
 import HttpsDeviceStartDialog from "./HttpsDeviceStartDialog.vue";
 import { onUserScopeReset, userScopeOwner, userScopeVersion } from "../../utils/userScope";
-import { runtimePrimaryAction, runtimePrimaryLabelKey, type RuntimePrimaryAction } from "./runtimeCardAction";
+import { protocolPairs, runtimePrimaryAction, runtimePrimaryLabelKey, type RuntimePrimaryAction } from "./runtimeCardAction";
 import InstallSteps from "./InstallSteps.vue";
 import WindowsSandboxAccount from "./WindowsSandboxAccount.vue";
 import { installNeedsAccount, installStep, installStepActionKey, type InstallStep } from "./installWizard";
@@ -618,9 +622,36 @@ function primaryRuntimeAction(row: ManagedDevice): RuntimePrimaryAction | undefi
   return runtimePrimaryAction({
     manageable: canManageManualRuntime(row),
     online: store.deviceInfo[row.device_id]?.online === true,
-    update: row.https_runtime_update,
+    reportedProtocolVersion: deviceProtocolVersion(row),
+    recordedProtocolVersion: row.https_runtime_protocol_version,
+    requiredProtocolVersion: store.requiredProtocolVersion,
     incompatible: hasIncompatibleRuntime(row),
   });
+}
+/**
+ * The protocol version the DEVICE reported in the last probe, when it is a whole number. Read, not inferred:
+ * the status item carries it verbatim from the device's own handshake, and nothing on this side works it out
+ * from a package, a date or an error. Absent when the device did not answer, did not pair, or is a kind the
+ * product reads without asking the device protocol.
+ */
+function deviceProtocolVersion(row: ManagedDevice): number | undefined {
+  const reported = store.deviceInfo[row.device_id]?.capabilities?.protocol_version;
+  return typeof reported === "number" && Number.isInteger(reported) && reported >= 1 ? reported : undefined;
+}
+/** The one protocol line a card shows: the version the device reports, and the one this build requires beside it when they differ. */
+function deviceProtocolLabelKey(row: ManagedDevice): string | undefined {
+  const reported = deviceProtocolVersion(row);
+  // Only a version the device itself stated is shown, and only beside a required version the server stated:
+  // nothing is displayed for a device that did not say, and nothing is called "needs an update" against a
+  // number this side made up.
+  const required = store.requiredProtocolVersion;
+  if (reported === undefined || required === undefined) return undefined;
+  return protocolPairs(required, reported) === false ? "settings.devices.protocol.needsUpdate" : "settings.devices.protocol.current";
+}
+function deviceProtocolLabel(row: ManagedDevice, key: string): string {
+  const reported = deviceProtocolVersion(row);
+  const required = store.requiredProtocolVersion;
+  return reported === undefined || required === undefined ? "" : t(key, { version: reported, required });
 }
 function primaryActionLabelKey(row: ManagedDevice): string {
   return runtimePrimaryLabelKey(primaryRuntimeAction(row) ?? "start");

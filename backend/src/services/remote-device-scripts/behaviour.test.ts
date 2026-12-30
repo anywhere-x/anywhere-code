@@ -25,13 +25,13 @@ import { installScript } from './install.sh'
 import { packagePublishScript } from './package-publish.sh'
 import { packageVerifyScript } from './package-verify.sh'
 import { preflightScript } from './preflight.sh'
-import { renewCommitScript, renewRollbackScript, renewScript } from './renew.sh'
+import { renewScript } from './renew.sh'
 import { startScript } from './start.sh'
 import { statusScript } from './status.sh'
 import { stopScript } from './stop.sh'
 import { storageScript } from './storage.sh'
 import { uninstallScript } from './uninstall.sh'
-import { upgradeCommitScript, upgradeRollbackScript, upgradeScript } from './upgrade.sh'
+import { upgradeScript } from './upgrade.sh'
 import {
   remoteScriptCommon,
   remoteScriptEscape,
@@ -39,7 +39,7 @@ import {
   remoteScriptPreamble,
 } from './common.sh'
 
-/** Every script, by the name the product sends it under. All fifteen, renew included. */
+/** Every script, by the name the product sends it under. All eleven. */
 const scripts: Record<string, string> = {
   preflight: preflightScript,
   storage: storageScript,
@@ -49,13 +49,9 @@ const scripts: Record<string, string> = {
   start: startScript,
   stop: stopScript,
   upgrade: upgradeScript,
-  'upgrade-commit': upgradeCommitScript,
-  'upgrade-rollback': upgradeRollbackScript,
   uninstall: uninstallScript,
   status: statusScript,
   renew: renewScript,
-  'renew-commit': renewCommitScript,
-  'renew-rollback': renewRollbackScript,
 }
 
 const posix = process.platform !== 'win32'
@@ -89,8 +85,8 @@ function sh(
 // 1a. Render gates, on every host
 // ---------------------------------------------------------------------------
 describe.skipIf(!posix)('the rendered text of every remote script', () => {
-  it('is fifteen whole scripts, each opening with the fixed preamble', () => {
-    expect(Object.keys(scripts)).toHaveLength(15)
+  it('is eleven whole scripts, each opening with the fixed preamble', () => {
+    expect(Object.keys(scripts)).toHaveLength(11)
     for (const [name, text] of Object.entries(scripts)) {
       expect(text.startsWith(remoteScriptPreamble), name).toBe(true)
       expect(text.length, name).toBeGreaterThan(2000)
@@ -362,7 +358,7 @@ describe.skipIf(!posix)('the scripts on a real Linux host', () => {
     }
 
     it(
-      'install, start, stop, upgrade, rollback, renew and uninstall, each with the effects the product relies on',
+      'install, start, stop, upgrade, renew and uninstall, each with the effects the product relies on',
       () => {
         const r = run('e2e.py')
         // The whole log on failure: which assertion, and what the script actually answered.

@@ -1,46 +1,30 @@
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import type { HttpsRuntimeUpdate } from "../../../contracts/device-catalog";
-import { getDb } from "../db";
-import { readManualHttpsRuntimeConfig } from "./http-device-config";
-import { assertSshDeviceHost, sshDevicesAvailable } from "./ssh-device-host";
-import { readRustDeviceArtifact } from "./ssh-device-transport";
 
 /**
- * Whether each installed Runtime matches the package this Anywhere build carries.
+ * Whether an installed Runtime speaks the protocol this Anywhere build requires.
  *
- * WHAT THIS IS FOR. A Runtime installed months ago keeps working, but the desktop app has moved on. Without a
- * declared fact, a client would have to guess "needs an update" from versions, dates or error text. The server
- * compares two digests it alone holds and names the answer.
+ * WHAT THIS IS FOR. A Runtime installed months ago keeps working until the protocol moves on. Without a
+ * declared fact, a client would have to guess "needs an update" from versions, dates or error text. The
+ * server names the answer.
  *
- * HOW IT DECIDES. The recorded package digest is compared with the bundled package's digest. Equal means
- * `current`; different means `available`. `unknown` is honest, not a failure: it covers a machine that is not
- * the desktop app (no bundled package), a package that cannot be read, and a row whose record does not carry
- * the digest. A client must not treat `unknown` as either of the other two.
+ * HOW IT DECIDES. By the protocol version and by nothing else. The version a device REPORTS is compared
+ * with the one this build declares (`DEVICE_PROTOCOL_VERSION`, read from the contract's manifest, which
+ * is also what the Engine and the SDK pair by). Equal is `current`; different is `available`.
  *
- * WHAT IT DOES NOT DO. It reads only the bundled package's manifest, never verifies the archive, and never
- * contacts the device. Only the three-state answer leaves this function; neither digest does.
+ * WHAT IS NOT COMPARED. The package digest. Two builds of the same protocol are the same Runtime as far as
+ * pairing goes, so a rebuilt package never reads as an update, and a device installed from another build is
+ * never refused. Which package is on the device is read from the device's own record when it is managed,
+ * never judged here.
+ *
+ * THE THREE ANSWERS. `current` and `available` are said only from a version the device itself reported
+ * while reachable. `unknown` is honest, not a failure: the device is not reachable, or it is a record from
+ * before Runtimes were paired by protocol. A client must not treat `unknown` as either of the other two.
+ * Only the three-state answer leaves this function; no version of the product's own does.
  */
-export async function runtimeUpdatesFor(deviceIds: readonly string[]): Promise<Map<string, HttpsRuntimeUpdate>> {
-  const updates = new Map<string, HttpsRuntimeUpdate>();
-  if (!deviceIds.length) return updates;
-  const installed = new Map<string, string>();
-  {
-    const db = getDb();
-    for (const id of deviceIds) {
-      const row = db.prepare("SELECT config FROM devices WHERE device_id = ? AND type = 'http'").get(id) as { config: string } | undefined;
-      if (!row) { updates.set(id, "unknown"); continue; }
-      let config: Record<string, unknown> = {};
-      try { config = JSON.parse(row.config) as Record<string, unknown>; } catch { updates.set(id, "unknown"); continue; }
-      const digest = typeof config.https_runtime_artifact_digest === "string" ? config.https_runtime_artifact_digest : undefined;
-      if (!readManualHttpsRuntimeConfig(config) || !digest) { updates.set(id, "unknown"); continue; }
-      installed.set(id, digest);
-    }
-  }
-  if (!installed.size) return updates;
-  let bundled: string | undefined;
-  if (sshDevicesAvailable()) {
-    const directory = assertSshDeviceHost().rustArtifactDirectory;
-    if (directory) bundled = (await readRustDeviceArtifact(directory).catch(() => undefined))?.digest;
-  }
-  for (const [id, digest] of installed) updates.set(id, bundled ? (digest === bundled ? "current" : "available") : "unknown");
-  return updates;
+export function runtimeUpdateFor(reported: unknown): HttpsRuntimeUpdate {
+  // A protocol version is a positive whole number (the contract states it as one). Anything else was not
+  // reported by a device speaking this protocol, so it says nothing about an update.
+  if (typeof reported !== "number" || !Number.isInteger(reported) || reported < 1) return "unknown";
+  return reported === DEVICE_PROTOCOL_VERSION ? "current" : "available";
 }

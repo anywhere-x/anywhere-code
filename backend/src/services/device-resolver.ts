@@ -117,7 +117,7 @@ export function serializeDevice(row: Record<string, unknown>) {
     https_install_target_hash: _installTarget, https_install_decision: _installDecision, https_install_ssh: installSsh,
     https_runtime_mode: _runtimeMode, https_install_root: _installRoot, https_autostart: _autostart,
     https_runtime_implementation: _runtimeImplementation, https_runtime_artifact_digest: _runtimeArtifactDigest,
-    https_runtime_device_sha256: _runtimeDeviceSha256, https_runtime_protocol_version: _runtimeProtocolVersion,
+    https_runtime_device_sha256: _runtimeDeviceSha256, https_runtime_protocol_version: runtimeProtocolVersion,
     ...publicConfig } = parsed;
   const httpConfigured = row.type === "http" && Object.keys(parseJson(headers, {})).length > 0;
   const installedHttps = row.type === "http" && row.managed_by !== "deployment" && isInstalledHttpsConfig(parsed);
@@ -127,6 +127,10 @@ export function serializeDevice(row: Record<string, unknown>) {
     ...(installedHttps ? { https_installed: true as const } : {}),
     ...(managementSsh ? { ssh_management: publicSshDeviceAddress(managementSsh) } : {}),
     ...(manual ? { https_runtime_mode: "manual" as const, https_autostart: manual.autostart } : {}),
+    // The protocol version the installation was last put on, as the product recorded it. A fact about the
+    // record, so it is there whether or not the device answers; the version the device REPORTS is read by
+    // the status probe. A record from before Runtimes were paired by protocol has none, and none is invented.
+    ...(manual && typeof runtimeProtocolVersion === "number" ? { https_runtime_protocol_version: runtimeProtocolVersion } : {}),
     ...(row.type === "http" ? { ...(typeof tlsCaPem === "string" ? { tls_ca_pem: tlsCaPem } : {}),
       device_token_configured: typeof headers === "string" && isStoredHttpDeviceToken(headers) } : {}),
     headers_configured: httpConfigured,

@@ -11,6 +11,7 @@ import {
   remoteScriptPackageCheck,
   remoteScriptPreamble,
   remoteScriptProcess,
+  remoteScriptRecordedPackage,
   remoteScriptRequest,
   remoteScriptRootDirectories,
   remoteScriptRunning,
@@ -31,9 +32,9 @@ import {
  * Output on success (exit 0), exactly one JSON line:
  *   {"installed":true,"artifactDigest":"<64 hex>","running":true,
  *    "process":{"pid":123,"startTime":456,"uid":1001,"exe":"<physical path>"},
- *    "residue":false,"residueStage":null,"leafSha256":"<64 hex>","leafNotAfter":"<openssl notAfter>","caNotAfter":"…"}
- * `residue:true` carries `residueStage` "switched" (the record already names the new version and is waiting
- * to be confirmed) or "stopped" (the old listener was stopped and the record was not changed yet).
+ *    "leafSha256":"<64 hex>","leafNotAfter":"<openssl notAfter>","caNotAfter":"…"}
+ * The package that is looked at is the one the device's own record names; the digests the product sent
+ * are not compared with it. `process` is null when no listener of that package is running.
  * Exit codes: 0; 2 input; 41 not installed here; 46 not this caller's installation; 50; 58; 61; 62; 65; 68; 69.
  *
  * Linux only. Changes nothing. It takes no lock: a status read must never be refused because an
@@ -51,7 +52,7 @@ export const statusScript = `${remoteScriptPreamble}${remoteScriptCommon}${remot
 need base64 stat cat printf cut sed grep sha256sum openssl readlink
 is_digest "\${2:-}" && is_digest "\${3:-}" || fail 2 "arguments"
 [ "$#" -eq 3 ] || fail 2 "arguments"
-${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
+${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptRecordedPackage}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
 ${remoteScriptProcess}${remoteScriptBind}${remoteScriptRequest}${remoteScriptRunning}
 read_request
 ${accountDataStorageShell}
@@ -59,33 +60,14 @@ refuse_root_resolver
 select_data_storage "$1" lookup || exit "$?"
 [ -n "$data_root" ] && [ -n "$base" ] || fail 65 "storage"
 bind_installation "$base" || { rc=$?; [ "$rc" = 41 ] && fail 41 "installed"; [ "$rc" = 50 ] && fail 50 "installed"; fail "$rc" "installed"; }
-# The executable the record names, resolved to a real path the way stop will compare it.
+# The package the device's own record names, located the way every other script locates it. What the
+# product sent as $2/$3 is not compared with it.
+anywhere_base=$(account_directory) || fail 52 "account"
+recorded_package "$anywhere_base"
 artifact=$(read_field identity.json artifactDigest) || fail 50 "installed"
 is_digest "$artifact" || fail 46 "installed"
-# The package the product believes is current is verified against the digests the product carries.
-# The listener, if any, is looked up by the version the RECORD names, resolved to its real path.
-anywhere_base=$(account_directory) || fail 52 "account"
-package_check "$anywhere_base" "$2" "$3" || fail 53 "package"
-package_real=$(readlink -f "$anywhere_base/$artifact/bin/anywhere-device" 2>/dev/null) || package_real=
 if [ -n "$package_real" ]; then is_ours_running "$package_real" "$device_id" && running=true || running=false
 else running=false; fi
-residue=false; residue_stage=null
-# An unfinished upgrade or renewal is reported, never repaired here. The stage tells the product which
-# finishing script to call: an upgrade is "switched" (the record names the new version) or "stopped" (the
-# old listener stopped and the record not yet changed); a renewal is "renewed" (the new leaf is in place).
-for r in ../.upgrade-* ../.renew-*; do
-  [ -d "$r" ] && [ ! -L "$r" ] || continue
-  [ -f "$r/restore.json" ] && [ ! -L "$r/restore.json" ] || fail 54 "residue"
-  verify_private_file "$r/restore.json" 4096 || fail 54 "residue"
-  [ "$(read_field "$r/restore.json" deviceId)" = "$device_id" ] || fail 54 "residue"
-  residue=true
-  case "$r" in
-    ../.renew-*) residue_stage='"renewed"' ;;
-    *) if [ "$(read_field "$r/restore.json" artifactDigest)" = "$artifact" ]; then residue_stage='"switched"'
-       else residue_stage='"stopped"'; fi ;;
-  esac
-  break
-done
 leaf_sha256=$(cert_digest tls.pem) || fail 50 "installed"
 leaf_not_after=$(OPENSSL_CONF=/dev/null openssl x509 -in tls.pem -noout -enddate 2>/dev/null | cut -d= -f2) || fail 50 "installed"
 ca_not_after=$(OPENSSL_CONF=/dev/null openssl x509 -in ca.pem -noout -enddate 2>/dev/null | cut -d= -f2) || fail 50 "installed"
@@ -94,6 +76,6 @@ if $running; then
 else
   process_json=null
 fi
-printf '{"installed":true,"artifactDigest":"%s","running":%s,"process":%s,"residue":%s,"residueStage":%s,"leafSha256":"%s","leafNotAfter":"%s","caNotAfter":"%s"}\\n' \\
-  "$artifact" "$running" "$process_json" "$residue" "$residue_stage" "$leaf_sha256" "$leaf_not_after" "$ca_not_after"
+printf '{"installed":true,"artifactDigest":"%s","running":%s,"process":%s,"leafSha256":"%s","leafNotAfter":"%s","caNotAfter":"%s"}\\n' \\
+  "$artifact" "$running" "$process_json" "$leaf_sha256" "$leaf_not_after" "$ca_not_after"
 `;

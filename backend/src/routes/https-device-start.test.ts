@@ -204,24 +204,26 @@ const rust = (autostart = false) => ({ ...manual(autostart), https_runtime_imple
 const bundled = () => ({ https_runtime_artifact_digest: rustDigest, https_runtime_device_sha256: rustDeviceSha256,
   https_runtime_protocol_version: DEVICE_PROTOCOL_VERSION });
 const olderIdentity = { artifactDigest: sha256("earlier Rust package"), deviceSha256: sha256("earlier executor"), protocolVersion: DEVICE_PROTOCOL_VERSION };
+/** What a start, stop or uninstall names the device's package with: two digests, and never the bundled artifact.
+ * A record that carries both is named by them; one that does not is named by this well-shaped placeholder.
+ * Which package runs is read from the device's own record, so nothing compares these with anything. */
+const unnamedPackage = () => ({ digest: "0".repeat(64), deviceSha256: "0".repeat(64) });
 const rustWithIdentity = (autostart = false, identity = { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256, protocolVersion: DEVICE_PROTOCOL_VERSION }) => ({
   ...rust(autostart), https_runtime_artifact_digest: identity.artifactDigest,
   https_runtime_device_sha256: identity.deviceSha256, https_runtime_protocol_version: identity.protocolVersion,
 });
 /**
  * An installation record written before Runtimes were paired by protocol version. It carries both package digests
- * — everything the host's own upgrade needs to switch and roll back — and the contract digest that pairing
- * replaced, but no protocol version. That absence is exactly why the Runtime is incompatible, not a reason to
- * refuse it the upgrade that supplies one.
+ * and the contract digest that pairing replaced, but no protocol version. That absence is exactly why the
+ * Runtime is incompatible, not a reason to refuse it the upgrade that supplies one.
  */
 const legacyRust = (autostart = false, identity = olderIdentity) => {
   const { protocolVersion: _notYetRecorded, ...packageIdentity } = identity;
   return { ...rust(autostart), https_runtime_artifact_digest: packageIdentity.artifactDigest,
     https_runtime_device_sha256: packageIdentity.deviceSha256, https_runtime_contract_digest: sha256("retired contract digest") };
 };
-/** The package an upgrade leaves, as the transport is given it: the two digests the host names it by, and no
- * protocol version. The host never reads one, so a record that lacks it is no less an upgrade's starting point. */
-const leftPackage = { artifactDigest: olderIdentity.artifactDigest, deviceSha256: olderIdentity.deviceSha256 };
+/** The bundled package as an upgrade hands it to the transport: the whole verified artifact, not two digests. */
+const bundledArtifact = () => ({ digest: rustDigest, deviceSha256: rustDeviceSha256, minimumGlibc: "2.28", devicePath: "bin/anywhere-device" });
 
 function seed({ deviceId = randomBytes(9).toString("base64url"), port = 8443, ca = caPem, config = rust(),
   type = "http", enabled = 1, host = "127.0.0.1", scheme = "https" }: {
@@ -581,8 +583,9 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       expect(reply.body).toEqual({ ...device, started: true });
       expect(reply.headers["cache-control"]).toBe("no-store");
       await vi.waitFor(() => expect(sshSockets.size).toBe(0));
-      expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({
-        digest: rustDigest, deviceSha256: rustDeviceSha256, minimumGlibc: "2.28" }), {
+      // The record carries the archive digest alone, so it has no pair of digests to name the package with:
+      // the start is given the well-shaped placeholder instead, and the device's own record says what runs.
+      expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), {
         deviceId, root: installationRoot, endpointHost: "127.0.0.1", port, caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
       }, credential());
       expect(startedInstance).toEqual(expect.any(String));
@@ -627,7 +630,9 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         .expect(({ body }) => expect(body.code).toBe("HTTPS_START_CONFIRMATION_EXPIRED"));
       await start(device.id, checked.body.confirmation_id, connectionId, aliceToken, password, "stop")
         .expect(200).expect({ ...device, stopped: true }).expect("Cache-Control", "no-store");
-      expect(state.rustStop).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), {
+      // The record carries the archive digest alone, so it has no pair of digests to name the package with:
+      // the stop is given the well-shaped placeholder instead. Nothing else of the bundled artifact is sent.
+      expect(state.rustStop).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), {
         deviceId: device.device_id, root: installationRoot, endpointHost: "127.0.0.1", port: 8443,
         caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
       });
@@ -669,7 +674,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         .expect(200).expect({ ...device, uninstalled: true,
           removed: { packages: 1, privateDirectory: true } });
       // The device's own binary did the work, addressed by the same verified target a stop would use.
-      expect(state.rustUninstall).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), {
+      expect(state.rustUninstall).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), {
         deviceId: device.device_id, root: installationRoot, endpointHost: "127.0.0.1", port: 8443,
         caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
       });
@@ -703,14 +708,16 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       return rustProof(deviceId, await runtimeInstanceId(port));
     });
     await start(id, (await check(id).expect(200)).body.confirmation_id).expect(200);
-    expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), target,
+    expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { digest: rustDigest, deviceSha256: rustDeviceSha256 }, target,
       credential());
     await stopRuntime();
     state.rustUpgrade.mockResolvedValue({ running: false });
     const confirmed = await check(id, { action: "upgrade" }).expect(200);
     await start(id, confirmed.body.confirmation_id, connectionId, aliceToken, password, "upgrade").expect(200);
-    expect(state.rustUpgrade).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest }), target,
-      { artifactDigest: rustDigest, deviceSha256: rustDeviceSha256 }, credential());
+    // An upgrade installs the bundled package: the transport is handed the whole artifact, and names no
+    // previous package, because the upgrade is one step with nothing to roll back to.
+    expect(state.rustUpgrade).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining(bundledArtifact()), target,
+      credential());
     expect(read(id)).toEqual({ ...before, updated_at: expect.any(String) });
   });
 
@@ -797,17 +804,39 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     expect(read(device.id)).toEqual(original);
   });
 
-  it("a start refuses a package other than the installed one before opening SSH", async () => {
-    const other = seed({ config: { ...rust(), https_runtime_artifact_digest: sha256("another Rust package") } });
+  it("a start is not refused for a package other than the installed one: the device's own record decides what runs", async () => {
+    const otherDigest = sha256("another Rust package");
+    const { deviceId, port } = await stoppedRuntime();
+    const other = seed({ deviceId, port, config: { ...rust(), https_runtime_artifact_digest: otherDigest } });
     const original = read(other.id);
-    await check(other.id).expect(409).expect(({ body, text }) => {
-      expect(body).toMatchObject({ code: "SSH_DEVICE_RUNTIME_ARTIFACT_MISMATCH", retryable: false });
-      expect(body).not.toHaveProperty("confirmation_id");
-      expect(text).not.toContain("another Rust package");
+    // The bundled package differs from the one this record was installed from, and neither the host check nor
+    // the start refuses it: which package runs is read from the device's own record, never from this build.
+    state.rustStart.mockImplementation(async () => {
+      await runRuntime(deviceId, port);
+      return rustProof(deviceId, await runtimeInstanceId(port));
     });
-    await start(other.id, randomUUID(), connectionId, aliceToken, password).expect(409)
-      .expect(({ body }) => expect(body.code).toBe("HTTPS_START_CONFIRMATION_EXPIRED"));
-    assertNoSsh();
+    const checked = await check(other.id).expect(200);
+    expect(checked.body).toMatchObject({ confirmation_id: expect.any(String), host: sshAddress().host, fingerprint, trusted: true });
+    const reply = await start(other.id, checked.body.confirmation_id, connectionId, aliceToken, password).expect(200);
+    expect(reply.body).toEqual({ ...other, started: true });
+    expect(reply.text).not.toContain(password);
+    // The start is dispatched once. The record carries an archive digest but no executable digest, so what
+    // names the package is the well-shaped placeholder — and the other package's digest appears nowhere in what
+    // is sent: the device's own record decides what runs.
+    expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), {
+        deviceId, root: installationRoot, endpointHost: "127.0.0.1", port, caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
+      }, credential());
+    // Everything the route handed the transport besides the SSH client: no bundled artifact, and not the
+    // other package's digest — it is the record's own, and nothing the product sends names a package by it.
+    const [, named, target, secret] = state.rustStart.mock.calls[0]!;
+    expect(JSON.stringify([named, target, secret])).not.toContain(otherDigest);
+    expect(named).toEqual(unnamedPackage());
+    expect(authentications).toEqual(["password"]);
+    expect(commands).toEqual([]);
+    expect(state.rustStop).not.toHaveBeenCalled();
+    expect(state.rustUpgrade).not.toHaveBeenCalled();
+    expect(state.rustUpload).not.toHaveBeenCalled();
+    // A start changes the running state, never the record.
     expect(read(other.id)).toEqual(original);
   });
 
@@ -823,28 +852,47 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     assertNoSsh();
   });
 
-  it("refuses a build without the Rust Device package by name, before SSH", async () => {
-    const { id } = seed();
+  it("a build without the Rust Device package still starts, and refuses only an upgrade by name, before SSH", async () => {
+    const { deviceId, port } = await stoppedRuntime();
+    const { id } = seed({ deviceId, port, config: rust(true) });
+    const original = read(id);
+    state.rustStart.mockImplementation(async () => {
+      await runRuntime(deviceId, port);
+      return rustProof(deviceId, await runtimeInstanceId(port));
+    });
     await closeSshDeviceHost();
     configureSshDeviceHost({});
     try {
-      await check(id).expect(503).expect(({ body }) => {
+      // A start runs the package the device's own record names, so a host that carries none is no reason to
+      // refuse it: the host is confirmed, and the start succeeds as it would with the package present.
+      const checked = await check(id).expect(200);
+      expect(checked.body).toMatchObject({ confirmation_id: expect.any(String), trusted: true });
+      const reply = await start(id, checked.body.confirmation_id).expect(200);
+      expect(reply.body).toEqual({ id, device_id: deviceId, started: true });
+      expect(reply.text).not.toContain(password);
+      expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), expect.any(Object), credential());
+      expect(authentications).toEqual(["password"]);
+      // Only an upgrade installs the bundled package, so only it is refused when there is none — by name,
+      // with no confirmation issued and no second SSH session.
+      await check(id, { action: "upgrade" }).expect(503).expect(({ body }) => {
         expect(body).toMatchObject({ code: "SSH_DEVICE_ARTIFACT_UNAVAILABLE", retryable: false });
         expect(body).not.toHaveProperty("confirmation_id");
       });
-      assertNoSsh();
+      expect(sshConnections).toBe(1);
+      expect(state.rustUpgrade).not.toHaveBeenCalled();
+      expect(state.rustUpload).not.toHaveBeenCalled();
+      expect(commands).toEqual([]);
+      expect(read(id)).toEqual(original);
     } finally { await closeSshDeviceHost(); configureHost(); }
   });
 
-  it("rejects invalid Rust declarations and damaged manual installation settings", async () => {
-    // Each of these names an installation no management script could find: a package digest that is not a
-    // digest, an implementation that is not the Rust one, or an install location the installer would refuse.
-    // None of it can be mended on the host, so each is refused before SSH, by the one code that says the
-    // record is damaged and the Runtime has to be installed again.
+  it("rejects a record whose install location cannot be read, before SSH", async () => {
+    // The install location is where every management script on the device starts, so an installation whose
+    // record cannot name one is not an installation any action could recognise — whether the location is
+    // missing, is not the canonical absolute path the installer writes, or comes with a boot setting that is
+    // not a boolean. None of it can be mended on the host, so each is refused before SSH, by the one code
+    // that says the record is damaged and the Runtime has to be installed again.
     for (const override of [
-      { https_runtime_artifact_digest: undefined }, { https_runtime_implementation: undefined },
-      { https_runtime_implementation: "node" }, { https_runtime_artifact_digest: rustDigest.toUpperCase() },
-      { https_runtime_artifact_digest: "abc" }, { https_runtime_artifact_digest: `${rustDigest}:` },
       { https_install_root: "~/not-resolved" }, { https_install_root: `${installationRoot}/../other` }, { https_autostart: "false" },
     ]) {
       const config = { ...rust(), ...override };
@@ -854,6 +902,25 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     }
     const { id } = seed({ config: { ...systemd(), https_runtime_implementation: "rust", https_runtime_artifact_digest: rustDigest } });
     await check(id).expect(409).expect(({ body }) => expect(body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED"));
+    assertNoSsh();
+  });
+
+  it("is not refused for a Rust declaration whose package facts are malformed: no action is judged by them", async () => {
+    // The package a management script runs is read from the device's own record, never from what this product
+    // saved about it. So a package digest that is missing or is not a digest, and an implementation that is
+    // missing or is not the Rust one, cost no action its host check: each is managed like any other record.
+    for (const override of [
+      { https_runtime_artifact_digest: undefined }, { https_runtime_implementation: undefined },
+      { https_runtime_implementation: "node" }, { https_runtime_artifact_digest: rustDigest.toUpperCase() },
+      { https_runtime_artifact_digest: "abc" }, { https_runtime_artifact_digest: `${rustDigest}:` },
+    ]) {
+      const config = { ...rust(), ...override };
+      const { id } = seed({ config });
+      for (const action of [undefined, "stop", "upgrade"] as const) {
+        const { body } = await check(id, action ? { action } : {}).expect(200);
+        expect(body).toMatchObject({ confirmation_id: expect.any(String), trusted: true });
+      }
+    }
     assertNoSsh();
   });
 
@@ -914,10 +981,13 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       const reply = await start(device.id, (await check(device.id, { action: "upgrade" }).expect(200)).body.confirmation_id,
         connectionId, aliceToken, password, "upgrade").expect(409);
       expect(reply.body).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", retryable: false });
-      const [client, artifact, , previous, secret] = state.rustUpgrade.mock.calls[0]!;
+      // An upgrade is one step: the transport is given the package it installs and the target, and no
+      // previous package, because nothing is switched away from and nothing is rolled back.
+      const call = state.rustUpgrade.mock.calls[0]!;
+      expect(call).toHaveLength(4);
+      const [client, artifact, , secret] = call;
       expect(state.rustUpload.mock.calls[0]![0]).toBe(client);
       expect(artifact).toMatchObject({ digest: rustDigest, deviceSha256: rustDeviceSha256 });
-      expect(previous).toEqual(leftPackage);
       expect(secret).toEqual({ token: runtimeToken, caPem });
       expect(JSON.stringify(secret)).not.toContain(password);
       // The record still names the old package: nothing was saved for an upgrade that did not confirm.
@@ -975,7 +1045,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
     }, 30_000);
   });
 
-  describe("Rust HTTPS upgrade preserves the old identity until the outcome is verified", () => {
+  describe("Rust HTTPS upgrade saves the bundled identity only once the upgrade has succeeded", () => {
     const checkUpgrade = (id: string) => check(id, { action: "upgrade" }).expect(200);
     const upgrade = (id: string, confirmation: string) => start(id, confirmation, connectionId, aliceToken, password, "upgrade");
 
@@ -987,21 +1057,41 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       expect(originalConfig).toMatchObject({ https_runtime_artifact_digest: olderIdentity.artifactDigest,
         https_runtime_device_sha256: olderIdentity.deviceSha256, https_runtime_protocol_version: olderIdentity.protocolVersion });
       state.db.exec("CREATE TRIGGER preserve_headers BEFORE UPDATE OF headers ON devices BEGIN SELECT RAISE(ABORT, 'headers are read-only'); END");
-      state.rustUpgrade.mockResolvedValue({ running: false });
+      // Held inside the transport call, so the row can be read while the upgrade is still being carried out.
+      const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+      state.rustUpgrade.mockImplementation(async () => {
+        entered.resolve(); await released.promise;
+        return { running: false };
+      });
       const probe = vi.spyOn(AnywhereClient.prototype, "probeDevice");
       try {
         const checked = await checkUpgrade(device.id);
-        const reply = await upgrade(device.id, checked.body.confirmation_id).expect(200);
+        const submitted = upgrade(device.id, checked.body.confirmation_id).expect(200).then(result => { released.resolve(); return result; });
+        await entered.promise;
+        let whileRunning: ReturnType<typeof read> | undefined, dispatched: number[] | undefined;
+        try {
+          // The package has been uploaded and the management command sent, and the row is still exactly as it
+          // was: nothing is written for an upgrade until its outcome is known. Both are read here and asserted
+          // below, so the request is awaited even when this reading is not what it should be.
+          dispatched = [state.rustUpload.mock.calls.length, state.rustUpgrade.mock.calls.length];
+          whileRunning = read(device.id);
+        } finally { released.resolve(); }
+        const reply = await submitted;
+        expect(dispatched).toEqual([1, 1]);
+        expect(whileRunning).toEqual(original);
         expect(reply.body).toEqual({ ...device, updated: true, running: false });
         expect(reply.headers["cache-control"]).toBe("no-store");
         expect(state.rustUpload).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ digest: rustDigest, deviceSha256: rustDeviceSha256 }));
         expect(state.rustUpgrade).toHaveBeenCalledOnce();
-        const [client, artifact, target, previous] = state.rustUpgrade.mock.calls[0];
+        // After success the record names the package that was installed — its two digests and the protocol
+        // version this build paired it with — and nothing else about the device changes.
+        const call = state.rustUpgrade.mock.calls[0];
+        // An upgrade is one step: the package it installs, the target and the credential, and no previous one.
+        expect(call).toHaveLength(4);
+        const [client, artifact, target] = call!;
         expect(state.rustUpload.mock.calls[0][0]).toBe(client);
         expect(artifact).toMatchObject({ digest: rustDigest, deviceSha256: rustDeviceSha256 });
         expect(target).toMatchObject({ deviceId, root: installationRoot, endpointHost: "127.0.0.1", port, caSha256: rustCaSha256(), tokenSha256: tokenSha256() });
-        expect(previous).toEqual(leftPackage);
-        expect(JSON.stringify(previous)).not.toContain(runtimeToken);
         expect(savedConfig(device.id)).toEqual({ ...originalConfig, ...bundled() });
         expect(read(device.id)).toMatchObject({ headers: original.headers, base_url: original.base_url, enabled: original.enabled });
         expect(read(device.id).updated_at).not.toBe(original.updated_at);
@@ -1060,7 +1150,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       expect(authentications).toEqual(["password"]);
     });
 
-    it("keeps the old identity when the Engine verifies the upgrade but the product cannot list the directory", async () => {
+    it("keeps the record unchanged when the Engine verifies the upgrade but the product cannot list the directory", async () => {
       const { deviceId, port } = await stoppedRuntime();
       const device = seed({ deviceId, port, config: { ...rustWithIdentity(false, olderIdentity),
         root_path: path.join(deviceRoot, "missing-workspace") } });
@@ -1093,20 +1183,52 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       expect(authentications).toEqual(["password"]);
     });
 
-    it("refuses an upgrade whose saved package identity is missing, by name and before any SSH session", async () => {
+    it("upgrades a Runtime whose saved record has no executable digest, and the record afterwards is the bundled identity", async () => {
       const device = seed();
       const original = read(device.id);
       expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_device_sha256");
-      // The host's upgrade switches between two named packages and rolls back to the first. Without the digests of
-      // the package being left there is nothing to name, so the refusal says what is wrong and what to do — the
-      // record is damaged and this Runtime must be installed again — instead of the generic management refusal.
-      const rejected = await check(device.id, { action: "upgrade" }).expect(409);
-      expect(rejected.body).toMatchObject({ code: "HTTPS_UPGRADE_RECORD_DAMAGED", retryable: false });
-      expect(rejected.body.error).toMatch(/install/i);
-      expect(rejected.body).not.toHaveProperty("confirmation_id");
-      await upgrade(device.id, randomUUID()).expect(409).expect(({ body }) => expect(body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED"));
+      const originalConfig = savedConfig(device.id);
+      // An upgrade is one step that installs the bundled package. It names no package being left, so a record
+      // that never had the executable digest is no reason to refuse it, and none is invented to let it through.
+      state.rustUpgrade.mockResolvedValue({ running: false });
+      const probe = vi.spyOn(AnywhereClient.prototype, "probeDevice");
+      try {
+        const checked = await checkUpgrade(device.id);
+        expect(checked.body).toMatchObject({ confirmation_id: expect.any(String), trusted: true });
+        const reply = await upgrade(device.id, checked.body.confirmation_id).expect(200);
+        expect(reply.body).toEqual({ ...device, updated: true, running: false });
+        const call = state.rustUpgrade.mock.calls[0]!;
+        expect(call).toHaveLength(4);
+        expect(call[1]).toMatchObject(bundledArtifact());
+        expect(state.rustUpload).toHaveBeenCalledOnce();
+        // The record afterwards is the bundled package: both digests it was installed from, and the protocol
+        // version this build paired it with — none of which the record had before.
+        expect(savedConfig(device.id)).toEqual({ ...originalConfig, ...bundled() });
+        expect(read(device.id)).toMatchObject({ headers: original.headers, base_url: original.base_url, enabled: original.enabled });
+        expect(read(device.id).updated_at).not.toBe(original.updated_at);
+        expect(authentications).toEqual(["password"]);
+        expect(commands).toEqual([]);
+        expect(state.rustStart).not.toHaveBeenCalled();
+        expect(state.rustStop).not.toHaveBeenCalled();
+        expect(probe).not.toHaveBeenCalled();
+        for (const secret of [runtimeToken, rustDigest, rustDeviceSha256]) expect(reply.text).not.toContain(secret);
+      } finally { probe.mockRestore(); }
+    });
+
+    it("confirms every action for a record that carries the archive digest alone, without inventing an executable digest for it", async () => {
+      // The oldest Rust records were written before the installer recorded the executable digest. That absence
+      // costs no action its host check — not the upgrade's either, because no action names a package by it.
+      const device = seed({ config: rust() });
+      expect(savedConfig(device.id)).toHaveProperty("https_runtime_artifact_digest", rustDigest);
+      expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_device_sha256");
+      expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_protocol_version");
+      for (const action of [undefined, "stop", "uninstall", "upgrade"] as const) {
+        const { body } = await check(device.id, action ? { action } : {}).expect(200);
+        expect(body).toMatchObject({ confirmation_id: expect.any(String), trusted: true });
+      }
+      // Nothing is written and nothing is dispatched by a host check, and the record is as it was.
       assertNoSsh();
-      expect(read(device.id)).toEqual(original);
+      expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_device_sha256");
     });
 
     describe("an installation record written before Runtimes were paired by protocol version", () => {
@@ -1123,12 +1245,10 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         const reply = await upgrade(device.id, checked.body.confirmation_id).expect(200);
         expect(reply.body).toEqual({ ...device, updated: true, running: false });
         expect(state.rustUpgrade).toHaveBeenCalledOnce();
-        // The transport is given the two digests the host switches between, and no invented protocol version:
-        // the record never had one, and the new package's own version is what gets written.
-        const previous = state.rustUpgrade.mock.calls[0][3];
-        // Exactly what a record that carries a protocol version hands over: the one the legacy record lacks
-        // made no difference to the host, so it makes none here.
-        expect(previous).toEqual(leftPackage);
+        // An upgrade is one step: the transport is given the bundled package and no previous one, and no
+        // protocol version is invented for the record — the new package's own version is what gets written.
+        expect(state.rustUpgrade.mock.calls[0]).toHaveLength(4);
+        expect(state.rustUpgrade.mock.calls[0]![1]).toMatchObject(bundledArtifact());
         const after = savedConfig(device.id);
         expect(after).toMatchObject({ ...bundled(), https_autostart: true });
         expect(authentications).toEqual(["password"]);
@@ -1158,7 +1278,7 @@ describe("Rust HTTPS management through the Rust CLI", () => {
       });
     });
 
-    describe("a Rust installation record whose package digests cannot be read", () => {
+    describe("a Rust installation record whose package facts cannot be read", () => {
       const damaged = [
         ["a truncated executable digest", { https_runtime_device_sha256: "abc" }],
         ["an uppercase executable digest", { https_runtime_device_sha256: olderIdentity.deviceSha256.toUpperCase() }],
@@ -1169,73 +1289,158 @@ describe("Rust HTTPS management through the Rust CLI", () => {
         ["a fractional protocol version", { https_runtime_protocol_version: 1.5 }],
         ["a protocol version that is not a number", { https_runtime_protocol_version: "3" }],
       ] as const;
+      /** Every action a damaged record used to be refused for, with what a carried-out one replies. */
+      const actions = [
+        ["a start", undefined, { started: true }],
+        ["a stop", "stop", { stopped: true }],
+        ["an uninstall", "uninstall", { uninstalled: true, removed: { packages: 1, privateDirectory: true } }],
+        ["an upgrade", "upgrade", { updated: true, running: false }],
+      ] as const;
+      const damagedConfig = (override: Record<string, unknown>) =>
+        ({ ...rustWithIdentity(false, olderIdentity), ...override } as Record<string, unknown>);
 
-      it.each(damaged)("refuses to start or upgrade a Runtime whose record has %s before any SSH session, and says it must be installed again", async (_damage, override) => {
-        const device = seed({ config: { ...rustWithIdentity(false, olderIdentity), ...override } as Record<string, unknown> });
+      // A value the installer would not have written no longer names a package that cannot be managed. Which
+      // package a management script runs is read from the device's own record, so no action is refused for what
+      // this product saved about the package, and nothing says the Runtime must be installed again. Each row
+      // seeds a fresh record — with a live Runtime behind a start, because the route must reach what it
+      // started before it answers — and carries out its one action end to end.
+      it.each(damaged.flatMap(([damage, override]) => actions.map(([what, action, answered]) =>
+        [what, damage, action, answered, override] as const)))("carries out %s on a record with %s, without refusing it first", async (_what, _damage, action, answered, override) => {
+        // Every row gets a Runtime, so a row's costs do not depend on which action it draws.
+        const { deviceId, port } = await stoppedRuntime();
+        const device = seed({ deviceId, port, config: damagedConfig(override) });
         const original = read(device.id);
-        for (const action of [undefined, "upgrade"] as const) {
-          // A value the installer wrote that is not a digest names a package that does not exist. The answer is
-          // the same one for both, and it is given before SSH: the host cannot change what is saved here.
-          const refused = await check(device.id, action ? { action } : {}).expect(409);
-          expect(refused.body).toMatchObject({ code: "HTTPS_UPGRADE_RECORD_DAMAGED", retryable: false });
-          expect(refused.body.error).toMatch(/install/i);
-          expect(refused.body).not.toHaveProperty("confirmation_id");
-          await start(device.id, randomUUID(), connectionId, aliceToken, password, action).expect(409)
-            .expect(({ body }) => expect(body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED"));
+        state.rustStart.mockImplementation(async () => {
+          await runRuntime(deviceId, port);
+          return rustProof(deviceId, await runtimeInstanceId(port));
+        });
+        state.rustStop.mockResolvedValue(undefined);
+        state.rustUninstall.mockResolvedValue({ packages: 1, privateDirectory: true });
+        state.rustUpgrade.mockResolvedValue({ running: false });
+        const checked = await check(device.id, action ? { action } : {}).expect(200).expect(({ body }) => {
+          expect(body).toMatchObject({ confirmation_id: expect.any(String), trusted: true });
+        });
+        const reply = await start(device.id, checked.body.confirmation_id, connectionId, aliceToken, password, action)
+          .expect(200).expect({ ...device, ...answered });
+        expect(reply.text).not.toMatch(/must be installed again/i);
+        expect(authentications).toEqual(["password"]);
+        expect(commands).toEqual([]);
+        // Exactly one management command was sent — the one this action is carried out by — and nothing else.
+        const dispatched = { start: state.rustStart, stop: state.rustStop, uninstall: state.rustUninstall, upgrade: state.rustUpgrade };
+        for (const [name, mock] of Object.entries(dispatched)) {
+          expect(mock.mock.calls.length, `${name} dispatches`).toBe(name === (action ?? "start") ? 1 : 0);
         }
-        assertNoSsh();
-        expect(read(device.id)).toEqual(original);
-      });
-
-      it("refuses an upgrade whose record has no executable digest before SSH, without inventing a value for it", async () => {
-        const device = seed({ config: { ...rustWithIdentity(false, olderIdentity), https_runtime_device_sha256: undefined } as Record<string, unknown> });
-        const original = read(device.id);
-        expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_device_sha256");
-        // Absent is a record from before the installer recorded the executable digest, not a malformed one:
-        // the other actions still run this Runtime. The upgrade is the one action that must name the package
-        // being left, so it alone is refused, and no digest is made up to let it through.
-        const refused = await check(device.id, { action: "upgrade" }).expect(409);
-        expect(refused.body).toMatchObject({ code: "HTTPS_UPGRADE_RECORD_DAMAGED", retryable: false });
-        expect(refused.body).not.toHaveProperty("confirmation_id");
-        await upgrade(device.id, randomUUID()).expect(409).expect(({ body }) => expect(body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED"));
-        assertNoSsh();
-        expect(read(device.id)).toEqual(original);
-      });
-
-      it("and lets that same record start, stop and uninstall", async () => {
-        // The oldest Rust records carry the archive digest alone. Those actions run the package this build
-        // carries or the device's own binary and never name the one being left, so the absent digest costs
-        // them nothing; it costs the upgrade everything, as the refusal at the end shows. The archive is the
-        // one this build carries, so a start is not refused for the package mismatch that rule exists for.
-        const device = seed({ config: rust() });
-        expect(savedConfig(device.id)).not.toHaveProperty("https_runtime_device_sha256");
-        for (const action of ["stop", "uninstall"] as const) {
-          expect((await check(device.id, { action }).expect(200)).body.confirmation_id).toBeTruthy();
-        }
-        expect((await check(device.id).expect(200)).body.confirmation_id).toBeTruthy();
-        expect((await check(device.id, { action: "upgrade" }).expect(409)).body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED");
-        assertNoSsh();
-      });
-
-      it.each([["a damaged executable digest", { https_runtime_device_sha256: "abc" }],
-        ["a damaged archive digest", { https_runtime_artifact_digest: `${rustDigest}:` }]] as const)(
-        "uninstalls a Runtime whose record has %s, so that installing it again is possible", async (_damage, override) => {
-          // The refusal above tells the user to uninstall and install again. That advice is only honest if the
-          // uninstall is available for the very record that was refused, so it is carried out here end to end.
-          const device = seed({ config: { ...rustWithIdentity(false, olderIdentity), ...override } as Record<string, unknown> });
-          expect((await check(device.id, { action: "upgrade" }).expect(409)).body.code).toBe("HTTPS_UPGRADE_RECORD_DAMAGED");
-          state.rustUninstall.mockResolvedValue({ packages: 1, privateDirectory: true });
-          const confirmed = await check(device.id, { action: "uninstall" }).expect(200);
-          const reply = await start(device.id, confirmed.body.confirmation_id, connectionId, aliceToken, password, "uninstall").expect(200);
-          expect(reply.body).toEqual({ ...device, uninstalled: true, removed: { packages: 1, privateDirectory: true } });
-          expect(state.rustUninstall).toHaveBeenCalledOnce();
-          expect(authentications).toEqual(["password"]);
-          // The installation facts are gone and the SSH address stays, so the card can offer a reinstall.
+        if (action === "upgrade") {
+          // An upgrade installs the bundled package, and what it leaves is the bundled identity whatever the
+          // record carried before.
+          expect(savedConfig(device.id)).toMatchObject(bundled());
+          expect(read(device.id).updated_at).not.toBe(original.updated_at);
+        } else if (action === "uninstall") {
+          // An uninstall takes the Rust declaration off the record; the SSH address stays for a reinstall.
           const after = savedConfig(device.id);
-          expect(after).not.toHaveProperty("https_installed");
           expect(after).not.toHaveProperty("https_runtime_implementation");
           expect(after.https_install_ssh).toEqual(pinnedSsh());
+        } else {
+          // A start and a stop change the running state, never the record: it stays as it was, damaged and all.
+          expect(read(device.id)).toEqual(original);
+        }
+      });
+
+      it("names a stop and an uninstall on such a record by the placeholder digests, which nothing compares", async () => {
+        // The record has no digests it can hand over, and none is made up from the malformed value: the package
+        // is named by a well-shaped placeholder, and the device still reads its own record for what to run.
+        for (const [override, mock, action] of [
+          [{ https_runtime_device_sha256: "abc" }, state.rustStop, "stop"],
+          [{ https_runtime_artifact_digest: null }, state.rustUninstall, "uninstall"],
+        ] as const) {
+          const device = seed({ config: damagedConfig(override) });
+          state.rustStop.mockResolvedValue(undefined);
+          state.rustUninstall.mockResolvedValue({ packages: 1, privateDirectory: true });
+          const confirmed = (await check(device.id, { action }).expect(200)).body.confirmation_id;
+          await start(device.id, confirmed, connectionId, aliceToken, password, action).expect(200);
+          expect(mock).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), {
+            deviceId: device.device_id, root: installationRoot, endpointHost: "127.0.0.1", port: 8443,
+            caSha256: rustCaSha256(), tokenSha256: tokenSha256(),
+          });
+        }
+      });
+
+      it("starts and stops such a Runtime, naming the package by the placeholder, and leaves the record as it was", async () => {
+        // The record has no digests it can hand over, and none is made up from the malformed values: the start
+        // and the stop are given the well-shaped placeholder, while the device reads its own record for what
+        // to run. A start and a stop change the running state, never the record: the malformed values stay.
+        const { deviceId, port } = await stoppedRuntime();
+        const device = seed({ deviceId, port, config: damagedConfig({ https_runtime_artifact_digest: `${rustDigest}:`,
+          https_runtime_protocol_version: "3" }) });
+        const original = read(device.id);
+        state.rustStart.mockImplementation(async () => {
+          await runRuntime(deviceId, port);
+          return rustProof(deviceId, await runtimeInstanceId(port));
         });
+        state.rustStop.mockResolvedValue(undefined);
+        const target = { deviceId, root: installationRoot, endpointHost: "127.0.0.1", port, caSha256: rustCaSha256(), tokenSha256: tokenSha256() };
+        await start(device.id, (await check(device.id).expect(200)).body.confirmation_id).expect(200).expect({ ...device, started: true });
+        expect(state.rustStart).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), target, credential());
+        await start(device.id, (await check(device.id, { action: "stop" }).expect(200)).body.confirmation_id,
+          connectionId, aliceToken, password, "stop").expect(200).expect({ ...device, stopped: true });
+        expect(state.rustStop).toHaveBeenCalledExactlyOnceWith(expect.any(Object), unnamedPackage(), target);
+        expect(read(device.id)).toEqual(original);
+        expect(authentications).toEqual(["password", "password"]);
+        expect(commands).toEqual([]);
+      });
+
+      it("records the bundled identity after upgrading such a record, replacing the malformed values", async () => {
+        const device = seed({ config: damagedConfig({ https_runtime_artifact_digest: `${rustDigest}:`, https_runtime_device_sha256: null,
+          https_runtime_protocol_version: "3" }) });
+        const original = read(device.id), originalConfig = savedConfig(device.id);
+        expect(originalConfig).toMatchObject({ https_runtime_artifact_digest: `${rustDigest}:`, https_runtime_device_sha256: null,
+          https_runtime_protocol_version: "3" });
+        state.rustUpgrade.mockResolvedValue({ running: false });
+        const confirmed = (await check(device.id, { action: "upgrade" }).expect(200)).body.confirmation_id;
+        await upgrade(device.id, confirmed).expect(200).expect({ ...device, updated: true, running: false });
+        expect(state.rustUpload).toHaveBeenCalledOnce();
+        const call = state.rustUpgrade.mock.calls[0]!;
+        // An upgrade is one step: it is handed the whole bundled package, the target and the credential, and
+        // no previous package — there is nothing to name as being left.
+        expect(call).toHaveLength(4);
+        expect(call[1]).toMatchObject(bundledArtifact());
+        // What it leaves is the bundled identity, exactly as for any other record.
+        expect(savedConfig(device.id)).toEqual({ ...originalConfig, ...bundled() });
+        expect(read(device.id)).toMatchObject({ headers: original.headers, base_url: original.base_url, enabled: original.enabled });
+        expect(read(device.id).updated_at).not.toBe(original.updated_at);
+        expect(authentications).toEqual(["password"]);
+        expect(commands).toEqual([]);
+      });
+
+      it("keeps such a record as it was when the upgrade does not succeed", async () => {
+        const device = seed({ config: damagedConfig({ https_runtime_artifact_digest: `${rustDigest}:` }) });
+        const original = read(device.id);
+        state.rustUpgrade.mockRejectedValueOnce(Object.assign(new Error("fixture: the upgraded Runtime did not confirm"), {
+          code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED" }));
+        const confirmed = (await check(device.id, { action: "upgrade" }).expect(200)).body.confirmation_id;
+        await upgrade(device.id, confirmed).expect(409).expect(({ body }) => {
+          expect(body).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", retryable: false });
+        });
+        expect(state.rustUpgrade).toHaveBeenCalledOnce();
+        expect(read(device.id)).toEqual(original);
+      });
+
+      it("uninstalls a Runtime whose record has damaged package facts, so that installing it again is possible", async () => {
+        const device = seed({ config: damagedConfig({ https_runtime_device_sha256: "abc", https_runtime_artifact_digest: `${rustDigest}:` }) });
+        state.rustUninstall.mockResolvedValue({ packages: 1, privateDirectory: true });
+        const confirmed = await check(device.id, { action: "uninstall" }).expect(200);
+        const reply = await start(device.id, confirmed.body.confirmation_id, connectionId, aliceToken, password, "uninstall").expect(200);
+        expect(reply.body).toEqual({ ...device, uninstalled: true, removed: { packages: 1, privateDirectory: true } });
+        expect(state.rustUninstall).toHaveBeenCalledOnce();
+        expect(authentications).toEqual(["password"]);
+        // The installation facts are gone and the SSH address stays, so the card can offer a reinstall.
+        const after = savedConfig(device.id);
+        for (const gone of ["https_installed", "https_runtime_implementation", "https_runtime_artifact_digest",
+            "https_runtime_device_sha256", "https_runtime_protocol_version"]) expect(after).not.toHaveProperty(gone);
+        expect(after.https_install_ssh).toEqual(pinnedSsh());
+        // Once uninstalled, the row is no longer a Rust installation and is not managed again until reinstalled.
+        await check(device.id, { action: "upgrade" }).expect(409).expect(({ body }) => expect(body.code).toBe("HTTPS_START_UNSUPPORTED"));
+      });
     });
 
     it.each(["archive", "executable only"] as const)("refuses a change to the bundled %s after host confirmation, before SSH", async change => {

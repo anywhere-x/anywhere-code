@@ -196,22 +196,16 @@ export interface RustManualUninstallOutcome {
   privateDirectory: boolean;
 }
 
-/** The two digests that name a Device package on the host. Every management script checks both. */
-interface RustDeviceArtifactLike {
+/**
+ * The two digests a management script takes as its last two arguments. The scripts check them for shape and
+ * do nothing else with them: the package each one runs is read from the device's own record. Only the
+ * upload reads the archive, so only it requires `archive`.
+ */
+export interface RustDeviceArtifactLike {
   digest: string;
   deviceSha256: string;
   /** Where the archive is, locally. Only the upload reads it. */
   archive?: string;
-}
-
-/**
- * The package an upgrade leaves, by the two digests every management script names it with. That is all the
- * host is told about it, so that is all this carries: the protocol version of the package being left was
- * never sent and never read here, and an installation from before Runtimes were paired has none to give.
- */
-export interface RustManualPreviousArtifact {
-  artifactDigest: string;
-  deviceSha256: string;
 }
 
 export type RustManualUpgradeReceipt = { running: false } | { running: true; proof: RustManualRuntimeProof };
@@ -278,8 +272,6 @@ const renewTimeoutMs = startTimeoutMs;
  * less than this left is renewed before the Runtime is started; one with more is left alone.
  */
 const renewWithinMs = 30 * 24 * 60 * 60 * 1000;
-/** The stage `status` names an unfinished renewal by. Every other residue is an upgrade's, and not a start's to settle. */
-const renewedStage = "renewed";
 
 const uploadTimeoutMs = 120_000;
 
@@ -445,9 +437,8 @@ function startFailure(reply: RemoteScriptReply): never {
  * renews it: there is no timer, by design. So this is the trigger — every time the product starts a Runtime it
  * first reads the leaf's end from `status`, and when less than `renewWithinMs` is left it renews the leaf
  * before it starts. A Runtime that is started at all is therefore never left to run out of its certificate.
- * The renewal is the upgrade's transaction, step for step: the host switches, the product's own probe
- * decides, and the backup is committed or put back — never both skipped, never reported on an unanswered
- * request.
+ * The renewal is one step: the host publishes the new leaf and restarts the listener on it, and the
+ * product's own confirmation of that listener is the start's proof.
  */
 export async function startRuntime(run: RemoteScriptRunner, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget,
   credential: RustManualRuntimeCredential): Promise<RustManualRuntimeProof> {
@@ -462,9 +453,7 @@ export async function startRuntime(run: RemoteScriptRunner, artifact: RustDevice
   const status = await run({ name: "status", args: [root, artifact.digest, artifact.deviceSha256], stdin: payload,
     timeoutMs: startTimeoutMs, ...(checked.acceptRootRisk ? { acceptRootRisk: true } : {}) });
   const state = readStatus(status);
-  // An unfinished renewal is settled first, so that it is this request's own renewal — and not a leftover —
-  // that the decision below is about. What the settling leaves on the disk is the latest fact about the leaf.
-  const leaf = state?.residueStage === renewedStage ? await settleRenewal(run, checked, secret, artifact, state, root, payload) : state;
+  const leaf = state;
   // A leaf whose end cannot be read is not renewed. That is a decision, not an oversight: whether it needs
   // renewing cannot be known, and guessing either way is wrong — renewing a leaf that did not need it
   // restarts a healthy Runtime for nothing, and refusing the start strands one that is fine. So the start
@@ -528,13 +517,13 @@ interface LeafState {
  * `status`'s one JSON line, reduced to the leaf. A status the product could not read is no evidence of
  * anything: it returns undefined and the start that follows is answered by the host's own refusal.
  */
-function readStatus(reply: RemoteScriptReply): (LeafState & { readonly residueStage: unknown; readonly running: unknown }) | undefined {
+function readStatus(reply: RemoteScriptReply): LeafState | undefined {
   if (reply.status !== 0) return undefined;
   try {
     const value = JSON.parse(reply.stdout) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-    const { leafSha256, leafNotAfter, residue, residueStage, running } = value as Record<string, unknown>;
-    return { leafSha256, leafNotAfter, residueStage: residue === true ? residueStage : undefined, running };
+    const { leafSha256, leafNotAfter } = value as Record<string, unknown>;
+    return { leafSha256, leafNotAfter };
   } catch { return undefined; }
 }
 
@@ -565,35 +554,27 @@ function leafNearItsEnd(notAfter: unknown): boolean {
   return end !== undefined && end - Date.now() < renewWithinMs;
 }
 
-/** A refusal of the renewal transaction: the host's own code when it gave one, the vocabulary of a start when it did not. */
+/** A refusal of the renewal: the host's own code when it gave one, the vocabulary of a start when it did not. */
 function renewFailure(reply: RemoteScriptReply): never {
   // The session ended, or the host could not say the listener is up: whether it is running is exactly what
   // the product cannot know. Never a retryable failure, which would invite a second operation against a
-  // listener that may well be running. The next start settles whatever residue this left.
+  // listener that may well be running.
   if (reply.status === undefined || reply.status === 44 || reply.status === 60) return startUnconfirmed(reply.diagnosis);
   if (reply.status === 41) return notInstalled();
-  if (reply.status === 54) return recoveryRequired(reply.diagnosis);
   return setupFailure(reply.status, reply.diagnosis);
 }
 
-/** An unfinished operation's private backup is still on the host and nothing else may step into the middle. */
-function recoveryRequired(diagnosis?: string): never {
-  return sshDeviceError("SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED",
-    "Runtime recovery could not finish. A private recovery directory was retained on the SSH target", 409, false, diagnosis);
-}
-
-/** What `renew` and `renew-rollback` report: the leaf now on the disk, and the listener if one is running. */
+/** What `renew` reports: the leaf now on the disk, and the listener if one is running. */
 type Renewed = { running: false; leafSha256: string; leafNotAfter: unknown } | { running: true; process: StartedProcess; leafNotAfter: unknown };
 
-function readRenewed(stdout: string, renewed: boolean, diagnosis?: string): Renewed {
+function readRenewed(stdout: string, diagnosis?: string): Renewed {
   const invalid = () => startUnconfirmed(diagnosis);
   const value = jsonObject<Record<string, unknown>>(stdout, invalid);
-  // `renewed` says which way the leaf went: true from the renewal, false from the restoration. Anything else
-  // is not a report of either, and a running installation without its process identity is not one either.
-  if (value.renewed !== renewed) return invalid();
+  // Only the renewal's own answer is read here: there is no restoration to tell it from.
+  if (value.renewed !== true) return invalid();
   const keys = Object.keys(value).sort().join(",");
   if (!isDigest(value.leafSha256)) return invalid();
-  // The leaf's end is `notAfter` in these two scripts' reports. (`status` calls the same fact `leafNotAfter`,
+  // The leaf's end is `notAfter` in the renewal's report. (`status` calls the same fact `leafNotAfter`,
   // because there it sits beside `caNotAfter`; here there is only one certificate being spoken of.)
   if (value.running === false && keys === "leafSha256,notAfter,renewed,running") {
     return { running: false, leafSha256: value.leafSha256, leafNotAfter: value.notAfter };
@@ -609,93 +590,31 @@ function readRenewed(stdout: string, renewed: boolean, diagnosis?: string): Rene
 }
 
 /**
- * Settle a renewal that was interrupted between its switch and its commit, if there is one.
+ * Renew the leaf. One step: the host publishes the new leaf and restarts the listener on it when one had
+ * been running; the product confirms the listener that answers, and that confirmation is the start's proof.
  *
- * The same move an upgrade's leftover gets, for the same reason: a leftover is not an error to hand the user.
- * The new leaf is on the disk and the listener, if one is running, presents it. It is confirmed from here,
- * exactly as the interrupted request would have: passing commits, failing rolls back. Only a finishing script
- * that itself fails, or is not answered, is reported.
+ * There is nothing to commit and nothing to put back. The previous leaf is the one that was near its end;
+ * restoring it would restore the problem the renewal exists to fix. So a restart that did not hold is
+ * stopped by the host and reported as a start that did not confirm, and the product's next start renews again.
  *
- * Returns the leaf the settling left on the disk: by the status read when it committed (the status read the
- * new leaf, and the new leaf is what was kept), and by the restoration's own report when it rolled back.
- */
-async function settleRenewal(run: RemoteScriptRunner, target: CheckedTarget, credential: RustManualRuntimeCredential,
-  artifact: RustDeviceArtifactLike, state: LeafState & { readonly residueStage: unknown; readonly running: unknown }, root: string,
-  payload: Record<string, unknown>): Promise<LeafState> {
-  const call = (name: "renew-commit" | "renew-rollback"): RemoteScriptCall =>
-    ({ name, args: [root, artifact.digest, artifact.deviceSha256], stdin: payload, timeoutMs: renewTimeoutMs,
-      ...(target.acceptRootRisk ? { acceptRootRisk: true } : {}) });
-  // The new leaf is confirmed exactly as the interrupted request would have — but only when a listener is
-  // running to confirm: with nothing running there is no handshake to see, and the leaf is put back.
-  if (state.running === true && isDigest(state.leafSha256) && await confirmRuntime(target, state.leafSha256, credential)) {
-    // The interrupted renewal was a good one: finish it.
-    const committed = await run(call("renew-commit"));
-    if (committed.status === 0) return state;
-    return recoveryRequired(committed.diagnosis);
-  }
-  const rolled = await run(call("renew-rollback"));
-  if (rolled.status === undefined) return startUnconfirmed(rolled.diagnosis);
-  if (rolled.status !== 0) return recoveryRequired(rolled.diagnosis);
-  // The previous leaf is back on the disk: its end is what the start that follows decides on. A rollback
-  // that answered without reporting a restoration has not said it is back, so the backup is named instead.
-  let restored: Renewed;
-  try { restored = readRenewed(rolled.stdout, false, rolled.diagnosis); }
-  catch { return recoveryRequired(rolled.diagnosis); }
-  // The restoration restarts the listener when one had been running, so the leaf may be named by its process.
-  return { leafSha256: restored.running ? restored.process.leafSha256 : restored.leafSha256, leafNotAfter: restored.leafNotAfter };
-}
-
-/**
- * Renew the leaf, then confirm from here, then commit or roll back. The upgrade's transaction, on a leaf.
- *
- *   the listener was running → the host restarted it on the new leaf; the product's probe decides, and
- *                       passing commits and returns the confirmed proof — that listener IS this request's
- *                       start, so no start is sent after it — and failing rolls back;
- *   it was not        → nothing is running, so there is nothing to confirm: the switch stands on its own and
- *                       is committed. Returns undefined and the caller starts as usual;
- *   neither ends      → recovery is reported as required (54). That is the one outcome the user must act on.
- *
- * THE PROOF IS THE PROBE'S, MADE ONCE. The confirmation that decides the commit is the same one that stands
- * as the start's proof. A second probe after the commit could only disagree with the first, and by then the
- * backup is gone: the previous leaf could not be put back, and stopping the listener would leave a Runtime
- * that was running, stopped. So nothing is asked twice, and nothing is undone after the commit.
- *
- * A renewal that did not confirm is rolled back and the request is refused as a start that did not hold.
- * It is not reported as a success on the old leaf, though that leaf is back: the leaf is still near its end,
- * and a start that quietly left it there is the failure this renewal exists to prevent.
+ * A renewal with nothing running stands on its own: no listener means no handshake to confirm, so `undefined`
+ * is returned and the caller starts as usual.
  */
 async function renewLeaf(run: RemoteScriptRunner, target: CheckedTarget, credential: RustManualRuntimeCredential,
   artifact: RustDeviceArtifactLike, root: string, payload: Record<string, unknown>): Promise<RustManualRuntimeProof | undefined> {
-  const call = (name: "renew" | "renew-commit" | "renew-rollback", outcomeMayBeUnknown?: boolean): RemoteScriptCall =>
-    ({ name, args: [root, artifact.digest, artifact.deviceSha256], stdin: payload, timeoutMs: renewTimeoutMs,
-      ...(outcomeMayBeUnknown ? { outcomeMayBeUnknown: true } : {}), ...(target.acceptRootRisk ? { acceptRootRisk: true } : {}) });
-  const renewed = await run(call("renew", true));
+  const call = (): RemoteScriptCall =>
+    ({ name: "renew", args: [root, artifact.digest, artifact.deviceSha256], stdin: payload, timeoutMs: renewTimeoutMs,
+      outcomeMayBeUnknown: true, ...(target.acceptRootRisk ? { acceptRootRisk: true } : {}) });
+  const renewed = await run(call());
   if (renewed.status !== 0) return renewFailure(renewed);
-  const outcome = readRenewed(renewed.stdout, true, renewed.diagnosis);
-  if (!outcome.running) {
-    // Nothing is running, so there is nothing to confirm: the switch stands on its own.
-    const committed = await run(call("renew-commit"));
-    if (committed.status === 0) return undefined;
-    // The leaf is in place and was never run; only the backup is still there. Nothing is broken, but the
-    // leftover would refuse the next operation, so it is named rather than reported as success.
-    return recoveryRequired(committed.diagnosis);
-  }
+  const outcome = readRenewed(renewed.stdout, renewed.diagnosis);
+  if (!outcome.running) return undefined;
   const confirmed = await confirmRuntime(target, outcome.process.leafSha256, credential);
-  if (confirmed) {
-    const committed = await run(call("renew-commit"));
-    // EVERY STEP'S ANSWER IS READ: a commit whose script failed is never treated as done.
-    if (committed.status === 0) return confirmed;
-    return recoveryRequired(committed.diagnosis);
-  }
-  // The new leaf did not confirm. Put the previous one back; the request is then refused below.
-  const rolled = await run(call("renew-rollback"));
-  if (rolled.status === undefined || rolled.status !== 0) return recoveryRequired(rolled.diagnosis ?? renewed.diagnosis);
-  // The answer is read, not merely received: a rollback that did not report a restoration has not said the
-  // previous leaf is back. The backup is still there then, so it is named — never reported as a request that
-  // merely went unconfirmed, which is what an unreadable report would otherwise read as.
-  try { readRenewed(rolled.stdout, false, rolled.diagnosis); }
-  catch { return recoveryRequired(rolled.diagnosis ?? renewed.diagnosis); }
-  return startUnconfirmed(renewed.diagnosis);
+  // The new leaf is on the disk and a listener presents it, but it did not confirm from here: the host's
+  // listener is left as it is and the start is refused as unconfirmed, exactly as a start whose
+  // confirmation failed is. The next start settles what is running.
+  if (!confirmed) return startUnconfirmed(renewed.diagnosis);
+  return confirmed;
 }
 
 function stopFailure(reply: RemoteScriptReply): never {
@@ -756,15 +675,14 @@ function upgradeFailure(status: number | undefined, diagnosis?: string): never {
       return fail("SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED", "The SSH session ended before it reported the update's outcome", 502, true);
     case 40: case 41: return fail("SSH_DEVICE_NOT_INSTALLED", "The saved HTTPS Runtime installation is missing", 409);
     case 44: return fail("SSH_DEVICE_RUNTIME_UPGRADE_SERVICE_FAILED",
-      "The updated Runtime could not be started, or the previous one could not be stopped and restored", 502, true);
-    case 54: return fail("SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED",
-      "Runtime recovery could not finish. A private recovery directory was retained on the SSH target", 409);
+      "The updated Runtime could not be started. Nothing is running; run the update again", 502, true);
+    case 53: return fail("SSH_DEVICE_RUST_ARTIFACT_REJECTED", "The bundled Rust Device Runtime package could not be verified on the SSH host", 409);
     case 60: return fail("SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", "Could not verify the upgraded Runtime with the saved HTTPS credential", 409);
     default: return setupFailure(status, diagnosis);
   }
 }
 
-/** What the `upgrade` script reports once it has switched the installation to the new package. */
+/** What the `upgrade` script reports once the installation is on the new package. */
 type Switched = { artifactDigest: string; running: false } | { artifactDigest: string; running: true; process: StartedProcess };
 
 function readSwitched(stdout: string, artifact: RustDeviceArtifactLike, diagnosis?: string): Switched {
@@ -782,145 +700,41 @@ function readSwitched(stdout: string, artifact: RustDeviceArtifactLike, diagnosi
 }
 
 /**
- * Upgrade: switch, confirm from here, then commit or roll back.
+ * Upgrade: put the installation on the package this build carries. One step.
  *
- * The switch is one script and atomic. It stops the old Runtime if it was running, points the
- * installation record at the new package, starts the new one if the old was running, and leaves a backup
- * that only `upgrade-commit` removes. In between sits the product's own confirmation.
+ * The script verifies the new package whole, stops whatever the device's own record points at, points the
+ * record at the new package, and starts the new package when a listener had been running. The product then
+ * confirms the listener that answers, from its own address. That is the whole of it.
  *
- *   it holds      → the backup is removed and the upgrade is reported done;
- *   it does not   → `upgrade-rollback` puts the previous package back, the previous Runtime is confirmed
- *                   again from here, and the refusal that caused it is reported — a successful rollback
- *                   is not a successful upgrade;
- *   neither ends  → recovery is reported as required (54). That is the one outcome the user must act on.
- *
- * All three of the upgrade's scripts take the same five arguments and the same input: the root, both
- * packages, and who the installation is. Each insists, on the host, that the residue it is finishing
- * belongs to exactly those packages, so a leftover from some other upgrade is refused (54) rather than
- * finished with the wrong files.
- *
- * EVERY STEP'S ANSWER IS READ. A commit or a rollback whose script failed is never treated as done: the
- * product reports what the host said, or that it said nothing. Reporting success on an unanswered
- * request is the one failure this transaction must not have.
+ * WHAT IS NOT ASKED. Which package was there before. The product does not name it and the host does not
+ * check it: a device upgraded from an older product, a device whose previous package directory is gone, and
+ * a device whose record predates package digests altogether are all upgraded the same way. An upgrade
+ * that does not hold is reported as it is — the record names the new package, nothing is running — and
+ * the user's next action is to run it again. Nothing is put back: the previous package is the one that
+ * needed upgrading.
  */
 export async function upgradeRuntime(run: RemoteScriptRunner, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget,
-  previous: RustManualPreviousArtifact, credential: RustManualRuntimeCredential): Promise<RustManualUpgradeReceipt> {
+  credential: RustManualRuntimeCredential): Promise<RustManualUpgradeReceipt> {
   const checked = checkedTarget(target);
-  if (!isDigest(previous?.artifactDigest) || !isDigest(previous?.deviceSha256)) {
-    return sshDeviceError("INVALID_ARGUMENT", "The saved Runtime package identity is invalid", 400);
-  }
   if (!isDigest(artifact?.digest) || !isDigest(artifact?.deviceSha256)) {
     return sshDeviceError("SSH_DEVICE_ARTIFACT_UNAVAILABLE", "The bundled Rust Device Runtime is missing or invalid");
   }
-  if (artifact.digest === previous.artifactDigest) {
-    return sshDeviceError("INVALID_ARGUMENT", "The bundled Rust Device Runtime is already the installed one", 400);
-  }
   const secret = checkedCredential(credential);
   const root = base64(checked.root), payload = targetPayload(checked);
-  const call = (name: RemoteScriptName, args: readonly string[], timeoutMs: number, stdin?: Record<string, unknown>): RemoteScriptCall =>
-    ({ name, args, timeoutMs, ...(stdin ? { stdin } : { stdin: undefined, stdinFile: undefined }), ...(checked.acceptRootRisk ? { acceptRootRisk: true } : {}) });
-  // Every upgrade script names both packages, the one being left and the one being taken up.
-  const packages = [previous.artifactDigest, previous.deviceSha256, artifact.digest, artifact.deviceSha256];
-  const recoveryRequired = (diagnosis?: string): never =>
-    sshDeviceError("SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED",
-      "Runtime recovery could not finish. A private recovery directory was retained on the SSH target", 409, false, diagnosis);
-  const unreported = (doing: string): never => sshDeviceError("SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED",
-    `The SSH session ended ${doing}. Check the Runtime before retrying`, 502, true);
-
-  // An upgrade interrupted earlier is settled first, so that it is this request's switch — and not a
-  // leftover — that the confirmation below is about.
-  const settled = await settleResidue(run, checked, secret, previous, artifact, call, root, payload, recoveryRequired, unreported);
-  if (settled !== undefined) return settled;
-
-  const switched = await run({ ...call("upgrade", [root, ...packages], upgradeTimeoutMs, payload), outcomeMayBeUnknown: true });
-  if (switched.status === undefined) return unreported("while the Runtime was being switched to the new package");
+  const switched = await run({ name: "upgrade", args: [root, artifact.digest, artifact.deviceSha256], stdin: payload,
+    timeoutMs: upgradeTimeoutMs, outcomeMayBeUnknown: true, ...(checked.acceptRootRisk ? { acceptRootRisk: true } : {}) });
+  if (switched.status === undefined) {
+    return sshDeviceError("SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED", "The SSH session ended while the Runtime was being updated. Check the Runtime before retrying", 502, true);
+  }
   if (switched.status !== 0) return upgradeFailure(switched.status, switched.diagnosis);
   const outcome = readSwitched(switched.stdout, artifact, switched.diagnosis);
-  const commit = call("upgrade-commit", [root, ...packages], upgradeTimeoutMs, payload);
-  if (!outcome.running) {
-    // Nothing is running, so there is nothing to confirm: the switch stands on its own.
-    return commitOr(run, commit, { running: false }, recoveryRequired);
-  }
+  if (!outcome.running) return { running: false };
   const confirmed = await confirmRuntime(checked, outcome.process.leafSha256, secret);
-  if (confirmed) return commitOr(run, commit, { running: true, proof: confirmed }, recoveryRequired);
-
-  // The new Runtime did not confirm. Put the previous package back, confirm that the previous Runtime is
-  // the one this product saved, and only then report why the new one was refused.
-  const rolled = await run(call("upgrade-rollback", [root, ...packages], upgradeTimeoutMs, payload));
-  if (rolled.status === undefined) return unreported("while the previous Runtime was being restored");
-  if (rolled.status !== 0) return recoveryRequired(rolled.diagnosis ?? switched.diagnosis);
-  const restored = readRestored(rolled.stdout, previous, rolled.diagnosis);
-  if (restored.running) {
-    const back = await confirmRuntime(checked, restored.process.leafSha256, secret);
-    // The previous package is in place but its Runtime did not confirm either: that is recovery's to finish.
-    if (!back) return recoveryRequired(rolled.diagnosis ?? switched.diagnosis);
-  }
-  return upgradeFailure(60, switched.diagnosis);
-}
-
-/** Send the commit and insist on its answer: a receipt is only returned once the backup is known gone. */
-async function commitOr(run: RemoteScriptRunner, commit: RemoteScriptCall, receipt: RustManualUpgradeReceipt,
-  recoveryRequired: (diagnosis?: string) => never): Promise<RustManualUpgradeReceipt> {
-  const committed = await run(commit);
-  if (committed.status === 0) return receipt;
-  // The switch held and was confirmed; only the backup is still there. Nothing is broken, but the
-  // leftover would refuse the next operation, so it is named rather than reported as success.
-  return recoveryRequired(committed.diagnosis);
-}
-
-/**
- * Settle an upgrade that was interrupted between its switch and its commit, if there is one.
- *
- * A leftover is not an error to hand the user. Each of its states has one right move, so the move is made:
- *   `switched` — the record points at the new package and that Runtime is running. It is confirmed from
- *                here, exactly as the interrupted request would have; passing commits, failing rolls back.
- *   `stopped`  — the old Runtime was stopped and the record never changed. No new Runtime ever ran, so
- *                there is nothing to confirm: the previous package is put back.
- * Only a rollback that itself fails, or a rollback that cannot be confirmed, is reported.
- *
- * Returns a refusal when the leftover could not be settled and the request must not continue; undefined
- * when there was nothing to settle or it was settled.
- */
-async function settleResidue(run: RemoteScriptRunner, target: CheckedTarget, credential: RustManualRuntimeCredential,
-  previous: RustManualPreviousArtifact, artifact: RustDeviceArtifactLike,
-  call: (name: RemoteScriptName, args: readonly string[], timeoutMs: number, stdin?: Record<string, unknown>) => RemoteScriptCall,
-  root: string, payload: Record<string, unknown>, recoveryRequired: (diagnosis?: string) => never,
-  unreported: (doing: string) => never): Promise<RustManualUpgradeReceipt | undefined> {
-  // The status read takes no lock on the host, so it answers even while another operation is under way.
-  const status = await run(call("status", [root, artifact.digest, artifact.deviceSha256], startTimeoutMs, payload));
-  // A status the product could not read is no evidence of a leftover. If there is one the upgrade that
-  // follows is refused by the host, with the host's own reason, and that refusal is passed on as it stands.
-  if (status.status !== 0) return undefined;
-  let value: Record<string, unknown>;
-  try { value = JSON.parse(status.stdout) as Record<string, unknown>; } catch { return undefined; }
-  if (!value || typeof value !== "object" || value.residue !== true) return undefined;
-  const packages = [previous.artifactDigest, previous.deviceSha256, artifact.digest, artifact.deviceSha256];
-  if (value.residueStage === "switched" && value.running === true && isDigest(value.leafSha256)
-    && await confirmRuntime(target, value.leafSha256, credential)) {
-    // The interrupted switch was a good one: finish it.
-    const committed = await run(call("upgrade-commit", [root, ...packages], upgradeTimeoutMs, payload));
-    if (committed.status === 0) return undefined;
-    return recoveryRequired(committed.diagnosis);
-  }
-  const rolled = await run(call("upgrade-rollback", [root, ...packages], upgradeTimeoutMs, payload));
-  if (rolled.status === 0) return undefined;
-  if (rolled.status === undefined) return unreported("while an interrupted Runtime update was being undone");
-  return recoveryRequired(rolled.diagnosis);
-}
-
-/** What `upgrade-rollback` reports: the installation back on the previous package, and what is running. */
-function readRestored(stdout: string, previous: RustManualPreviousArtifact, diagnosis?: string): Switched {
-  const invalid = () => upgradeFailure(54, diagnosis);
-  const value = jsonObject<Record<string, unknown>>(stdout, invalid);
-  if (value.artifactDigest !== previous.artifactDigest) return invalid();
-  const keys = Object.keys(value).sort().join(",");
-  if (value.running === false && keys === "artifactDigest,running") return { artifactDigest: previous.artifactDigest, running: false };
-  if (value.running === true && keys === "artifactDigest,running,started") {
-    const inner: unknown = value.started;
-    if (!inner || typeof inner !== "object" || Array.isArray(inner)) return invalid();
-    return { artifactDigest: previous.artifactDigest, running: true, process: readStartedProcess(inner as Record<string, unknown>, diagnosis) };
-  }
-  return invalid();
+  // The new package is running but did not confirm from here. The installation IS on the new package, and
+  // the listener is left as it is: stopping it would leave a Runtime that was running, stopped, and the
+  // refusal is what the user must see. The route decides what to do with the record.
+  if (!confirmed) return upgradeFailure(60, switched.diagnosis);
+  return { running: true, proof: confirmed };
 }
 
 export const remoteManagement = {

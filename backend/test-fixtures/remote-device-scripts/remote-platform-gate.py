@@ -113,16 +113,16 @@ if rc != 0:
     print("      port %d held by:" % PORT, subprocess.run(["sh", "-c", "ss -H -lntp | grep ':%d ' || true" % PORT], stdout=subprocess.PIPE).stdout.decode().strip() or "(nothing)")
 run("stop", [b64(ROOT), arc, dev], stdin=RQ)
 print("[on the unsupported host: every script that would run the device program refuses as 42, BEFORE reading the request]")
-for name, stdin in (("install", inst), ("start", RQ), ("upgrade", RQ), ("upgrade-rollback", RQ), ("renew", RQ), ("renew-rollback", RQ)):
-    args = [b64(ROOT), arc, dev] + ([arc2, dev] if "upgrade" in name else [])
+for name, stdin in (("install", inst), ("start", RQ), ("upgrade", RQ), ("renew", RQ)):
+    args = [b64(ROOT), arc, dev] + ([arc2] if name == "upgrade" else [])
     rc, out, err = run(name, args, stdin=stdin, standins=OLD)
     say(refused(rc, out, err), "%s -> 42" % name, "exit=%s stdout=%dB stderr=%r" % (rc, len(out), err.strip()[:40]))
     # and it refused before reading stdin: an empty request must still give 42, not 2
     rc2, out2, err2 = run(name, args, stdin=b"", standins=OLD)
     say(rc2 == 42, "%s refuses before reading the request (empty stdin is still 42, not 2)" % name, "exit=%s" % rc2)
-print("[stop / uninstall / status / the commits still work there: the user must be able to clean up]")
-for name, stdin in (("status", RQ), ("stop", RQ), ("upgrade-commit", RQ), ("renew-commit", RQ), ("uninstall", RQ)):
-    args = [b64(ROOT), arc, dev] + ([arc2, dev] if name == "upgrade-commit" else [])
+print("[stop / uninstall / status still work there: the user must be able to clean up]")
+for name, stdin in (("status", RQ), ("stop", RQ), ("uninstall", RQ)):
+    args = [b64(ROOT), arc, dev]
     rc, out, err = run(name, args, stdin=stdin, standins=OLD)
     say(rc != 42, "%s is NOT refused as unsupported (exit %s)" % (name, rc))
 cleanup()

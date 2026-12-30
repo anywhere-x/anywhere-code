@@ -65,8 +65,7 @@ SCRIPTS, DEVICE = os.path.abspath(argv[0]), os.path.abspath(argv[1])
 
 SYSTEM = ["/root", "/etc", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/var/lib"]
 # every script that resolves a data root, with the request shape it reads before it gets there
-RESOLVING = ("storage", "install", "start", "stop", "status", "uninstall", "upgrade", "upgrade-commit", "upgrade-rollback",
-             "renew", "renew-commit", "renew-rollback")
+RESOLVING = ("storage", "install", "start", "stop", "status", "uninstall", "upgrade", "renew")
 PASS, FAIL = [], []
 ACCEPT = "ANYWHERE_ACCEPT_ROOT_RISK=1"
 SEAM = "ANYWHERE_DEVICE_ACCOUNT_HOME_TEST"
@@ -393,7 +392,7 @@ try:
     for name in RESOLVING[1:]:
         req = IREQ if name == "install" else MREQ
         # install names the package in its arguments and its request; the upgrade scripts name two packages.
-        args = [b64(PLAIN)] + ([ARC_A, DEV_A] if name == "install" else [Z, Z] if not name.startswith("upgrade") else [ARC_A, DEV_A, ARC_B, DEV_B])
+        args = [b64(PLAIN)] + ([ARC_A, DEV_A] if name == "install" else [Z, Z] if not name.startswith("upgrade") else [ARC_B, DEV_B])
         r = script(name, args, req)
         say(refused(r, 65, "root-unsupported"), "%-15s as root with the acceptance, otherwise valid -> 65 'root-unsupported', stdout 0 bytes, one line" % name,
             "exit=%s stdout=%dB stderr=%r" % (r[0], len(r[1]), r[2].strip()[:50]), "ROOT")

@@ -13,13 +13,14 @@ import { resolveRequestUserId } from "../middleware/auth";
 import { BUILTIN_LOCAL_DEVICE_ID, BUILTIN_LOCAL_DEVICE_ROW_ID, catalogueDevices, deploymentDevice, isEngineHostedDevice, requireDeviceForEngine, type DeviceDetail } from "../services/device-resolver";
 import { sendError } from "../i18n/errors";
 import { newRequestId } from '@anywhere-x/engine-sdk';
+import { DEVICE_PROTOCOL_VERSION } from "@anywhere-x/device-protocol";
 import { currentDeviceProbe, currentLocalCapability, engineReachable, probeDevicesChunked, probeEngineHostedDevice, usesEngineDeviceProbe, localDeviceCapability } from "../services/device-probe";
 import { currentEngineRequest, withEngineRequest } from "../services/engine/request-context";
 import { wsDeviceBoundConnectionId, type AvailabilityConnection } from "../services/device-availability";
 import { type EngineContext, type TrustedEnginePrincipal } from "../services/engine/context";
 import { engineBackendServices } from "../services/engine/backend-context";
 import type { DeviceStatusView } from "../../../contracts/device-status";
-import type { WsDeviceConfig } from "../../../contracts/device-catalog";
+import type { HttpsRuntimeUpdate, WsDeviceConfig } from "../../../contracts/device-catalog";
 import { sendEngineError, invalidArgument } from "../services/engine-errors";
 import { exportLocalDeviceShare, exportStoredDeviceShare } from "./device-share-export";
 import { importDeviceShareConfiguration } from "./device-share-import";
@@ -31,7 +32,7 @@ import { assertProductProcessSandbox } from "../services/device-sandbox";
 import { connectProductDevice, terminalDeviceFacts } from "../services/device-runtime-client";
 import { productConfig } from "../config";
 import { sshDevicesAvailable } from "../services/ssh-device-host";
-import { runtimeUpdatesFor } from "../services/https-runtime-update";
+import { runtimeUpdateFor } from "../services/https-runtime-update";
 import { rejectRetiredSshDevice } from "../services/device-definition";
 import { prepareWsDeviceHeaders, readWsDeviceConfig, wsDeviceConfig } from "../services/ws-device-config";
 import { enginePrincipalForRequest } from "./engine-connections";
@@ -110,14 +111,9 @@ router.get("/", async (req, res) => {
   try {
     const owner = resolveRequestUserId(req);
     const items: Array<Record<string, unknown>> = catalogueForDisplay(owner).map((item) => ({ ...item, sandbox_enabled: true }));
-    // The server names whether an installed Runtime is behind the bundled package; clients never infer it.
-    const managed = items.filter((item) => item.https_runtime_mode === "manual").map((item) => String(item.device_id));
-    const updates = await runtimeUpdatesFor(managed);
-    res.json({ items: items.map((item) => {
-      const update = updates.get(String(item.device_id));
-      return update ? { ...item, https_runtime_update: update } : item;
-    }),
-      default_device_id: productConfig.defaultDeviceId, ssh_devices_available: sshDevicesAvailable() });
+    // Whether an installed Runtime needs an update is read from the device, so it is answered by the status
+    // read (`POST /status`), which is the one that reaches the device. This list carries only what is recorded.
+    res.json({ items, default_device_id: productConfig.defaultDeviceId, ssh_devices_available: sshDevicesAvailable() });
   } catch (err) { sendEngineError(res, err); }
 });
 
@@ -397,6 +393,20 @@ function testDevice(engineContext?: RequestHandler): RequestHandler {
 }
 
 /**
+ * The update state of an installed Runtime, for the status read that reached it.
+ *
+ * It is named from the protocol version the DEVICE reported in this very probe, and from nothing else: not
+ * from a package digest, not from a date, not from the product's own copy of what was installed. A device
+ * that did not answer cannot say, so for it the answer is `unknown` — the client is told "not known", never
+ * "needs an update" and never "is current". Only an installed Runtime that Anywhere manages is asked about;
+ * a device added by hand has no Runtime for this product to update.
+ */
+function runtimeUpdateOf(installedRuntime: boolean, result: { capabilities?: Record<string, unknown> }): { https_runtime_update?: HttpsRuntimeUpdate } {
+  if (!installedRuntime) return {};
+  return { https_runtime_update: runtimeUpdateFor(result.capabilities?.protocol_version) };
+}
+
+/**
  * Read the catalogue from the Engine view the current request captured, and assemble the answer.
  *
  * It works entirely off the request's own Engine scope, so it is one and the same read whether a request asks one
@@ -407,7 +417,8 @@ function testDevice(engineContext?: RequestHandler): RequestHandler {
  * never has two Engines contradicting each other about one device.
  */
 async function readDevicesStatus(owner: string, options: { only?: readonly string[]; warmPlainHttp: boolean; liveness: boolean }): Promise<{
-  devices: Array<Record<string, unknown>>; engine_reachable: boolean | null; engine_error_code?: string; local_devices?: unknown;
+  devices: Array<Record<string, unknown>>; protocol_version: number; engine_reachable: boolean | null;
+  engine_error_code?: string; local_devices?: unknown;
 }> {
   const context = currentEngineRequest()?.context;
   const only = options.only ? new Set(options.only) : undefined;
@@ -419,6 +430,8 @@ async function readDevicesStatus(owner: string, options: { only?: readonly strin
       && wsDeviceBoundConnectionId(d.ws as WsDeviceConfig | undefined, [context.connection as AvailabilityConnection]) === context.connection.connection_id));
   const definitions = details.filter((d) => d.type !== "local" && d.type !== "ssh")
     .map((d) => requireDeviceForEngine(String(d.device_id), owner));
+  // Which of these is a Runtime Anywhere installed, read from the same resolved definition the probe uses.
+  const installed = new Set(definitions.filter((d) => d.installedHttps).map((d) => String(d.device_id)));
   const [liveness, probes, localDeclaration] = await Promise.all([
     // A failed liveness read must not discard authenticated capability diagnostics or remote probes.
     bulk ? engineReachable(owner).then(value => ({ reachable: value, error: undefined as string | undefined }),
@@ -447,9 +460,9 @@ async function readDevicesStatus(owner: string, options: { only?: readonly strin
       }
       const result = byId.get(String(detail.device_id)) || { device_id: String(detail.device_id), online: false };
       const online = result.online === true;
-      return { ...result, type: detail.type, online };
+      return { ...result, type: detail.type, online, ...runtimeUpdateOf(installed.has(String(detail.device_id)), result) };
     });
-  return { devices, engine_reachable: liveness.reachable,
+  return { devices, protocol_version: DEVICE_PROTOCOL_VERSION, engine_reachable: liveness.reachable,
     ...(liveness.error ? { engine_error_code: liveness.error } : {}), local_devices: localCapability };
 }
 
@@ -467,7 +480,7 @@ async function readDevicesStatus(owner: string, options: { only?: readonly strin
  * other entries still answer.
  */
 async function statusByDeviceViews(views: readonly DeviceStatusView[], owner: string, principal: TrustedEnginePrincipal): Promise<{
-  devices: Array<Record<string, unknown>>; engine_reachable: null; local_devices: undefined;
+  devices: Array<Record<string, unknown>>; protocol_version: number; engine_reachable: null; local_devices: undefined;
 }> {
   const catalogue = new Map(catalogueDevices(owner).map(item => [String(item.device_id), item]));
   const backend = engineBackendServices();
@@ -510,7 +523,7 @@ async function statusByDeviceViews(views: readonly DeviceStatusView[], owner: st
     await backend.clients.assert(context);
     devices.push(...answer.devices);
   }
-  return { devices, engine_reachable: null, local_devices: undefined };
+  return { devices, protocol_version: DEVICE_PROTOCOL_VERSION, engine_reachable: null, local_devices: undefined };
 }
 
 /** Device catalogue health is independent of the authenticated agent-engine reachability reported alongside it. */

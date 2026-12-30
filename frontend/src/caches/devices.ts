@@ -29,6 +29,9 @@ const defaultDeviceId = ref<string | null>(null);
 const sshDevicesAvailable = ref(false);
 const deviceCatalog = ref<DeviceCatalogEntry[]>([]);
 const deviceInfo = ref<Record<string, api.DeviceStatusItem>>({});
+/** The device protocol version the server said this product build requires. Stated by the server in every
+ * status read, so the client never keeps a copy of the number; undefined until one has answered. */
+const requiredProtocolVersion = ref<number | undefined>(undefined);
 const deviceStatusLoading = ref(false);
 const deviceStatusError = ref("");
 let deviceStatusFetchedAt = 0;
@@ -95,6 +98,7 @@ export const devicesState = {
   deviceStatusLoading,
   deviceStatusError,
   managedDevices: managedDevicesCache.items,
+  requiredProtocolVersion,
 };
 
 export async function loadDefaultDevice() {
@@ -160,6 +164,7 @@ export async function refreshDeviceStatus(opts?: { force?: boolean; afterPending
       }
       publishedBulkStatus = sequence;
       deviceInfo.value = Object.fromEntries(map);
+      if (typeof response.protocol_version === "number") requiredProtocolVersion.value = response.protocol_version;
       deviceStatusFetchedAt = Date.now();
     } catch (error) {
       if (!isCurrent()) return;
@@ -221,6 +226,7 @@ function resetDeviceStatus() {
   deviceStatusFetchedAt = 0;
   deviceStatusError.value = "";
   deviceStatusLoading.value = false;
+  requiredProtocolVersion.value = undefined;
 }
 
 watch(statusViewKey, () => {

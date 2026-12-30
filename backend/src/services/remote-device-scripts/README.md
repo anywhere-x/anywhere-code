@@ -43,14 +43,10 @@ The scripts are POSIX `sh` and assume only: `sh`, coreutils, `sha256sum`, `tar`,
 | `anywhere-device-install`          | B.5, E.1 | `<root-b64> <archive-digest> <device-digest>`                      | install request         | one JSON line: `{deviceId, root, caPem, autostart:false}`                                                                                           |
 | `anywhere-device-start`            | B.6      | `<root-b64> <archive-digest> <device-digest>`                      | management request      | one JSON line: `{started, pid, startTime, uid, exe, alreadyRunning, listenAddress, runtimeInstanceId, leafSha256}`                                  |
 | `anywhere-device-stop`             | B.7      | `<root-b64> <archive-digest> <device-digest>`                      | management request      | nothing                                                                                                                                             |
-| `anywhere-device-status`           | B.10     | `<root-b64> <archive-digest> <device-digest>`                      | management request      | one JSON line: `{installed, artifactDigest, running, process:{pid,startTime,uid,exe}, residue, residueStage, leafSha256, leafNotAfter, caNotAfter}` |
+| `anywhere-device-status`           | B.10     | `<root-b64> <archive-digest> <device-digest>`                      | management request      | one JSON line: `{installed, artifactDigest, running, process:{pid,startTime,uid,exe}, leafSha256, leafNotAfter, caNotAfter}` |
 | `anywhere-device-uninstall`        | B.9      | `<root-b64> <archive-digest> <device-digest>`                      | management request      | one line: `packages=<n> private=<0\|1>`                                                                                                             |
-| `anywhere-device-upgrade`          | B.8      | `<root-b64> <old-archive> <old-device> <new-archive> <new-device>` | management request      | one JSON line: `{artifactDigest, running:true, started:{…}}` or `{artifactDigest, running:false}`                                                   |
-| `anywhere-device-upgrade-commit`   | B.8.1    | same as the upgrade                                                | management request      | nothing                                                                                                                                             |
-| `anywhere-device-upgrade-rollback` | B.8.2    | same as the upgrade                                                | management request      | one JSON line: the state after the restoration                                                                                                      |
+| `anywhere-device-upgrade`          | B.8      | `<root-b64> <new-archive> <new-device>` | management request      | one JSON line: `{artifactDigest, running:true, started:{…}}` or `{artifactDigest, running:false}`                                                   |
 | `anywhere-device-renew`            | E.3      | `<root-b64> <archive-digest> <device-digest>`                      | management request      | one JSON line: `{renewed:true, running, started?, leafSha256, notAfter}`                                                                            |
-| `anywhere-device-renew-commit`     | E.3      | same as the renewal                                                | management request      | nothing                                                                                                                                             |
-| `anywhere-device-renew-rollback`   | E.3      | same as the renewal                                                | management request      | one JSON line: `{renewed:false, running, started?, leafSha256, notAfter}`                                                                           |
 
 The three requests, each one JSON object of at most 16 KiB with exactly these keys:
 
@@ -60,9 +56,16 @@ The three requests, each one JSON object of at most 16 KiB with exactly these ke
   SHA-256 of the CA certificate **in DER form**; `tokenSha256` is the SHA-256 of the token. The token
   itself is never sent again after the install.
 
+**The two digests after the root.** Every script after the install still takes `<archive-digest>
+<device-digest>` as its last two arguments, and still refuses them unless they are well-formed (2). That
+is all they do with them. Which package a script runs is read from the DEVICE's own record
+(`identity.json`), never from these arguments: they are what the product remembers, and the device's word
+outranks it. Only the upgrade's new package — and the publish that puts it there — is judged by the
+digests the product sends, because that is the package being installed.
+
 On success stdout is exactly the content above and stderr is empty. **On failure stdout is empty and
 stderr is exactly one line, `anywhere-device: <reason>`, that names no path, host, digest or material.**
-The reason is a single word (`arguments`, `installed`, `platform`, `residue`, `port`, `lock`, …); the
+The reason is a single word (`arguments`, `installed`, `platform`, `port`, `lock`, …); the
 exit code carries the meaning.
 
 ## Exit codes
@@ -74,16 +77,15 @@ Codes are shared across the scripts; each script's header says which ones it can
 | 0    | Success.                                                                                                                                                                                                                     |
 | 1    | An unexpected fault: a command failed under `set -e`. No script exits 1 on purpose, and in this case stderr is **not** the standard one line (it may be empty, or the failing command's own message). Treat as unknown.      |
 | 2    | Bad input: wrong number of arguments, a malformed digest, port, host, device id or token, a request that is not the exact object, or an unparsable base64 root.                                                              |
-| 41   | Not installed here: the private directory or the record does not exist. Also: no residue to commit or roll back (those two are idempotent).                                                                                  |
+| 41   | Not installed here: the private directory or the record does not exist.                                                                                                                                                  |
 | 42   | Not a supported Linux x86_64 host: the system, the architecture, or a glibc below 2.28. Answered **before** anything is read or written.                                                                                     |
 | 44   | The host could not: the listener never came up, left, did not stop in time, or a write failed. A listener that cannot bind is also 44, because the Device program does not say "address in use".                             |
-| 46   | Conflicts with what is installed: another installation's material, the record names neither version, a changed record, or a CA with under a day left (install again).                                                        |
+| 46   | Conflicts with what is installed: another installation's material, or a CA with under a day left (install again).                                                                                                           |
 | 47   | The port is held by a neighbouring installation.                                                                                                                                                                             |
 | 48   | Another operation holds the account; or the recorded process is not ours (stop leaves it alone).                                                                                                                             |
 | 50   | A neighbour could not be read, or there are too many.                                                                                                                                                                        |
 | 52   | The storage or the account directory is unsafe (owner, mode, link, device).                                                                                                                                                  |
 | 53   | The package is missing, does not verify, or is invalid.                                                                                                                                                                      |
-| 54   | An unfinished upgrade or renewal residue is present: nothing may step into the middle. Commit or roll back first. `stop` is still allowed.                                                                                   |
 | 58   | A tool is missing, the archive did not transfer, or a digest does not match.                                                                                                                                                 |
 | 60   | It is up but did not answer as this device (the loopback handshake or the identity answer).                                                                                                                                  |
 | 61   | The address or the CA differs from what this caller has.                                                                                                                                                                     |
@@ -122,17 +124,28 @@ handshake. Idempotent: a listener that is already running and provably ours is l
 from `/proc`; otherwise 48 and nothing is touched. No `SIGKILL`: a listener that will not leave within
 the wait is reported (44) and left.
 
-**Upgrade: switch → the product's probe → commit or rollback.** The switch is one script from start to
-finish under the lock. The lock is _not_ held across the product's probe. Between the switch and the
-commit the backup directory (`.upgrade-*`) is the safety net: every state-changing script refuses with
-54 while it exists, so nothing can step into the middle. The previous package is never deleted by an
-upgrade. If the new version cannot start, the switch restores the old one itself and answers 44.
-Replaying the same switch after a commit reports the state and changes nothing.
+**Upgrade: an installation over the existing one, in one step.** One script, under the lock: the new
+package is verified whole (53), whatever listener the device's own record points at is stopped, the record
+is pointed at the new package by rename in the same directory, and the new package is started when a
+listener had been running. Which package was there before is not asked: a device upgraded from an older
+product, one whose previous package directory is gone, and one whose record predates package digests are
+all upgraded the same way. The previous package stays in the account directory — only uninstall removes
+packages. If the new package cannot come up, nothing is running and the record already names it; the
+script answers 44, and running the upgrade again is the recovery. Running the same upgrade again is
+idempotent.
 
-**Renewal: a new leaf from the same CA.** The CA and its key are not touched. The listener is restarted
-if it was running so that it presents the new leaf, and the product's probe decides: commit, or roll
-back. There is no timer by design (no systemd): the product triggers it when it sees the leaf nearing
-its end.
+**Renewal: a new leaf from the same CA, in one step.** The CA and its key are not touched. The new leaf
+is made in a scratch directory that is removed — private key and all — before the leaf is published, and
+the listener is restarted on it if it was running. A restart that does not hold is stopped and reported;
+the previous leaf is not put back, because it is the one that was near its end. There is no timer by
+design (no systemd): the product triggers it when it sees the leaf nearing its end.
+
+**Why there is no backup, commit or rollback any more.** Both steps used to keep what they replaced,
+confirm from the product, and put it back on a refusal. That assumed the thing being replaced was still
+usable. It is not: the reason an upgrade is needed is that the device's protocol no longer pairs with
+this product, and a package that cannot pair is not worth restoring; the leaf a renewal replaces is the
+one about to expire. So neither step keeps anything, no step is refused for a leftover (the `.upgrade-*`
+and `.renew-*` directories and exit 54 are gone), and the product's next action is to run the step again.
 
 **Uninstall** stops the listener, removes every package this account installed, and removes
 `.anywhere-device-runtime` under the data root. The user's own files in the data root are never touched.
@@ -143,11 +156,11 @@ in progress — that is exactly when the product needs it.
 ## Platform gate
 
 Scripts that would run the Device program, or that create install state, refuse an unsupported host with
-42 **before reading the request**: `package-publish`, `install`, `start`, `upgrade`, `upgrade-rollback`,
-`renew`, `renew-rollback`, and `preflight` (which is the check on its own).
+42 **before reading the request**: `package-publish`, `install`, `start`, `upgrade`, `renew`, and
+`preflight` (which is the check on its own).
 
-Scripts that do **not** gate, on purpose: `stop`, `uninstall`, `status`, `package-verify`,
-`upgrade-commit`, `renew-commit`. On a host that cannot carry a Runtime, a user must still be able to
+Scripts that do **not** gate, on purpose: `stop`, `uninstall`, `status`, `package-verify`. On a host
+that cannot carry a Runtime, a user must still be able to
 stop it and take it off cleanly; refusing there would leave them stuck.
 
 ## Under root
@@ -168,9 +181,9 @@ Three rules are involved, and they are different rules:
    product's resolver, because in its `yes` mode the resolver creates directories and `/usr/.anywhere-
 device-runtime` must never be made; and physically **after** it, on the resolved path, because a symlink
    can lead into a system directory. It is called by `storage` and `install` (both passes), `start`,
-   `upgrade`, `upgrade-rollback`, `renew` and `renew-rollback` (the physical pass). It is deliberately not
-   called by `stop`, `uninstall`, `status` or the two commits: a user must be able to clean up. (Today that
-   distinction makes no difference, since rule 3 refuses first; it matters the moment rule 3 is relaxed.)
+   `upgrade` and `renew` (the physical pass). It is deliberately not called by `stop`, `uninstall` or
+   `status`: a user must be able to clean up. (Today that distinction makes no difference, since rule 3
+   refuses first; it matters the moment rule 3 is relaxed.)
 3. **With the acceptance, every script that resolves a data root answers 65 `root-unsupported`.** This is
    the rule that makes root unusable, and it is not the scripts': the product's own data-root resolver
    (`accountDataStorageShell`, `ssh-device-runtime-storage.ts`) refuses uid 0 in every mode. Its directory
@@ -254,6 +267,20 @@ user's real `~/.local/share/anywhere-device-runtime`, which a test must never to
 
 ### Last run on real hosts
 
+**The current eleven-script version was run on one Linux host (dash, glibc 2.39, OpenSSL 3.0.13, Python
+3.12.3, x86_64), against a real released `anywhere-device` that has `--parent-control`: 83 passed, 0
+failed, three consecutive runs agreeing on every assertion, and nothing left running or on disk.** The
+host also ran a real `anywhere-device` belonging to a user throughout; the driver counts and signals only
+what it started, so that one was neither touched nor counted. The bash / glibc 2.32 / OpenSSL 1.1 host and
+the root-only rules have NOT been run against the current scripts: the tables below are the previous
+fifteen-script version's results and are kept only as the record of that run.
+
+To repeat it on a Linux host that has a real binary, without the backend's dependencies:
+
+```sh
+python3 backend/test-fixtures/remote-device-scripts/e2e.py <scripts-dir> <anywhere-device>
+```
+
 Two Linux hosts, both x86_64, with a real `anywhere-device` binary that has `--parent-control`:
 
 | Host                                | `/bin/sh` | glibc | OpenSSL | Python | `e2e.py`            | `remote-platform-gate.py` |
@@ -284,8 +311,10 @@ After each run: no listener, no holder, no scratch directory left on the host.
 - **Port 47 on a port that cannot be bound.** The Device program's error text does not say "address
   already in use", so a listener that cannot bind is reported as 44. The product's own port check before
   install remains the port check; 47 is still answered for a neighbouring state directory on the same port.
-- **The rollback answers 46, not 54, when the record was changed by someone else.** The record is not
-  overwritten and the backup is kept.
+- **The two digests a management script takes are checked for shape and compared with nothing.** They used
+  to be how a script was told which package was installed, and a mismatch was a refusal (46, 53). The
+  device's own record is now the only source of that fact, so a product whose copy is behind, ahead or
+  absent manages the Runtime all the same.
 - **`process.id` is `<pid> <starttime> <uid>`**, with no executable path: a path with spaces broke the
   previous form. The executable is still part of the identity check, read from `/proc`.
 - **A package check comes after the bind.** A missing install is reported as 41 rather than as a package

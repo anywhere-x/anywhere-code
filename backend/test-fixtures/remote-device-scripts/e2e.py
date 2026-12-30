@@ -12,8 +12,8 @@ scripts into a temporary directory for it; or by hand, against such a directory:
 
     python3 test-fixtures/remote-device-scripts/e2e.py <scripts-dir> <real-anywhere-device-binary>
 
-`<scripts-dir>` holds fifteen files named `<script>.sh` (preflight.sh ... renew-rollback.sh), each the
-exact text its TypeScript module exports. Exit status 0 only when every assertion passed.
+`<scripts-dir>` holds eleven files named `<script>.sh` (preflight.sh ... renew.sh), each the exact text
+its TypeScript module exports. Exit status 0 only when every assertion passed.
 
 Why Python and not the vitest body itself: the scripts need /proc, flock, setsid and GNU stat -c, so
 they can only be exercised on Linux, and the backend's test run is developed on macOS. This driver is
@@ -84,7 +84,19 @@ def der(p): return sha(subprocess.run(["openssl", "x509", "-in", p, "-outform", 
 def field(path, name):
     t = open(path, encoding="utf-8").read(); m = re.search(r'"%s":"([^"]*)"' % name, t) or re.search(r'"%s":([0-9]+)' % name, t)
     return m.group(1) if m else None
-def listeners(): return subprocess.run(["pgrep", "-x", "anywhere-device"], stdout=subprocess.PIPE).stdout.decode().split()
+def all_listeners(): return subprocess.run(["pgrep", "-x", "anywhere-device"], stdout=subprocess.PIPE).stdout.decode().split()
+def listeners():
+    """THIS installation's listener only: an anywhere-device whose command line carries this run's state
+    directory (the scripts pass three state paths on it). A real anywhere-device belonging to the user runs
+    on the same host and is never ours: it is not signalled (see mine()), so it must not be counted either.
+    Counting every anywhere-device made "nothing is left running" false on any host that has one."""
+    out = []
+    for p in all_listeners():
+        try:
+            if STATE.encode() in open("/proc/%s/cmdline" % p, "rb").read(): out.append(p)
+        except OSError:
+            pass
+    return out
 def holders():
     out = []
     for p in subprocess.run(["pgrep", "-x", "sleep"], stdout=subprocess.PIPE).stdout.decode().split():
@@ -122,7 +134,7 @@ print("scratch:", S)
 print("[preflight / storage]")
 rc, out, err, _ = sh("preflight"); v = json.loads(out) if rc == 0 else {}
 say(rc == 0 and out.count("\n") == 1 and err == "" and v.get("kernel") == "Linux" and v.get("home") == HOME and "glibc" in v and "openssl" in v, "P1 preflight reports the host in one JSON line", out.strip()[:110])
-say(len([p for p in listeners() if STATE in open("/proc/%s/cmdline" % p, "rb").read().decode("latin-1")]) == 0, "pre: nothing of ours is running")
+say(len(listeners()) == 0, "pre: nothing of ours is running")
 RB = b64(ROOT)
 rc, out, err, _ = sh("storage", RB, "yes"); say(rc == 0 and out == ROOT + "\n" and err == "", "S1 storage yes creates the root and its private directory", out.strip())
 say(stat.S_IMODE(os.stat(STORAGE).st_mode) == 0o700, "S1 the private directory is 0700")
@@ -132,9 +144,12 @@ print("[install]")
 TOK = "dc1_" + base64.urlsafe_b64encode(os.urandom(33)).decode().rstrip("=")[:43]; TD = sha(TOK.encode())
 inst = req(artifactDigest=A, token=TOK)
 rc, out, err, _ = sh("install", RB, A, Adev, stdin=inst); r = json.loads(out) if rc == 0 else {}
-say(rc == 0 and out.count("\n") == 1 and err == "" and sorted(r) == ["autostart", "caPem", "deviceId", "root"] and r["autostart"] is False and r["deviceId"] == DEV and r["root"] == ROOT
-    and re.fullmatch(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----\n", r["caPem"]) and r["caPem"].encode() == open(os.path.join(STATE, "ca.pem"), "rb").read(),
-    "I1 install: one-line receipt accepted by the product's own rules; caPem == ca.pem", out.strip()[:60])
+i1 = {"rc == 0": rc == 0, "one line": out.count("\n") == 1, "no stderr": err == "", "four keys": sorted(r) == ["autostart", "caPem", "deviceId", "root"],
+      "autostart false": r.get("autostart") is False, "deviceId": r.get("deviceId") == DEV, "root": r.get("root") == ROOT,
+      "caPem is PEM": bool(re.fullmatch(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----\n", r.get("caPem", ""))),
+      "caPem == ca.pem on disk": r.get("caPem", "").encode() == open(os.path.join(STATE, "ca.pem"), "rb").read()}
+if not all(i1.values()): print("  I1 detail: " + ", ".join("%s=%s" % kv for kv in i1.items()) + " | err=" + repr(err[:120]))
+say(all(i1.values()), "I1 install: one-line receipt accepted by the product's own rules; caPem == ca.pem", out.strip()[:60])
 say(all(stat.S_IMODE(os.stat(os.path.join(STATE, m)).st_mode) == 0o600 for m in os.listdir(STATE)) and stat.S_IMODE(os.stat(STATE).st_mode) == 0o700, "I1 every member is 0600 in a 0700 directory")
 say(open(os.path.join(STATE, "credential.sha256")).read() == TD + "\n" and os.path.getsize(os.path.join(STATE, "credential.sha256")) == 65, "I1 credential.sha256 is sha256(token) + newline, 65 bytes")
 idn = open(os.path.join(STATE, "identity.json"), "rb").read(); say(not idn.endswith(b"\n") and json.loads(idn)["token"] == TOK, "I1 identity.json has no trailing newline and holds the token")
@@ -184,61 +199,88 @@ say(not alive(P) and len(listeners()) == 0 and len(holders()) == 0 and not socke
 say(sorted(os.listdir(os.path.join(STATE, "run"))) == ["listener.log"], "X1 run/ keeps only listener.log")
 rc, out, err, _ = sh("stop", RB, A, Adev, stdin=RQ); clean("X2 stop again (nothing running) -> 0", rc, out, err, 0)
 # ---------------------------------------------------------------- upgrade
+# An upgrade is an installation over the existing one, in ONE step. The new package is verified, whatever
+# the device's record points at is stopped, the record is pointed at the new package, and the new package is
+# started when a listener had been running. There is no backup, no commit, no rollback and no residue.
 print("[upgrade / status]")
-rc, out, err, _ = sh("upgrade", RB, A, Adev, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+rc, out, err, _ = sh("upgrade", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
 say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == B and "started" not in v, "G2 upgrade with the listener stopped: running:false, nothing started", out.strip())
-rc, out, err, _ = sh("upgrade-commit", RB, A, Adev, B, Bdev, stdin=RQ); clean("G2 commit", rc, out, err, 0)
-say(len(res(".upgrade-")) == 0 and field(os.path.join(STATE, "identity.json"), "artifactDigest") == B, "G2 no residue; the record names B")
-# G3: replaying the SAME switch (B is already the record's version) reports the state and changes nothing.
-rc, out, err, _ = sh("upgrade", RB, A, Adev, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == B and len(res(".upgrade-")) == 0, "G3 replay of the same switch after commit: running:false, nothing changed, no residue", out.strip()[:80])
-rc_s, out_s, err_s, _ = sh("start", RB, B, Bdev, stdin=RQ); say(rc_s == 0 and err_s == "", "G1 start B before the switch", "exit=%s %s" % (rc_s, err_s.strip()[:60]))
-old = tls_identity(); cands = [p for p in listeners() if STATE in open("/proc/%s/cmdline" % p, "rb").read().decode("latin-1")]
-say(len(cands) == 1, "G1 exactly one listener is running before the switch"); oldpid = cands[0] if cands else None
-rc, out, err, _ = sh("upgrade", RB, B, Bdev, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("running") is True and v["artifactDigest"] == A and ("/%s/" % A) in v["started"]["exe"], "G1 switch with the listener running: one line, the new package is running", out.strip()[:70])
+say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == B, "G2 the record names the new package")
+say(sorted(d for d in os.listdir(STORAGE) if d.startswith(".upgrade-") or d.startswith(".renew-")) == [], "G2 no residue of any kind is left")
+# G3: running the same upgrade again is idempotent. It reports the state and changes nothing.
+rc, out, err, _ = sh("upgrade", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == B, "G3 the same upgrade again: running:false, nothing changed", out.strip()[:80])
+rc_s, out_s, err_s, _ = sh("start", RB, B, Bdev, stdin=RQ); say(rc_s == 0 and err_s == "", "G1 start B before the upgrade", "exit=%s %s" % (rc_s, err_s.strip()[:60]))
+old = tls_identity(); cands = listeners()
+say(len(cands) == 1, "G1 exactly one listener is running before the upgrade"); oldpid = cands[0] if cands else None
+rc, out, err, _ = sh("upgrade", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("running") is True and v["artifactDigest"] == A and ("/%s/" % A) in v["started"]["exe"], "G1 upgrade with the listener running: one line, the new package is running", out.strip()[:70])
 say(v["started"]["runtimeInstanceId"] != old["runtime_instance_id"] and not alive(oldpid), "G1 the instance id changed and the old process is gone")
-say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == A, "G1 the record names the new version")
-r = res(".upgrade-"); say(len(r) == 1 and stat.S_IMODE(os.stat(r[0]).st_mode) == 0o700 and sorted(os.listdir(r[0])) == ["files", "restore.json"] and field(os.path.join(r[0], "files", "identity.json"), "artifactDigest") == B, "G1 the backup is kept: restore.json + the previous record, 0700")
-rc, out, err, _ = sh("status", RB, A, Adev, stdin=RQ); s = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and s.get("residue") is True and s.get("residueStage") == "switched" and s.get("running") is True and s["process"]["pid"] == v["started"]["pid"], "R3 status during the residue: residue:true, stage:switched", out.strip()[:100])
-for n in ("upgrade", "uninstall", "renew", "start"):
-    rc, out, err, _ = sh(n, RB, *( [B, Bdev, A, Adev] if n == "upgrade" else [A, Adev]), stdin=RQ); clean("G7 %s is refused while the residue exists" % n, rc, out, err, 54, False)
-rc, out, err, _ = sh("upgrade-commit", RB, B, Bdev, A, Adev, stdin=RQ); clean("G1 commit", rc, out, err, 0); say(len(res(".upgrade-")) == 0 and os.path.isdir(os.path.join(ACC, B)), "G1 the residue is gone and the previous package stays (never deleted by an upgrade)")
-rc, out, err, _ = sh("upgrade", RB, A, Adev, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("artifactDigest") == B and len(res(".upgrade-")) == 1, "G6 the switch (the product's probe is about to fail)", "exit=%s %s" % (rc, err.strip()[:60]))
-rc, out, err, _ = sh("upgrade-rollback", RB, A, Adev, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("artifactDigest") == A and v.get("running") is True and ("/%s/" % A) in v["started"]["exe"], "G6 the product's probe failed: upgrade-rollback puts the old version back", "exit=%s stdout=%r stderr=%r" % (rc, out.strip()[:60], err.strip()[:60]))
-say(len(res(".upgrade-")) == 0 and field(os.path.join(STATE, "identity.json"), "artifactDigest") == A, "G6 no residue; the record names the old version")
+say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == A, "G1 the record names the new package")
+say(os.path.isdir(os.path.join(ACC, B)), "G1 the previous package stays in the account directory (only uninstall removes packages)")
+say(sorted(d for d in os.listdir(STORAGE) if d.startswith(".upgrade-")) == [], "G1 no residue")
+# G8: the product's copy of the package identity is NOT what the device is judged by. The product sends the
+# digests of a package that is not the one on the device, and start, stop, status and uninstall all act on
+# the package the DEVICE's record names. This is the case the digest comparison used to refuse.
+rc, out, err, _ = sh("start", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("alreadyRunning") is True and ("/%s/" % A) in v["exe"], "G8 start with another package's digests: the recorded package's listener is already running, and it is left alone", out.strip()[:90])
+rc, out, err, _ = sh("status", RB, B, Bdev, stdin=RQ); s = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and s.get("artifactDigest") == A and s.get("running") is True and "residue" not in s, "R1 status with another package's digests: the recorded package, running, and no residue field", out.strip()[:100])
+say(s["process"]["pid"] == v["pid"], "R1 status names the listener that is running")
+say(s["leafNotAfter"] == subprocess.run(["openssl", "x509", "-in", os.path.join(STATE, "tls.pem"), "-noout", "-enddate"], stdout=subprocess.PIPE).stdout.decode().strip().split("=")[1], "R5 status: leafNotAfter as openssl reports")
+# G5: the new package cannot start (its executable is replaced by one that exits at once). The upgrade does
+# not put anything back: the record names the new package, nothing is running, and the product is told why.
 exeB = os.path.join(ACC, B, "bin", "anywhere-device"); shutil.copy(exeB, S + "/exeB.orig"); open(exeB, "w").write("#!/bin/sh\nexit 1\n"); os.chmod(exeB, 0o700); fake = sha(open(exeB, "rb").read()); open(os.path.join(ACC, B, ".anywhere-device-sha256"), "w").write(fake + "\n")
-rc, out, err, _ = sh("upgrade", RB, A, Adev, B, fake, stdin=RQ); clean("G5 the new version cannot start: rolled back here -> 44", rc, out, err, 44, False)
-say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == A and len(res(".upgrade-")) == 0 and len(listeners()) == 1 and ("/%s/" % A) in os.path.realpath("/proc/%s/exe" % listeners()[0]), "G5 the old version is back and running; no residue")
+rc, out, err, _ = sh("upgrade", RB, B, fake, stdin=RQ); clean("G5 the new package cannot start -> 44, nothing on stdout", rc, out, err, 44, False)
+say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == B and len(listeners()) == 0 and len(holders()) == 0 and sorted(d for d in os.listdir(STORAGE) if d.startswith(".upgrade-")) == [], "G5 the record names the new package, nothing is running, no residue: the next upgrade starts clean")
 shutil.move(S + "/exeB.orig", exeB); open(os.path.join(ACC, B, ".anywhere-device-sha256"), "w").write(Bdev + "\n")
-rc, out, err, _ = sh("status", RB, A, Adev, stdin=RQ); s = json.loads(out)
-say(rc == 0 and s["running"] is True and s["residue"] is False and s["residueStage"] is None and s["leafNotAfter"] == subprocess.run(["openssl", "x509", "-in", os.path.join(STATE, "tls.pem"), "-noout", "-enddate"], stdout=subprocess.PIPE).stdout.decode().strip().split("=")[1], "R1/R5 status: running, no residue, leafNotAfter as openssl reports")
+# G5 continued: running the upgrade again IS the recovery. The same package, whole now, starts.
+rc, out, err, _ = sh("upgrade", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == B, "G5 the upgrade again, with the package whole: exit 0 (nothing was running, so nothing is started)", out.strip()[:80])
+rc, out, err, _ = sh("start", RB, B, Bdev, stdin=RQ); say(rc == 0, "G5 start after the recovered upgrade", err.strip()[:60])
+# G9: the package the record names is GONE from the account directory. That is not a refusal: nothing of this
+# installation can be running, and the upgrade installs the new package over it.
+sh("stop", RB, B, Bdev, stdin=RQ)
+gone = os.path.join(ACC, B); shutil.move(gone, S + "/pkgB.aside")
+rc, out, err, _ = sh("upgrade", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == A, "G9 the recorded package is gone from the account: the upgrade still succeeds", out.strip()[:80])
+say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == A, "G9 the record names the new package")
+shutil.move(S + "/pkgB.aside", gone)
+# G10: a record from before the installer wrote a package digest at all. It names nothing usable; the
+# upgrade reads it, finds nothing to stop, and installs.
+# Replace the digest the record ACTUALLY carries (read, not assumed: G9 has just moved it to another
+# package), so the case is "a value no one could locate a package by", whatever package that was.
+rec = os.path.join(STATE, "identity.json"); before = open(rec).read()
+held = re.search(r'"artifactDigest":"([0-9a-f]{64})"', before)
+say(held is not None, "G10 the fixture: the record carries a well-formed package digest to break")
+after = before[:held.start(1)] + "not-a-digest" + before[held.end(1):] if held else before
+open(rec, "w").write(after)
+# The broken value is shorter than a digest, so "same length" is not a property of this fixture. What must hold:
+# the one digest is gone, the broken value is in its place, and nothing else in the record moved.
+say(after != before and held.group(0) not in after and '"artifactDigest":"not-a-digest"' in after
+    and after.replace('"artifactDigest":"not-a-digest"', held.group(0)) == before,
+    "G10 the fixture: that digest is replaced, in place, by a value that names no package; nothing else moved")
+rc, out, err, _ = sh("upgrade", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("running") is False and v.get("artifactDigest") == B, "G10 a record naming no usable package: the upgrade still succeeds", out.strip()[:80])
+say(field(os.path.join(STATE, "identity.json"), "artifactDigest") == B, "G10 the record now names a real package")
 # ---------------------------------------------------------------- renew
+# A renewal is ONE step too: the new leaf is published and, when a listener had been running, the listener is
+# restarted on it. No backup of the previous leaf, no commit, no rollback, no residue.
 print("[renew]")
+rc_s, out_s, err_s, _ = sh("start", RB, B, Bdev, stdin=RQ); say(rc_s == 0, "E7 start before the renewal", err_s.strip()[:60])
 leaf0 = der(os.path.join(STATE, "tls.pem")); ca0 = der(os.path.join(STATE, "ca.pem")); key0 = os.stat(os.path.join(STATE, "ca.key")).st_mtime
-rc, out, err, _ = sh("renew", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+rc, out, err, _ = sh("renew", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
 say(rc == 0 and err == "" and v.get("renewed") is True and v.get("running") is True and v["leafSha256"] != leaf0 and der(os.path.join(STATE, "ca.pem")) == ca0 and os.stat(os.path.join(STATE, "ca.key")).st_mtime == key0, "E8 renew: a new leaf from the SAME CA; ca.key untouched", out.strip()[:80])
-r = res(".renew-"); say(len(r) == 1 and sorted(os.listdir(r[0])) == ["restore.json", "tls.pem.previous"], "E8 the residue holds exactly the restore record and the previous leaf")
+say(sorted(d for d in os.listdir(STORAGE) if d.startswith(".renew-") or d.startswith(".upgrade-")) == [], "E8 no residue: nothing of the previous leaf is kept")
 say(tls_leaf_live() == v["leafSha256"], "E8 the live listener presents the new leaf")
-rc, out, err, _ = sh("renew-commit", RB, A, Adev, stdin=RQ); clean("E8 renew-commit", rc, out, err, 0); say(len(res(".renew-")) == 0, "E8 no residue after commit")
-# E9: the product did NOT see the new leaf. renew-rollback must put the previous leaf back, restart the listener
-# if it had been running, and leave no residue — the mirror of G6 for the certificate instead of the version.
-leaf1 = der(os.path.join(STATE, "tls.pem"))
-rc, out, err, _ = sh("renew", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("renewed") is True and v["leafSha256"] != leaf1 and len(res(".renew-")) == 1, "E9 the renewal (the product is about to reject the leaf)", "exit=%s %s" % (rc, err.strip()[:60]))
-rc, out, err, _ = sh("renew-rollback", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("renewed") is False and v.get("running") is True and v.get("leafSha256") == leaf1, "E9 the product did not see the new leaf: renew-rollback puts the previous leaf back", "exit=%s stdout=%r stderr=%r" % (rc, out.strip()[:120], err.strip()[:120]))
-say(len(res(".renew-")) == 0, "E9 no residue after the rollback")
-say(tls_leaf_live() == leaf1, "E9 the live listener presents the previous leaf again")
-say(len(listeners()) == 1 and der(os.path.join(STATE, "tls.pem")) == leaf1, "E9 exactly one listener is running and the file on disk is the previous leaf")
-# E10: renew-rollback with nothing to roll back is not a failure. It reports the state and changes nothing: the
-# next operation settles a leftover, and an operation that finds none must leave well enough alone.
-rc, out, err, _ = sh("renew-rollback", RB, A, Adev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
-say(rc == 0 and err == "" and v.get("renewed") is False and v.get("running") is True and v.get("leafSha256") == leaf1, "E10 renew-rollback with no residue reports the state and succeeds", "exit=%s stdout=%r stderr=%r" % (rc, out.strip()[:120], err.strip()[:120]))
-say(len(res(".renew-")) == 0 and der(os.path.join(STATE, "tls.pem")) == leaf1 and tls_leaf_live() == leaf1 and len(listeners()) == 1, "E10 it changed nothing: same leaf on disk, same leaf presented, one listener, no residue")
+say(len(listeners()) == 1 and len(holders()) == 1, "E8 exactly one listener and one holder are running")
+# E8: a renewal with the listener stopped changes the leaf on the disk and starts nothing.
+sh("stop", RB, B, Bdev, stdin=RQ); leaf1 = der(os.path.join(STATE, "tls.pem"))
+rc, out, err, _ = sh("renew", RB, B, Bdev, stdin=RQ); v = json.loads(out) if rc == 0 else {}
+say(rc == 0 and err == "" and v.get("renewed") is True and v.get("running") is False and v["leafSha256"] != leaf1 and len(listeners()) == 0, "E9 renew with the listener stopped: a new leaf on the disk, nothing started", out.strip()[:80])
+# E11: no private key material is left anywhere the renewal worked. The scratch directory held one; it is gone.
+say(sorted(d for d in os.listdir(STORAGE) if d.startswith(".renew-")) == [], "E11 the scratch directory that held a private key is gone")
+say(not [f for f in os.listdir(STATE) if f.endswith(".tmp")], "E11 no temporary file is left in the installation")
 # ---------------------------------------------------------------- uninstall
 print("[uninstall]")
 for f in ("workspace/notes.txt", "process.log"): os.makedirs(os.path.dirname(os.path.join(ROOT, f)), exist_ok=True); open(os.path.join(ROOT, f), "w").write("user data")

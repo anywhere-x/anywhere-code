@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,13 +12,12 @@ import { SCHEMA_SQL } from "../db/schema";
 import { buildAllowedHostHeaders, hostGuard } from "../middleware/origin-guard";
 import router, { createDeviceRoutes } from "./devices";
 import { requireDeviceForEngine } from "../services/device-resolver";
+import { closeSshDeviceHost } from "../services/ssh-device-host";
 import type { engineBackendServices } from "../services/engine/backend-context";
 import type { EngineContextResolver } from "../services/engine/context";
 import { EngineCredentialVault } from "../services/engine/credential-vault";
 import { httpCredentialForDevice, prepareHttpDeviceToken } from "../services/http-device-config";
 import { createEngineSessionContextMiddleware } from "./engine-session-context";
-import { closeSshDeviceHost, configureSshDeviceHost } from "../services/ssh-device-host";
-import { rustPackage } from "../test-utils/ssh-device-remote-fixture";
 
 const state = vi.hoisted(() => ({ db: null as unknown as Database.Database }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
@@ -233,51 +231,6 @@ describe("HTTPS device settings", () => {
     expect(mixed.body.code).toBe("DEVICE_TLS_CA_INVALID");
     expect(mixed.text).not.toContain("PRIVATE KEY");
     expect(state.db.prepare("SELECT COUNT(*) FROM devices").pluck().get()).toBe(0);
-  });
-});
-
-describe("the declared Runtime update state on the device list", () => {
-  let bundled: Awaited<ReturnType<typeof rustPackage>>;
-  /** Scratch for the bundled package fixture; removed once the whole describe has run. */
-  let packageScratch: string | undefined;
-  const installedDigest = createHash("sha256").update("a package some earlier build installed").digest("hex");
-  afterAll(() => { if (packageScratch) fs.rmSync(packageScratch, { recursive: true, force: true }); });
-  /** An installed manual Runtime recording the given package. */
-  async function installedRuntime(artifactDigest: string) {
-    const { body: { id, device_id: deviceId } } = await request(app()).post("/create")
-      .send({ ...draft(), base_url: `https://device-${randomUUID().slice(0, 8)}.test:9443`, device_token: deviceToken }).expect(200);
-    const stored = rawDevice(id);
-    state.db.prepare("UPDATE devices SET config=? WHERE id=?").run(JSON.stringify({ ...JSON.parse(stored.config),
-      https_installed: true, https_install_ssh: sshTrust, https_runtime_mode: "manual", https_install_root: "/original/runtime",
-      https_autostart: false, https_runtime_implementation: "rust", https_runtime_artifact_digest: artifactDigest }), id);
-    return { id, deviceId };
-  }
-
-  it("says unknown while this host carries no bundled package, then current or available once it does", async () => {
-    const current = await installedRuntime(installedDigest);
-    const behind = await installedRuntime(installedDigest);
-    let listed = (await request(app()).get("/").expect(200)).body.items as Array<{ id: string; https_runtime_update?: string }>;
-    expect(listed.find(row => row.id === current.id)?.https_runtime_update).toBe("unknown");
-    expect(JSON.stringify(listed.find(row => row.id === behind.id))).not.toContain(installedDigest);
-
-    // The fixture wants a scratch directory and a home for its simulated account; both are private and temporary.
-    packageScratch = fs.mkdtempSync(path.join(os.tmpdir(), "anywhere-bundled-"));
-    bundled = await rustPackage(packageScratch, packageScratch, path.join(packageScratch, "device.log"));
-    configureSshDeviceHost({ rustArtifactDirectory: bundled.directory });
-    // The row that now matches the bundled package is current; the other one is behind it.
-    const stored = rawDevice(current.id);
-    state.db.prepare("UPDATE devices SET config=? WHERE id=?").run(JSON.stringify({ ...JSON.parse(stored.config),
-      https_runtime_artifact_digest: bundled.digest }), current.id);
-
-    const response = await request(app()).get("/").expect(200);
-    listed = response.body.items;
-    expect(listed.find(row => row.id === current.id)?.https_runtime_update).toBe("current");
-    expect(listed.find(row => row.id === behind.id)?.https_runtime_update).toBe("available");
-    // A device that is not an installed Runtime gets no answer at all rather than a wrong one.
-    const { body: { id: plainId } } = await request(app()).post("/create").send({ ...draft(), device_token: deviceToken }).expect(200);
-    listed = (await request(app()).get("/").expect(200)).body.items;
-    expect(listed.find(row => row.id === plainId)).not.toHaveProperty("https_runtime_update");
-    for (const secret of [installedDigest, bundled.digest, "https_runtime_artifact_digest"]) expect(response.text).not.toContain(secret);
   });
 });
 

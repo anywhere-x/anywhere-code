@@ -762,6 +762,7 @@ export const useAppStore = defineStore("app", () => {
     deviceStatusLoading: devicesState.deviceStatusLoading,
     managedDevices: devicesState.managedDevices,
     sshDevicesAvailable: devicesState.sshDevicesAvailable,
+    requiredProtocolVersion: devicesState.requiredProtocolVersion,
     setWorkspaceBinding,
     applyAgentWorkspace,
     /** While the input box's manual pick is not confirmed yet, the Git query follows this directory intent. */
