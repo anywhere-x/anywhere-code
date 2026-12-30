@@ -283,7 +283,7 @@ describe("independent Side Chat through real authorization middleware and SDK fa
   it("applies the Side Chat permission overlay on every send, independently of client permission choices", async () => {
     const { app } = setup();
     const created = await createSide(app);
-    const fields = { model_id: "model", content: "Question", workspaces, active_workspace_id: "workspace" };
+    const fields = { model_id: "model", thinking: "off", content: "Question", workspaces, active_workspace_id: "workspace" };
     const requested: PermissionInput = { preset: "full_access", rules: [{ tools: "DispatchSubagent", decision: "allow", reason: "Client choice" }] };
     const send = async (sessionId: string, id: string, selected?: PermissionInput) => {
       await request(app).post("/api/sessions/chat").send({ ...fields, session_id: sessionId, request_id: id, permission: selected }).expect(200);
@@ -376,8 +376,17 @@ describe("independent Side Chat through real authorization middleware and SDK fa
     expect((call.args[0] as { metadata: unknown }).metadata).toBeDefined();
     expect(created.model_id).toBe("model");
     state.created.clear(); state.calls = []; state.summary = {};
+    // The source holds no model and the request captures none: there is no model and tier that anyone chose,
+    // so the Side Chat is not created rather than started on a model and a tier picked by default.
     const noCapture = sideBody("defaults-empty"); delete noCapture.side_chat_captured;
-    await request(app).post("/api/sessions/create").send(noCapture).expect(200);
+    const refused = await request(app).post("/api/sessions/create").send(noCapture);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.code).toBe("SIDE_CHAT_MODEL_REQUIRED");
+    // With the source's model and tier readable again, the same request is created and keeps them.
+    state.summary = { model: { id: "model", name: "fixture-model", provider: "openai-chat", thinking_level: "off" } };
+    state.created.clear(); state.calls = [];
+    const kept = await request(app).post("/api/sessions/create").send(sideBody("defaults-kept"));
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
     state.observationAgentId = "child"; state.created.clear(); state.calls = [];
     const mismatch = await request(app).post("/api/sessions/create").send(sideBody("defaults-mismatch"));
     expect(mismatch.status, JSON.stringify(mismatch.body)).toBe(502);

@@ -24,7 +24,7 @@ import { withSessionTerminalLock } from "./session-terminals";
 const text = { type: "string", pattern: "\\S" };
 const title = { ...text, maxLength: SESSION_TITLE_MAX_LEN };
 const offset = { type: "integer", minimum: 0 };
-const model_id = { ...text, description: "Model selection from list_models: use the exact model_id, or append a supported thinking tier as model_id:tier (for example model_abc:high). Do not use the display name." };
+const model_id = { ...text, description: "Model from list_models with its thinking tier, written model:tier. The model part is the display name (for example GLM-5.4:high), the model_id, or protocol/model; the tier is one of that model's thinking_options." };
 const project_id = { ...text, description: "Owned project ID from list_projects." };
 const limit = { type: "integer", minimum: 1, maximum: 10, description: "Runs per history window (default 5)." };
 const max_chars = { type: "integer", minimum: 1, maximum: 16000, description: "Total message characters per response (default 8000)." };
@@ -47,28 +47,62 @@ const answers = {
 type Field = { type: string; enum?: string[]; minimum?: number; maximum?: number; maxLength?: number; description?: string };
 type ToolModelSelection = { modelId: string; thinking?: string };
 
-/** Parse the product-tool spelling model_id[:thinking_tier] without treating the tier as part of the model identity. */
-export function resolveToolModelSelection(raw: string, models: ReturnType<typeof listModels>): ToolModelSelection {
-  const value = raw.trim();
-  const exact = models.find(model => model.id === value);
-  if (exact) return { modelId: exact.id };
-  const separator = value.lastIndexOf(":");
-  if (separator <= 0 || separator === value.length - 1) {
-    throw Object.assign(new Error("Use the exact model_id from list_models, optionally followed by :thinking_tier."), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
+type CatalogueModel = ReturnType<typeof listModels>[number];
+
+/** The model part of a selection, by the engine's SA-17: a display name, the catalogue's model ID, or
+ *  `protocol/model`. One entry only: a display name several entries share resolves to none of them. */
+function catalogueEntry(part: string, models: CatalogueModel[]): CatalogueModel | { ambiguous: CatalogueModel[] } | undefined {
+  const byId = models.find(model => model.id === part);
+  if (byId) return byId;
+  const byName = models.filter(model => String(model.model) === part);
+  if (byName.length > 1) return { ambiguous: byName };
+  if (byName.length === 1) return byName[0];
+  const slash = part.indexOf("/");
+  if (slash > 0 && slash < part.length - 1) {
+    const protocol = part.slice(0, slash), name = part.slice(slash + 1);
+    // A catalogue row carries its protocol as `provider_type`, falling back to the declared provider.
+    const byProtocol = models.filter(model => {
+      const row = model as Record<string, unknown>;
+      return String(row.provider_type || row.provider || "openai") === protocol && String(model.model) === name;
+    });
+    if (byProtocol.length > 1) return { ambiguous: byProtocol };
+    if (byProtocol.length === 1) return byProtocol[0];
   }
-  const modelId = value.slice(0, separator);
-  const thinking = value.slice(separator + 1);
-  const model = models.find(candidate => candidate.id === modelId);
-  if (!model) {
-    throw Object.assign(new Error("Use the exact model_id from list_models; the model display name is not accepted."), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
-  }
-  const options = model.thinking_options as Array<{ value?: string }> | undefined;
-  if (!options?.some(option => option.value === thinking)) {
-    const supported = options?.map(option => option.value).filter((value): value is string => Boolean(value)) ?? [];
-    throw Object.assign(new Error(`Thinking tier "${thinking}" is not supported by this model. Supported tiers: ${supported.join(", ") || "none"}.`), { status: 400, code: "INVALID_THINKING_TIER", retryable: false });
-  }
-  return { modelId, thinking };
+  return undefined;
 }
+
+const selectionRefusal = (detail: string) => Object.assign(new Error(detail), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
+
+/** Parse `model:thinking_tier` the way the engine parses a subagent's model (SA-17). The model part is a display
+ *  name, the catalogue model ID, or `protocol/model`. The tier is required: a session is created, and a message
+ *  is sent, with the tier the caller chose, never with a default picked for it. The tier must be one the entry
+ *  advertises, and is never part of the model identity. */
+export function resolveToolModelSelection(raw: string, models: CatalogueModel[]): ToolModelSelection {
+  const value = raw.trim();
+  const separator = value.lastIndexOf(":");
+  const modelPart = separator > 0 ? value.slice(0, separator) : value;
+  const thinking = separator > 0 ? value.slice(separator + 1) : undefined;
+  const entry = catalogueEntry(modelPart, models);
+  // The model is settled first: a name that is not in the catalogue is told so, whatever tier it carries.
+  if (entry === undefined) {
+    const known = models.map(model => `${model.model} (${model.id})`).join(", ") || "none";
+    throw selectionRefusal(`"${modelPart}" is not a model in list_models. Write its display name or model_id; available: ${known}.`);
+  }
+  if ("ambiguous" in entry) {
+    throw selectionRefusal(`"${modelPart}" is the display name of ${entry.ambiguous.length} models. Name one by model_id: ${entry.ambiguous.map(model => `${model.model} (${model.id})`).join(", ")}.`);
+  }
+  const options = (entry.thinking_options as Array<{ value?: string }> | undefined)?.map(option => option.value).filter((tier): tier is string => Boolean(tier)) ?? [];
+  // No tier means no default is chosen for the caller: on 12-29 a session created without a tier ran on the
+  // lowest one and did damage a capable model would not have done.
+  if (thinking === undefined || thinking === "") {
+    throw selectionRefusal(`"${value}" names no thinking tier, and none is chosen for you. Write ${entry.model} as ${entry.model}:tier; tiers: ${options.join(", ") || "none"}.`);
+  }
+  if (!options.includes(thinking)) {
+    throw Object.assign(new Error(`Thinking tier "${thinking}" is not supported by ${entry.model}. Supported tiers: ${options.join(", ") || "none"}.`), { status: 400, code: "INVALID_THINKING_TIER", retryable: false });
+  }
+  return { modelId: entry.id, thinking };
+}
+
 function tool(name: string, description: string, properties: Record<string, Field>, required: string[], readOnlyHint = true) {
   return { name, title: `chat.appTools.${name}`, description,
     inputSchema: { type: "object" as const, properties, required, additionalProperties: false },
@@ -79,39 +113,53 @@ function tool(name: string, description: string, properties: Record<string, Fiel
  * Name the offending field instead of answering "invalid arguments". The model
  * only sees this text, so an unnamed conflict makes it retry the same shape.
  */
-function argumentProblem(schema: { required: string[]; properties: Record<string, Field> }, args: Record<string, unknown>): string | undefined {
+type ArgumentCheck = { fields: Record<string, unknown> } | { problem: string };
+
+/** Validate a command's fields and return the fields to run it with, or the one problem found.
+ *
+ *  Name the offending field instead of answering "invalid arguments". The model only sees this text, so an
+ *  unnamed conflict makes it retry the same shape.
+ *
+ *  `null` is JSON's way of saying a value is absent. For an optional field it means the field was omitted: it is
+ *  dropped from the returned fields, so nothing downstream reads it. A required field has no "absent", so null
+ *  there is the field missing, and the reason says so. */
+function checkedArguments(schema: { required: string[]; properties: Record<string, Field> }, args: Record<string, unknown>): ArgumentCheck {
+  const required = new Set(schema.required);
+  const missingNull = schema.required.find(key => Object.hasOwn(args, key) && args[key] === null);
+  if (missingNull) return { problem: `Missing the required field "${missingNull}": it was given as null, but a value is required.` };
+  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => !(value === null && !required.has(key))));
   const missing = schema.required.find(key => !Object.hasOwn(args, key));
-  if (missing) return `Missing the required field "${missing}".`;
+  if (missing) return { problem: `Missing the required field "${missing}".` };
   for (const [key, value] of Object.entries(args)) {
     const field = schema.properties[key];
-    if (!field) return `Unknown field "${key}". Accepted fields: ${Object.keys(schema.properties).join(", ")}.`;
+    if (!field) return { problem: `Unknown field "${key}". Accepted fields: ${Object.keys(schema.properties).join(", ")}.` };
     if (field.type === "array") {
-      if (!Array.isArray(value) || !value.length) return `"${key}" must be a non-empty array.`;
+      if (!Array.isArray(value) || !value.length) return { problem: `"${key}" must be a non-empty array.` };
       continue;
     }
     if (field.type === "boolean") {
-      if (typeof value !== "boolean") return `"${key}" must be a boolean.`;
+      if (typeof value !== "boolean") return { problem: `"${key}" must be a boolean.` };
       continue;
     }
     if (field.type === "integer") {
-      if (typeof value !== "number" || !Number.isSafeInteger(value)) return `"${key}" must be a whole number.`;
-      if (value < field.minimum!) return `"${key}" must be at least ${field.minimum}.`;
-      if (field.maximum !== undefined && value > field.maximum) return `"${key}" must be at most ${field.maximum}.`;
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) return { problem: `"${key}" must be a whole number.` };
+      if (value < field.minimum!) return { problem: `"${key}" must be at least ${field.minimum}.` };
+      if (field.maximum !== undefined && value > field.maximum) return { problem: `"${key}" must be at most ${field.maximum}.` };
       continue;
     }
-    if (typeof value !== "string" || !value.trim()) return `"${key}" must be a non-empty string.`;
-    if (field.enum !== undefined && !field.enum.includes(value)) return `"${key}" must be one of: ${field.enum.join(", ")}.`;
-    if (field.maxLength !== undefined && [...value].length > field.maxLength) return `"${key}" is longer than ${field.maxLength} characters.`;
+    if (typeof value !== "string" || !value.trim()) return { problem: `"${key}" must be a non-empty string.` };
+    if (field.enum !== undefined && !field.enum.includes(value)) return { problem: `"${key}" must be one of: ${field.enum.join(", ")}.` };
+    if (field.maxLength !== undefined && [...value].length > field.maxLength) return { problem: `"${key}" is longer than ${field.maxLength} characters.` };
   }
   if (args.include_messages === false) {
     const conflict = ["agent_id", "cursor", "limit", "max_chars"].find(key => Object.hasOwn(args, key));
-    if (conflict) return `"include_messages": false returns product metadata alone, so "${conflict}" cannot be combined with it.`;
+    if (conflict) return { problem: `"include_messages": false returns product metadata alone, so "${conflict}" cannot be combined with it.` };
   }
   if (args.cursor !== undefined) {
     const conflict = Object.keys(args).find(key => key !== "cursor" && key !== "max_chars");
-    if (conflict) return `"cursor" continues a reference read, so it cannot be combined with "${conflict}". Pass the cursor alone or with "max_chars".`;
+    if (conflict) return { problem: `"cursor" continues a reference read, so it cannot be combined with "${conflict}". Pass the cursor alone or with "max_chars".` };
   }
-  return undefined;
+  return { fields: args };
 }
 const permissionChoices = localizePermissionPresets("en");
 const permissionField = {
@@ -123,7 +171,7 @@ const permissionField = {
 
 export const sessionTools = [
   tool("list_engines", "List active Engine connections available to this owner. Use connection_id to select the destination of create_session.", { offset }, []),
-  tool("list_models", "List enabled models available to your main sessions. Each item includes the exact model_id, description, and supported thinking_options. Use model_id or model_id:thinking_tier to create a session or change the model for a cross-session message.", { offset }, []),
+  tool("list_models", "List enabled models available to your main sessions. Each item includes the model display name, the model_id, and the supported thinking_options. To create a session or change the model for a cross-session message, write model:tier: the display name (for example GLM-5.4:high), the model_id, or protocol/model, with one of that model's thinking_options.", { offset }, []),
   tool("list_projects", "List the user's projects and registered workspace directories, primary first. Use next_offset for more.", { offset }, []),
   tool("list_sessions", "List active sessions with up to five child agents each, optionally in one project. Use next_offset for more sessions and pass session_id plus subagents_next to list_session_subagents for more children. null subagents means unavailable.", { project_id, offset }, []),
   tool("search_sessions", "Search titles and public messages, optionally in one project. Use next_offset even for empty pages. Pass a match cursor to read_session to start at the matched text.", { project_id, query: { ...text, maxLength: 128 }, offset }, ["query"]),
@@ -133,13 +181,13 @@ export const sessionTools = [
     cursor: { ...text, description: "Continuation or search hit. Use alone or with max_chars only." }, limit, max_chars,
   }, []),
   tool("create_session", "Create a session in an existing project and send its first message. The project supplies the workspace and device. Use list_projects if you need the project ID. The Engine defaults to this connection. Only on explicit user request.", {
-    connection_id: text,
+    connection_id: { ...text, description: "Omit to create the session on the current engine. To use another engine, copy its connection_id from list_engines." },
     project_id: { ...project_id, description: "Required project ID from list_projects. The project supplies its workspace and device." },
     title,
-    model: { ...model_id, description: "Model selection from list_models: model_id[:thinking_tier]. Example: model_abc:high." },
+    model: { ...model_id, description: "Required as model:tier. The model is a display name from list_models (for example GLM-5.4:high), a model_id, or protocol/model; the tier is one of that model's thinking_options." },
     message: text, permission: permissionField },
   ["title", "model", "message", "project_id"], false),
-  tool("send_message", "Send a message with the destination session’s existing permissions. To reply to an <anywhere_ai_message>, use its <product_session_id> as product_session_id. message is the body text alone: do not write the <anywhere_ai_message> envelope or its tags in it, and do not escape XML. Delivery does not wait for a reply. Optional model: model_id[:thinking_tier] from list_models.", { ...destinationFields, message: text, model: { ...model_id, description: "Optional model selection: model_id[:thinking_tier]. By default use the destination session’s selected model." } }, ["message"], false),
+  tool("send_message", "Send a message with the destination session’s existing permissions. To reply to an <anywhere_ai_message>, use its <product_session_id> as product_session_id. message is the body text alone: do not write the <anywhere_ai_message> envelope or its tags in it, and do not escape XML. Delivery does not wait for a reply. Optional model: model_id[:thinking_tier] from list_models.", { ...destinationFields, message: text, model: { ...model_id, description: "Optional. When given, write model:tier: a display name from list_models (for example GLM-5.4:high), a model_id, or protocol/model, with one of that model's thinking_options. Omit to use the destination session’s selected model." } }, ["message"], false),
   tool("list_pending_requests", "List actions and questions in other sessions that are waiting for a human to approve or answer. Not a task list for this session. Use when the user asks what is waiting or names a session to handle. Two mutually exclusive shapes. (1) Directory: no session target; summaries grouped by session_id, optionally filtered by project_id; an empty page with next_offset still has more pages. (2) Details: give exactly one of session_id, product_session_id or target, and nothing else, to inspect that session's actions, arguments and questions before responding.",
     { ...destinationFields, offset, project_id }, []),
   tool("resolve_approval", "Approve or reject one pending action in another session. Inspect the action first and follow the user's authorization. Use one session identifier plus agent_id and block_id. Only rejection accepts a reason.", {
@@ -160,8 +208,9 @@ export const sessionTools = [
 export async function runSessionTool(scope: ProductToolsScope, name: string, args: Record<string, unknown>, callId: string, agentId: string) {
   const schema = sessionTools.find(t => t.name === name)?.inputSchema;
   if (!schema) engineFailure("INVALID_ARGUMENT", `Unknown session tool "${name}".`, 400);
-  const problem = argumentProblem(schema, args);
-  if (problem) engineFailure("INVALID_ARGUMENT", problem, 400);
+  const checked = checkedArguments(schema, args);
+  if ("problem" in checked) engineFailure("INVALID_ARGUMENT", checked.problem, 400);
+  args = checked.fields;
   const owner = scope.owner_user_id;
   const requestId = createHash("sha256").update(JSON.stringify([scope.product_session_id, name, callId])).digest("hex");
   const backend = engineBackendServices();
@@ -261,9 +310,10 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
         const { snapshot } = await client.readSessionTimeline(sessionId, { limit: 1 });
         const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
         if (!main) engineFailure("ENGINE_PROTOCOL", "The target session has no main-agent snapshot", 502);
-        const initialModel = snapshot.metadata?.app_initial_model_id;
-        const modelId = requestedSelection?.modelId ?? main.model_id
-          ?? (typeof initialModel === "string" ? initialModel : undefined);
+        // The model and its tier are one choice. With a selection both are named; without one neither is, and
+        // the target session keeps the pair it last ran on. The model is not assembled here from the snapshot on
+        // its own: that sent a model without a tier, and the tier was then supplied by a default.
+        const modelId = requestedSelection?.modelId;
         const thinking = requestedSelection?.thinking;
         const initialPermission = snapshot.metadata?.app_initial_permission;
         const permission = typeof initialPermission === "string" && permissionField.enum.includes(initialPermission)

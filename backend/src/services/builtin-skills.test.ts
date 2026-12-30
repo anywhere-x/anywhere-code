@@ -172,10 +172,40 @@ describe("ensureBuiltinSkillsMaterialized", () => {
         expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
         expect(input, "the retired args name").not.toHaveProperty("args");
         expect(validator.getValidator(tool.inputSchema)(input.command_args), input.command).toMatchObject({ valid: true });
-        // Every field the description marks as required for this command is present in the example.
+        // The description line for this command agrees with its schema: every field is named with its type,
+        // optional fields alone carry "?", and an enum's allowed values are spelled out. The model fills the
+        // call from this line, so it must not drift from what the command accepts.
         const line = advertised.description.split("\n").find(text => text.startsWith(`${input.command} {`))!;
-        for (const required of tool.inputSchema.required ?? []) expect(line, input.command).toMatch(new RegExp(`[{,]\\s*${required}:`));
-        for (const key of Object.keys(tool.inputSchema.properties)) expect(line, `${input.command}.${key}`).toMatch(new RegExp(`[{,]\\s*${key}[?:]`));
+        const inside = line.slice(line.indexOf("{") + 1, line.indexOf("}"));
+        // A command without fields shows "{}". Fields are separated by ", " outside parentheses: a hint in
+        // parentheses may itself contain a comma and a colon, as in (model:tier, from list_models).
+        const items: string[] = [];
+        let depth = 0, current = "";
+        for (const ch of inside) {
+          if (ch === "(") depth++;
+          if (ch === ")") depth--;
+          if (ch === "," && depth === 0) { items.push(current); current = ""; continue; }
+          current += ch;
+        }
+        if (current.trim()) items.push(current);
+        const spelled = new Map(items.map(item => {
+          // Split on the first colon: the hint in parentheses may itself contain one, as in (model:tier, …).
+          const colon = item.trim().indexOf(":");
+          const text = item.trim();
+          const hintAt = text.indexOf("(");
+          const end = hintAt === -1 ? text.length : hintAt;
+          const head = text.slice(0, colon);
+          return [head.replace(/\?$/, ""), { optional: head.endsWith("?"), type: text.slice(colon + 1, end), hint: hintAt === -1 ? "" : text.slice(hintAt) }];
+        }));
+        const properties = tool.inputSchema.properties as Record<string, { type?: string; enum?: string[] }>;
+        expect([...spelled.keys()].sort(), input.command).toEqual(Object.keys(properties).sort());
+        const requiredFields = new Set(tool.inputSchema.required ?? []);
+        for (const [key, field] of Object.entries(properties)) {
+          const shown = spelled.get(key)!;
+          expect(shown.optional, `${input.command}.${key} optional`).toBe(!requiredFields.has(key));
+          expect(shown.type, `${input.command}.${key} type`).toBe(field.enum ? "string" : field.type ?? "string");
+          if (field.enum) expect(shown.hint, `${input.command}.${key} values`).toBe(`(${field.enum.join("|")})`);
+        }
       }
     } finally {
       await client.close();

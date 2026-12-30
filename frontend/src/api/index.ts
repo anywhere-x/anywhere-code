@@ -476,6 +476,18 @@ export interface SessionRuntimeOverrides {
   active_workspace_id?: string;
 }
 
+/** The model and its thinking tier are one choice and travel together: a request names both or neither, and the
+ *  product refuses one without the other. Neither means the session keeps the pair it last ran on.
+ *
+ *  A caller that names one alone is a defect, and it is not patched over here by inventing the other half: the
+ *  request goes out with neither, and the mismatch is reported. Before 12-29 the missing half was supplied by
+ *  defaults — the most recently updated model, and the lowest tier — and a session ran on a pair nobody chose. */
+function modelPair(modelId: string | undefined, thinking: string | undefined): { model_id?: string; thinking?: string } {
+  const hasModel = Boolean(modelId), hasTier = Boolean(thinking);
+  if (hasModel !== hasTier) console.error("[chat] model_id and thinking must be named together or not at all; the session keeps its current pair", { modelId, thinking });
+  return hasModel && hasTier ? { model_id: modelId, thinking } : {};
+}
+
 export interface SessionChatOverrides {
   html_action?: import("../../../backend/src/services/html-action").HtmlAction;
   model_id?: string;
@@ -865,8 +877,7 @@ export const sessions = {
       ...(overrides?.html_action ? { html_action: overrides.html_action } : {}),
       ...(input.metadata != null ? { metadata: input.metadata } : {}),
       ...(input.images?.length ? { images: input.images } : {}),
-      ...(overrides?.model_id ? { model_id: overrides.model_id } : {}),
-      ...(overrides?.thinking ? { thinking: overrides.thinking } : {}),
+      ...modelPair(overrides?.model_id, overrides?.thinking),
       ...(overrides?.command ? { command: overrides.command } : {}),
       ...(runtime?.workspaces?.length
         ? { workspaces: runtime.workspaces, active_workspace_id: runtime.active_workspace_id }

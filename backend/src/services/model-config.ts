@@ -365,6 +365,27 @@ export function modelSelectionMetadata(
     thinking_options: thinkingOptions,
   }
 }
+/** The AI reviewer's tier: the first of the model's public tier list (RV-01/RV-04). A model that declares no tier
+ *  gives the reviewer none to run on, and that is said plainly. */
+function reviewerTier(model: unknown, options: Array<{ value?: string }>): string {
+  const first = options[0]?.value
+  if (!first) throw modelConfigError(`${String(model)} declares no thinking tier, so the AI reviewer has none to run on`)
+  return first
+}
+
+/** A run names its thinking tier. An absent, blank or null tier is refused with the tiers the model has, so the
+ *  caller is told what to choose instead of being given the first one. */
+function requireThinkingTier(
+  thinking: string | null | undefined,
+  model: unknown,
+  options: Array<{ value?: string }>,
+): string {
+  const tier = typeof thinking === 'string' ? thinking.trim() : ''
+  if (tier) return tier
+  const tiers = options.map((option) => option.value).filter((value): value is string => Boolean(value))
+  throw modelConfigError(`no thinking tier was chosen for ${String(model)}; choose one: ${tiers.join(', ') || 'none'}`)
+}
+
 export function resolveEffectiveThinkingName(
   thinking: string,
   modelId: string,
@@ -376,13 +397,57 @@ export function resolveEffectiveThinkingName(
     .get(modelId, owner) as Record<string, unknown> | undefined
   if (!row) return null
   const def = storedModelDefinition(row)
-  return thinking === 'off' && !def.thinking.supports_off ? def.thinking.levels[0].name : thinking
+  // "off" that this model cannot take is not the lowest tier. On 12-29 a session that asked for no thinking ran
+  // on the lowest tier instead and did damage a capable model would not have done.
+  if (thinking === 'off' && !def.thinking.supports_off) {
+    throw modelConfigError(`this model cannot turn thinking off; choose one of its tiers: ${def.thinking.levels.map((level) => level.name).join(', ')}`)
+  }
+  return thinking
 }
-export function buildModelConfigFromModelId(
+/** A model as it is offered for selection, not as it runs: it declares its tiers and chooses none. Used for the
+ *  models a subagent may pick from, where the tier is written by the dispatch that selects one. A model built this
+ *  way carries no `thinking_level`, so no default tier is declared for it anywhere downstream. */
+export function listModelInCatalogue(
   modelId: string,
-  thinking: string | null,
   db: ReturnType<typeof getDb>,
   owner: string,
+): Record<string, unknown> | null {
+  return buildModelConfigWithMode(modelId, db, owner, { tier: "none" })
+}
+
+/** The AI reviewer's model (RV-01/RV-04): it runs on the first tier of the model's public tier list, on purpose.
+ *  A reviewer's judgement is single and bounded, so it is given the cheapest tier the model offers. This is the one
+ *  place a tier is chosen without the caller naming it, and it is chosen here, by name, for this caller alone. */
+export function buildReviewerModelConfig(
+  modelId: string,
+  db: ReturnType<typeof getDb>,
+  owner: string,
+): Record<string, unknown> | null {
+  // The first tier of the public tier list is read through the same lookup every other builder uses, so a model
+  // whose provider is disabled is refused here exactly as it is for a run.
+  return buildModelConfigWithMode(modelId, db, owner, { tier: "first" })
+}
+
+/** A model as it runs: `thinking` is the tier it runs on, and it is required. A null or missing tier is refused at
+ *  run time as well as by the type, so a caller that loses the tier cannot quietly get a model without one. */
+export function buildModelConfigFromModelId(
+  modelId: string,
+  thinking: string,
+  db: ReturnType<typeof getDb>,
+  owner: string,
+): Record<string, unknown> | null {
+  return buildModelConfigWithMode(modelId, db, owner, { tier: "named", thinking })
+}
+
+/** How a model's tier is settled: none (the model is listed, not run), a tier the caller named, or the first tier
+ *  of the public list — the AI reviewer's choice alone (RV-01/RV-04). */
+type BuildMode = { tier: "none" } | { tier: "named"; thinking: string } | { tier: "first" }
+
+function buildModelConfigWithMode(
+  modelId: string,
+  db: ReturnType<typeof getDb>,
+  owner: string,
+  mode: BuildMode,
 ): Record<string, unknown> | null {
   const row = db
     .prepare(
@@ -393,8 +458,14 @@ export function buildModelConfigFromModelId(
     .get(modelId, owner) as Record<string, unknown> | undefined
   if (!row || row.enabled === 0) return null
   const def = storedModelDefinition(row)
-  // null explicitly selects array index 0 of this model's public tier list; it never ranks tier names.
-  const wire = resolveModelWire(def, thinking ?? modelSelectionMetadata(row).thinking_options[0]?.value ?? 'off')
+  // No tier is chosen for the caller. Until 12-29 a missing tier took the first tier of the model's list, which
+  // is the lowest one, and a session created without a tier ran on it. A run names its tier or does not start.
+  const options = modelSelectionMetadata(row).thinking_options
+  const tier = mode.tier === "none" ? null
+    : mode.tier === "first" ? reviewerTier(row.model, options)
+    : requireThinkingTier(mode.thinking, row.model, options)
+  // A listed model is not run, so it has no wire of its own: every field it carries is one every tier shares.
+  const wire = tier === null ? null : resolveModelWire(def, tier)
   const provider = String(row.provider_type || row.provider || 'openai')
   const format = row.api_format === 'responses' ? 'responses' : 'chat'
   if (format === 'responses' && provider !== 'openai')
@@ -411,7 +482,7 @@ export function buildModelConfigFromModelId(
     input_types: def.input_types,
     capabilities: def.capabilities,
     ...(def.usage_notes ? { usage_notes: def.usage_notes } : {}),
-    ...wire,
+    ...(wire ?? {}),
   }
   const modelBody = vendorBody(def)
   const modelTemperature = def.parameters.temperature
@@ -474,8 +545,13 @@ export function resolveModelWire(
   def: ModelDefinition,
   thinking: string,
 ): ModelWire & { thinking_level: string } {
-  const effective =
-    thinking === 'off' && !def.thinking.supports_off ? def.thinking.levels[0].name : thinking
+  const effective = thinking
+  // "off" is a tier only where the model declares it. The normalised definition always carries an `off` entry, so
+  // without this check a model that cannot turn thinking off would be sent as though it could, and the provider
+  // would decide what that means.
+  if (effective === 'off' && !def.thinking.supports_off) {
+    throw modelConfigError(`this model cannot turn thinking off; choose one of its tiers: ${def.thinking.levels.map((level) => level.name).join(', ')}`)
+  }
   const selected =
     effective === 'off'
       ? def.thinking.off

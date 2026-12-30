@@ -22,7 +22,7 @@ import type { AnywhereMessageSource } from "../../../contracts/product-tools";
 import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/engine-sdk";
 
 import { getDb } from "../db";
-import { buildModelConfigFromModelId } from "../services/model-config";
+import {buildModelConfigFromModelId, buildReviewerModelConfig, listModelInCatalogue} from "../services/model-config";
 import { availableSubagentModelIds } from "../services/subagent-models";
 import {
   defaultAgentSystemPrompt,
@@ -278,7 +278,8 @@ async function requestDeviceResources(userId: string, sessionRow: SessionRow, pr
 async function assembleRequest(params: {
   userId: string;
   modelId: string;
-  thinking?: string;
+  /** The tier this run is on. Always present: a turn either names it or keeps the session's. */
+  thinking: string;
   sessionRow: SessionRow;
   permission?: unknown;
   sideChat: boolean;
@@ -297,13 +298,15 @@ async function assembleRequest(params: {
   const runSettings = readAgentRunSettings(agent);
   const modelConfig = buildModelConfigFromModelId(
     modelId,
-    params.thinking || "off",
+    params.thinking,
     getDb(),
     userId,
   );
   if (!modelConfig) throw describeModelFailure(modelId, userId);
+  // The models a subagent may choose from are listed, not run: none of them is given a tier here, and the
+  // dispatch that selects one writes the tier.
   const subagentModelConfigs = availableSubagentModelIds(userId)
-    .map(id => buildModelConfigFromModelId(id, null, getDb(), userId))
+    .map(id => listModelInCatalogue(id, getDb(), userId))
     .filter(model => model !== null);
 
   const { bindings, deviceIds } = params.preparedWorkspaces;
@@ -332,7 +335,7 @@ async function assembleRequest(params: {
     requiredPermissionRules: params.sideChat ? SIDE_CHAT_PERMISSION_RULES : undefined,
     reviewerModelConfig: params.permission && typeof params.permission === "object"
       && (params.permission as Record<string, unknown>).attitude === "ai_review"
-      ? buildModelConfigFromModelId(modelId, null, getDb(), userId) : undefined,
+      ? buildReviewerModelConfig(modelId, getDb(), userId) : undefined,
     devices: section,
     globalRules,
     projectRules: resources.projectRules,
@@ -824,11 +827,57 @@ export async function sendProductMessage(
     { ok: true, content: wrapAppMessage(content, source) }, permission.kind === "preserve");
 }
 
+/** The model and thinking tier the session's main agent last ran on, exactly as the engine holds them. The two
+ *  are read from one line of the same snapshot, so they are a pair that was really in effect. */
+async function currentModelPair(userId: string, sessionId: string): Promise<{ model_id: string; thinking_level: string } | null> {
+  let snapshot;
+  try {
+    ({ snapshot } = await getClient(userId).readSessionTimeline(sessionId, { limit: 1 }));
+  } catch (error) {
+    // The session's own facts could not be read, so nothing can be kept. Reported as what it is — the engine
+    // was not reachable for this read — and not as a request that named no model.
+    const code = (error as { code?: string } | null)?.code;
+    if (code) throw error;
+    engineFailure("ENGINE_UNAVAILABLE", "The session's current model and thinking tier could not be read, so they cannot be kept. Try again, or send model_id and thinking together.", 503);
+  }
+  const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
+  if (!main || typeof main.model_id !== "string" || !main.model_id.trim()) return null;
+  if (typeof main.thinking_level !== "string" || !main.thinking_level.trim()) return null;
+  return { model_id: main.model_id, thinking_level: main.thinking_level };
+}
+
+/** The model and its thinking tier are one choice and travel together: a request names both or neither.
+ *  Naming one alone used to be completed by a default — the most recently updated model, and the lowest tier —
+ *  so a run could start on a model and a tier nobody chose. One without the other is refused, and the refusal
+ *  says which half is missing. Returns whether the request names the pair. */
+function declaredModelPair(modelId: unknown, thinking: unknown): boolean {
+  const hasModel = typeof modelId === "string" && Boolean(modelId.trim());
+  const hasTier = typeof thinking === "string" && Boolean(thinking.trim());
+  if (hasModel && hasTier) return true;
+  if (!hasModel && !hasTier) return false;
+  engineFailure("INVALID_ARGUMENT", hasModel
+    ? "A model was named without its thinking tier. Send model_id and thinking together, or neither."
+    : "A thinking tier was named without its model. Send model_id and thinking together, or neither.", 400);
+}
+
 async function submitProductMessage(
   userId: string, sessionId: string, sessionRow: SessionRow, body: ChatBody,
   message: Extract<UserMessageResult, { ok: true }>, preservePermission = false,
 ) {
-    const modelId = resolveModelId(userId, body.model_id);
+    const namesModelPair = declaredModelPair(body.model_id, body.thinking);
+    // Neither is named: the session keeps the model and tier it last ran on, as the engine holds them. The engine
+    // resolves a policy without a tier to the model entry's default, so the entry sent with this turn declares
+    // that same tier; nothing is chosen here. A session that has not run yet has nothing to keep, and is told so.
+    const pair: { modelId: string; thinking: string } = namesModelPair
+      ? { modelId: resolveModelId(userId, body.model_id), thinking: body.thinking as string }
+      : await (async () => {
+          const kept = await currentModelPair(userId, sessionId);
+          if (!kept) {
+            engineFailure("MODEL_CONFIG_REQUIRED", "This session has not run yet, so it has no model and thinking tier to keep. Send model_id and thinking together.", 409);
+          }
+          return { modelId: kept.model_id, thinking: kept.thinking_level };
+        })();
+    const { modelId, thinking } = pair;
         // Working directories are validated here (device exists, path required): a missing working directory still lets the turn go out,
         // and the engine fails it at run time with the reason coming back on the run card (the user sees "this turn failed
         // + why" instead of "the message never went out") — but a misconfigured directory (a nonexistent device) is rejected immediately.
@@ -842,7 +891,7 @@ async function submitProductMessage(
     const assembled = await assembleRequest({
       userId,
       modelId,
-      thinking: body.thinking,
+      thinking,
       sessionRow,
       permission: body.permission,
       sideChat: isSideChatSession(userId, sessionId),

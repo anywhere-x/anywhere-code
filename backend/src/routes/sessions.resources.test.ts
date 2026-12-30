@@ -9,6 +9,9 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { SCHEMA_SQL } from "../db/schema";
 import { resourceDeviceFixture, closeResourceDeviceFixtures } from "../../test-fixtures/resource-device";
 
+// Every real model declares thinking tiers, and a run names one.
+const FIXTURE_TIERS = JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } });
+
 const state = vi.hoisted(() => ({ db: null as unknown as Database.Database,
   openWorkspace: vi.fn<(deviceId: string, owner: string, root: string) => void>(),
   client: {
@@ -67,7 +70,7 @@ async function createBoundChatApp() {
   state.db.prepare("INSERT INTO agents(id,name,description,is_default,created_at,updated_at) VALUES('agent_default','Main','Main',1,'now','now')").run();
   state.db.prepare("INSERT INTO sessions(id,agent_id,owner_user_id,created_at,updated_at) VALUES('s','agent_default','local-user','now','now')").run();
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,created_at,updated_at) VALUES('p','local-user','P','openai','fixture','now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at) VALUES('m','local-user','p','sample',200000,'now','now')").run();
+    state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at,definition) VALUES('m','local-user','p','sample',200000,'now','now',?)").run(FIXTURE_TIERS);
   const { fixtureEngineServices } = await import("../../test-fixtures/engine-services");
   const { createEngineSessionContextMiddleware } = await import("./engine-session-context");
   const services = fixtureEngineServices(state.db, root);
@@ -93,7 +96,7 @@ it("submits regular compaction by kind with the bound session, original request 
     ["compact-3", undefined, "fallback body"],
   ] as const) {
     const response = await request(app).post("/api/sessions/chat").send({
-      session_id: "s", model_id: "m", request_id: requestId, content: "fallback body",
+      session_id: "s", model_id: "m", thinking: "high", request_id: requestId, content: "fallback body",
       command: { name: "compact", instruction },
     });
     expect(response.status).toBe(200);
@@ -114,7 +117,7 @@ it("submits regular compaction by kind with the bound session, original request 
   state.db.prepare("INSERT INTO sessions(id,agent_id,owner_user_id,created_at,updated_at) VALUES('host','agent_default','local-user','now','now')").run();
   state.db.prepare("INSERT INTO session_side_chats(side_session_id,owner_user_id,host_session_id,state,created_at) VALUES('s','local-user','host','active','now')").run();
   await request(app).post("/api/sessions/chat").send({
-    session_id: "s", model_id: "m", request_id: "side-compact", content: "fallback body",
+    session_id: "s", model_id: "m", thinking: "high", request_id: "side-compact", content: "fallback body",
     command: { name: "compact", instruction: "" },
   }).expect(200);
   expect(state.client.submitSessionInput).toHaveBeenCalledTimes(4);
@@ -133,6 +136,7 @@ it.each([
   const response = await request(app).post("/api/sessions/chat").send({
     session_id: "s",
     model_id: "m",
+    thinking: "high",
     request_id: requestId,
     content,
     images: [{ media_type: "image/png", data: useDataUrl ? `data:image/png;base64,${data}` : data }],
@@ -205,7 +209,7 @@ it("uses the newly saved project primary for an existing session's edited resend
   const { workspaces } = project.body;
   const editedRequestId = "edited-input-on-new-primary";
   const edited = await request(app).post("/api/sessions/chat").send({
-    session_id: "s", model_id: "m", request_id: editedRequestId, content: "Edited input",
+    session_id: "s", model_id: "m", thinking: "high", request_id: editedRequestId, content: "Edited input",
     workspaces, active_workspace_id: workspaces[0].id,
   }).expect(200);
   expect(edited.body).toEqual({ status: "delivered", request_id: editedRequestId });
@@ -255,7 +259,7 @@ it("real scans preserve global/project/child skill descriptions and skip invalid
   state.db.prepare("INSERT INTO agents(id,name,description,is_default,created_at,updated_at) VALUES('agent_default','Main','Main',1,'now','now')").run();
   state.db.prepare("INSERT INTO sessions(id,agent_id,owner_user_id,project_path,created_at,updated_at) VALUES('s','agent_default','local-user',?,'now','now')").run(project);
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,created_at,updated_at) VALUES('p','local-user','P','openai','fixture','now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at) VALUES('m','local-user','p','sample',200000,'now','now')").run();
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at,definition) VALUES('m','local-user','p','sample',200000,'now','now',?)").run(FIXTURE_TIERS);
   state.db.prepare("INSERT INTO devices(id,device_id,name,type,config,owner_user_id,created_at,updated_at) VALUES('d','local','Local','local',?,'local-user','now','now')").run(JSON.stringify({ root_path: root }));
   const { fixtureEngineServices } = await import("../../test-fixtures/engine-services");
   const { createEngineSessionContextMiddleware } = await import("./engine-session-context");
@@ -278,7 +282,7 @@ it("real scans preserve global/project/child skill descriptions and skip invalid
   expect(explicit.status).toBe(200);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    const result = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", content: "hi", workspaces: [{ id: "local", device_id: "local", path: project }], active_workspace_id: "local" });
+    const result = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", thinking: "high", content: "hi", workspaces: [{ id: "local", device_id: "local", path: project }], active_workspace_id: "local" });
     expect(result.status).toBe(200);
     const config = sentConfig(0) as Record<string, unknown>;
         const skills = [{ name: "global-guide", description: "Global convention keeps folded meaning", source_uri: deviceFileUri("local", path.join(root, "skills", "global-guide")) }, { name: "project-guide", description: "Project convention\nkeeps the newline\n", source_uri: deviceFileUri("local", path.join(project, ".agents", "skills", "project-guide")) }];
@@ -291,14 +295,14 @@ it("real scans preserve global/project/child skill descriptions and skip invalid
     expect(warn.mock.calls.flat().join(" ")).toMatch(/invalid/);
     state.db.prepare("INSERT INTO devices(id,device_id,name,type,config,base_url,owner_user_id,created_at,updated_at) VALUES('r','remote','Remote','http',?,'https://remote.example','local-user','now','now')").run(JSON.stringify({ root_path: "/remote/runtime-data" }));
     state.db.prepare("UPDATE devices SET headers=? WHERE device_id='remote'").run(JSON.stringify({ Authorization: "Bearer fixture" }));
-    const mixed = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", content: "mixed", workspaces: [{ id: "ws-local", device_id: "local", path: project }, { id: "ws-remote", device_id: "remote", path: "/remote/ws" }], active_workspace_id: "ws-local" });
+    const mixed = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", thinking: "high", content: "mixed", workspaces: [{ id: "ws-local", device_id: "local", path: project }, { id: "ws-remote", device_id: "remote", path: "/remote/ws" }], active_workspace_id: "ws-local" });
     expect(mixed.status).toBe(200);
     const mixedConfig = sentConfig(1) as Record<string, unknown>;
     expect((mixedConfig.devices as { list: Array<Record<string, unknown>> }).list)
       .toContainEqual(expect.objectContaining({ id: "remote", root: "/remote/runtime-data" }));
     expect(mixedConfig.skills).toEqual(skills);
     expect((mixedConfig.subagents as Array<Record<string, unknown>>).find((item) => item.name === "worker")?.skills).toEqual(skills);
-    const selectedRemote = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", content: "remote only", workspaces: [{ id: "remote", device_id: "remote", path: "/remote/ws" }], active_workspace_id: "remote" });
+    const selectedRemote = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", thinking: "high", content: "remote only", workspaces: [{ id: "remote", device_id: "remote", path: "/remote/ws" }], active_workspace_id: "remote" });
     expect(selectedRemote.status).toBe(200);
     const remoteConfig = sentConfig(2) as Record<string, unknown>;
     expect(remoteConfig.skills).toEqual([skills[0]]);
@@ -307,7 +311,7 @@ it("real scans preserve global/project/child skill descriptions and skip invalid
     expect((remoteConfig.subagents as Array<Record<string, unknown>>).some(item => item.name === "worker")).toBe(false);
     expect((remoteConfig.devices as { list: Array<{ id: string }> }).list.map(item => item.id)).toEqual(["remote", "local"]);
     expect(remoteConfig.workspaces).toEqual({ active: "remote", list: [{ id: "remote", root_uri: "file://remote/remote/ws" }] });
-    const rejected = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", content: "bad rules", devices: [{ device_id: "local", workspace: project }], current_device_id: "local", permission: { preset: "workspace_default", rules: [{ tool: "Bash", pattern: "rm *", decision: "trusted" }] } });
+    const rejected = await request(app).post("/api/sessions/chat").send({ session_id: "s", model_id: "m", thinking: "high", content: "bad rules", devices: [{ device_id: "local", workspace: project }], current_device_id: "local", permission: { preset: "workspace_default", rules: [{ tool: "Bash", pattern: "rm *", decision: "trusted" }] } });
     expect(rejected.status).toBe(400); expect(rejected.body.code).toBe("INVALID_CONFIG");
     // Ordinary sends travel through the same-generation input entry now; the count is the same.
     expect(state.client.submitSessionInput).toHaveBeenCalledTimes(3);
@@ -330,7 +334,7 @@ it.each(["builtin_local", "manual_remote"] as const)("%s scans an HTTPS workspac
   state.db.prepare("INSERT INTO agents(id,name,description,is_default,created_at,updated_at) VALUES('agent_default','Main','Main',1,'now','now')").run();
   state.db.prepare("INSERT INTO sessions(id,agent_id,owner_user_id,created_at,updated_at) VALUES('s','agent_default','local-user','now','now')").run();
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,created_at,updated_at) VALUES('p','local-user','p','openai','fixture','now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at) VALUES('m','local-user','p','sample',200000,'now','now')").run();
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at,definition) VALUES('m','local-user','p','sample',200000,'now','now',?)").run(FIXTURE_TIERS);
   state.db.prepare("INSERT INTO devices(id,device_id,name,type,config,base_url,headers,owner_user_id,created_at,updated_at) VALUES('https-row','https-ref','HTTPS fixture','http',?, 'https://fixture.invalid', ?, 'local-user','now','now')")
     .run(JSON.stringify({ root_path: "/remote/runtime-data" }), JSON.stringify({ Authorization: "Bearer fixture" }));
   const { fixtureEngineServices } = await import("../../test-fixtures/engine-services");
@@ -349,7 +353,7 @@ it.each(["builtin_local", "manual_remote"] as const)("%s scans an HTTPS workspac
   app.use(express.json());
   app.use("/api/sessions", createEngineSessionContextMiddleware(() => services), (await import("./sessions")).default);
   const send = () => request(app).post("/api/sessions/chat").send({
-    session_id: "s", model_id: "m", content: "fixture",
+    session_id: "s", model_id: "m", thinking: "high", content: "fixture",
     workspaces: [{ id: "ws-remote", device_id: "https-ref", path: project }], active_workspace_id: "ws-remote",
   });
   const response = await send();
@@ -409,7 +413,7 @@ it("creation and later sends rebuild inherited child catalogs and restart-sensit
   vi.stubEnv("ANYWHERE_DESKTOP_BROWSER_TOKEN", "first-fixture-token");
   state.db.prepare("INSERT INTO agents(id,name,description,is_default,created_at,updated_at) VALUES('agent_default','Main','Main',1,'now','now')").run();
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,created_at,updated_at) VALUES('p','local-user','P','openai','fixture','now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at) VALUES('m','local-user','p','first-model',200000,'now','now')").run();
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,context_size,created_at,updated_at,definition) VALUES('m','local-user','p','first-model',200000,'now','now',?)").run(FIXTURE_TIERS);
   state.db.prepare("INSERT INTO devices(id,device_id,name,type,config,owner_user_id,created_at,updated_at) VALUES('d','local','Local','local',?,'local-user','now','now')").run(JSON.stringify({ root_path: root }));
   const { EngineConnectionStore } = await import("../db/engine-connections");
   const { EngineCredentialVault } = await import("../services/engine/credential-vault");
@@ -433,7 +437,7 @@ it("creation and later sends rebuild inherited child catalogs and restart-sensit
   expect(created.body).toMatchObject({ project_id: expect.any(String), project_path: project.split(path.sep).join("/"), connection_id: engine.connection_id });
   // Ordinary creation now travels through the same-generation create; creation still carries no config (CF-01).
   expect(state.client.createSessionNext.mock.calls[0][0]).not.toHaveProperty("config");
-  const send = (requestId: string) => request(app).post("/api/sessions/chat").send({ session_id: created.body.id, model_id: "m", content: "continue", request_id: requestId });
+  const send = (requestId: string) => request(app).post("/api/sessions/chat").send({ session_id: created.body.id, model_id: "m", thinking: "high", content: "continue", request_id: requestId });
   expect((await send("first-message")).status).toBe(200);
   // Same-generation request read through the legacy lens (agent section lifted); `model` is now models[0].
   const configAt = (index: number): { skills: unknown[]; subagents: Array<{ name: string; skills: unknown[]; model?: unknown }>; mcps: Array<{ name: string; url: string; headers?: { Authorization: { $enc: string } } }>; model: { name: string } } => {

@@ -19,6 +19,9 @@ import { closeLocalTerminalRuntime, configureProductLocalRuntimeScope } from "..
 import { installEngineBackendServicesForTests } from "../services/engine/backend-context";
 import { createEngineSessionContextMiddleware } from "./engine-session-context";
 
+// Every real model declares its thinking tiers; a model without any is not a valid definition. The fixture
+// models declare the same tiers the real catalogue does.
+const TIERS = JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }, { name: "max" }] } }).replaceAll("'", "''");
 const releaseQuestion = {
   title: "发布设置",
   questions: [{ id: "environment", title: "Where are we releasing to?", type: "single_select", options: ["staging", "prod"] }],
@@ -136,7 +139,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         }
         const target = /<product_session_id>([^<]+)<\/product_session_id>/.exec(wire)?.[1];
         const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use_with_approval")?.name;
-        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", command_args: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm" } } } };
+        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", command_args: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm:high" } } } };
       }
       if (/orchid-(search-probe|followup|override)/.test(wire)) {
         appTurns.push({ wire, model: turn.model });
@@ -160,9 +163,11 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         expect(parameters.additionalProperties).toBe(false);
         expect((parameters.properties?.command_args as { type?: string }).type).toBe("object");
         const help = question?.description ?? "";
-        for (const expected of ["Two fields: \"command\" is the command name, \"command_args\" is an object",
-          "request_environment_variables {scope:public|device, device_id?, keys:array}",
-          "ask_user_question {title:string, questions:array}", "list_models {offset?}", "app-control.md"]) {
+        // Both fields are required, an optional field is omitted rather than written as null, and each command's
+        // line spells out its fields with their types, the allowed values and where a copied value comes from.
+        for (const expected of ["Both fields are required.", "never write null",
+          "request_environment_variables {scope:string(public|device), device_id?:string, keys:array}",
+          "ask_user_question {title:string, questions:array}", "list_models {offset?:integer}", "app-control.md"]) {
           expect(help, expected).toContain(expected);
         }
         expect(help).not.toMatch(/\bargs\b(?!_)/);
@@ -184,8 +189,8 @@ it("real product Route → real MCP → engine SSE → product answer → origin
   const client = new AnywhereClient({ baseUrl: info.engine_base, auth: () => ({ Authorization: `Bearer ${signProductJwt({ privateKeyPem: registered.private_key_pem, productId: registered.product_id, productAuthVersion: authenticated.product_auth_version, productKeyVersion: authenticated.product_key_version })}` }) });
   const connection = services.store.create({ owner_user_id: "local-user", name: "Real question Engine", kind: "builtin_local", endpoint: info.engine_base, product_id: authenticated.product_id, product_auth_version: authenticated.product_auth_version, product_key_version: authenticated.product_key_version, transport_key_revision: discovery.transport_key_revision, engine_api_version: authenticated.engine_api_version, client_sdk_version: services.sdk.version, endpoint_policy: "trusted_host_loopback", principal_scope: "backend_service", engine_subject: engineSubject, private_key_pem: registered.private_key_pem });
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,base_url,api_key,enabled,created_at,updated_at) VALUES('qp','local-user','fixture','openai',?,'fixture-only',1,'now','now')").run(info.model_base);
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at) VALUES('qm','local-user','qp','product-question','responses',128000,'now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at) VALUES('qm-orchid','local-user','qp','product-orchid','responses',128000,'earlier','earlier')").run();
+  state.db.prepare(`INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at,definition) VALUES('qm','local-user','qp','product-question','responses',128000,'now','now','${TIERS}')`).run();
+  state.db.prepare(`INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at,definition) VALUES('qm-orchid','local-user','qp','product-orchid','responses',128000,'earlier','earlier','${TIERS}')`).run();
   state.db.prepare("INSERT INTO agents(id,owner_user_id,name,context_config,limit_config,is_default,created_at,updated_at) VALUES('agent_default','local-user','fixture','{}','{}',1,'now','now')").run();
   state.db.prepare("INSERT INTO devices(id,owner_user_id,device_id,name,type,config,enabled,created_at,updated_at) VALUES('qd','local-user','fixture-device','fixture','local',?,1,'now','now')").run(JSON.stringify({ root_path: fixtureRoot }));
   const created = await client.createSessionNext({ main_agent_id: "agent_default", request_id: "question-session" });
@@ -243,7 +248,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
   };
   try {
     const chat = await fetch(`${state.base}/api/sessions/chat`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({
-      session_id: productSid, request_id: "question-message", model_id: "qm", content: "asking about the release environment", permission: { preset: "full_ask" },
+      session_id: productSid, request_id: "question-message", model_id: "qm", thinking: "high", content: "asking about the release environment", permission: { preset: "full_ask" },
       workspaces: [{ id: "qw", device_id: "fixture-device", path: fixtureRoot }], active_workspace_id: "qw",
     }) });
     if (!chat.ok) throw new Error(`question route fixture: ${String((await chat.json()).error)}`);
@@ -309,7 +314,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     const send = (path: string, data: object) => fetch(`${state.base}/api/sessions/${path}`, { method: "POST",
       headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({ session_id: productSid, ...data }) });
     const previousBlock = pending!.block_id;
-    expect((await send("chat", { request_id: "env-form-message", model_id: "qm", content: "environment-form-probe",
+    expect((await send("chat", { request_id: "env-form-message", model_id: "qm", thinking: "high", content: "environment-form-probe",
       permission: { preset: "full_ask" } })).status).toBe(200);
     await until(async () => {
       const { snapshot } = await client.readSessionTimeline(sid, { limit: 1 });
@@ -344,7 +349,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     // Retired shapes on the real Engine: the declaration is closed (`command` and `command_args` only), so
     // the Engine refuses every one of them before dispatch and names the schema violation in the tool result
     // the model reads; none reaches the product. The declared call is dispatched and runs.
-    expect((await send("chat", { request_id: "retired-shape-message", model_id: "qm", content: "retired-shape-probe",
+    expect((await send("chat", { request_id: "retired-shape-message", model_id: "qm", thinking: "high", content: "retired-shape-probe",
       permission: { preset: "full_ask" } })).status).toBe(200);
     await until(async () => (await client.readSessionTimeline(sid)).items.some(item => item.kind === "assistant_message" && item.text === "Models listed"));
     const retiredDb = new Database(join(engineFixture!.root, "engine", "engine.db"), { readonly: true, fileMustExist: true });
@@ -394,7 +399,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
     } catch { /* closed below */ } })();
     try {
       const response = await fetch(`${state.base}/api/sessions/chat`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({
-        session_id: productUsid, request_id: "unattended-message", model_id: "qm", content: "run automatically", permission: { preset: "full_auto" },
+        session_id: productUsid, request_id: "unattended-message", model_id: "qm", thinking: "high", content: "run automatically", permission: { preset: "full_auto" },
         workspaces: [{ id: "qw", device_id: "fixture-device", path: fixtureRoot }], active_workspace_id: "qw",
       }) });
       expect(response.status).toBe(200);
@@ -459,22 +464,25 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       const available = await (await fetch(`${state.base}/api/models/available`)).json();
       const modelList = await call("list_models", {});
       expect(modelList.items.map((row: { model_id: string }) => row.model_id)).toEqual(available.items.map((row: { id: string }) => row.id));
-      expect(modelList.items).toContainEqual(expect.objectContaining({ model_id: "qm-orchid", model: "product-orchid", provider_name: "fixture", description: "", thinking_options: [] }));
+      // list_models shows each model's tiers: the model writes one of them, since a session is never created
+      // without a tier.
+      expect(modelList.items).toContainEqual(expect.objectContaining({ model_id: "qm-orchid", model: "product-orchid", provider_name: "fixture",
+        thinking_options: [{ value: "low", label: "low" }, { value: "high", label: "high" }, { value: "max", label: "max" }] }));
       const beforeCreate = await catalogVersion();
       const omitted = await control.callTool({ ...productCommand("create_session", { title: "Missing model", message: "Test", ...filter }), _meta: {
         ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-model",
       } });
       expect(omitted.isError).toBe(true);
-      const unknown = await control.callTool({ ...productCommand("create_session", { title: "Unavailable model", model: "not-listed", message: "Test", ...filter }), _meta: {
+      const unknown = await control.callTool({ ...productCommand("create_session", { title: "Unavailable model", model: "not-listed:high", message: "Test", ...filter }), _meta: {
         ...context, session_id: source.session_id, agent_id: "source-main", call_id: "unknown-model",
       } });
       expect(unknown.isError).toBe(true);
       const invalidPermission = await control.callTool({ ...productCommand("create_session", {
-        title: "Invalid permission", model: "qm", message: "Test", permission: "readonly", ...filter,
+        title: "Invalid permission", model: "qm:high", message: "Test", permission: "readonly", ...filter,
       }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "invalid-permission" } });
       expect(invalidPermission).toMatchObject({ isError: true, content: [{ type: "text",
         text: 'INVALID_ARGUMENT: "permission" must be one of: workspace_default, ai_review, full_access.' }] });
-      const missingMessage = await control.callTool({ ...productCommand("create_session", { title: "Missing message", model: "qm", ...filter }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-message" } });
+      const missingMessage = await control.callTool({ ...productCommand("create_session", { title: "Missing message", model: "qm:high", ...filter }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "missing-message" } });
       expect(missingMessage).toMatchObject({ isError: true, content: [{ type: "text",
         text: 'INVALID_ARGUMENT: Missing the required field "message".' }] });
       for (const [call_id, workspace, errorCode] of [
@@ -482,11 +490,11 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         ["standalone-device", { ...filter, standalone_device_id: "local" }, "INVALID_ARGUMENT"],
         ["private-project", { project_id: privateProject.id }, "NOT_FOUND"],
       ] as const) {
-        const rejected = await control.callTool({ ...productCommand("create_session", { title: "Project required", model: "qm", message: "Test", ...workspace }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id } });
+        const rejected = await control.callTool({ ...productCommand("create_session", { title: "Project required", model: "qm:high", message: "Test", ...workspace }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id } });
         expect(rejected).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(new RegExp(`^${errorCode}: \\S`)) }] });
       }
       expect(await catalogVersion()).toBe(beforeCreate);
-      const created = await call("create_session", { connection_id: connection.connection_id, title: "Orchid", model: "qm-orchid", message: "orchid-search-probe", ...filter });
+      const created = await call("create_session", { connection_id: connection.connection_id, title: "Orchid", model: "qm-orchid:high", message: "orchid-search-probe", ...filter });
       expect(await catalogVersion()).not.toBe(beforeCreate);
       expect(created).toMatchObject({ title: "Orchid", model_id: "qm-orchid", status: "created" });
       expect(created.message.status).toBe("delivered");
@@ -522,7 +530,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       expect(older.messages[0]).toMatchObject({ text: "orchid-search-probe", from: "s1" });
       expect(await call("send_message", message)).toEqual(receipt);
       expect(appTurns.find(turn => turn.wire.includes("<![CDATA[orchid-followup]]>"))?.model).toBe("product-orchid");
-      await call("send_message", { ...target, message: "orchid-override", model: "qm" }, "check-override");
+      await call("send_message", { ...target, message: "orchid-override", model: "qm:high" }, "check-override");
       await until(async () => appTurns.some(turn => turn.wire.includes("<![CDATA[orchid-override]]>") && turn.model === "product-question"));
       expect((await call("read_session", target)).title).toBe("Orchid");
       expect((await call("list_sessions", filter)).items).toMatchObject([{ ...target, title: "Orchid" }]);
@@ -592,7 +600,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       const manualText = "🪴 manual-xml-probe <anywhere_ai_message> &lt;";
       const manual = await fetch(`${state.base}/api/sessions/chat`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...target, content: manualText, model_id: "qm-orchid", metadata: { anywhere_source: origin },
+        body: JSON.stringify({ ...target, content: manualText, model_id: "qm-orchid", thinking: "high", metadata: { anywhere_source: origin },
           permission: { preset: "readonly", name: "User-selected review" } }),
       });
       expect(manual.status).toBe(200);
@@ -613,7 +621,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "permission-override" } });
       expect(attemptedOverride).toMatchObject({ isError: true, content: [{ type: "text",
         text: 'INVALID_ARGUMENT: Unknown field "permission". Accepted fields: session_id, product_session_id, target, message, model.' }] });
-      const kept = await call("send_message", { ...target, message: "orchid-override", model: "qm" }, "keep-permission");
+      const kept = await call("send_message", { ...target, message: "orchid-override", model: "qm:high" }, "keep-permission");
       await until(async () => (await client.readSessionInput(binding.engine_session_id, kept.request_id)).status === "read");
       const active = (await client.readSessionTimeline(binding.engine_session_id)).snapshot.agents[0];
       expect(active.model_id).toBe("qm");
@@ -625,7 +633,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       ] as const) {
         const args = {
           connection_id: connection.connection_id, ...filter, title: permission,
-          model: "qm", permission, message: "project-permission-probe",
+          model: "qm:high", permission, message: "project-permission-probe",
         };
         const first = await call("create_session", args, "create-" + permission);
         expect(first).toMatchObject({ ...filter, message: { status: "delivered" } });

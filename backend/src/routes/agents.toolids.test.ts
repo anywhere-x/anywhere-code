@@ -84,9 +84,10 @@ function insertUsableModel(): void {
      VALUES ('p1','local-user','p1','openai','https://api.example.com/v1','sk-test',1,?,?)`,
   ).run(ts, ts);
   testDb.current.prepare(
-    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at)
-     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?)`,
-  ).run(ts, ts);
+    // Every real model declares thinking tiers, and a run names one.
+    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at, definition)
+     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?,?)`,
+  ).run(ts, ts, JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }));
 }
 
 function rawToolIds(): string | null {
@@ -253,6 +254,7 @@ describe("tools declaration semantics of POST /api/sessions/chat (tool_ids → r
       .send({
         session_id: "s1",
         model_id: "m1",
+        thinking: "high",
         content: "hi",
         devices: [{ device_id: DEVICE_ID }],
         current_device_id: DEVICE_ID,

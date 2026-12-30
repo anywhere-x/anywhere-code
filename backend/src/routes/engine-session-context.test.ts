@@ -198,7 +198,9 @@ function observationUpdateData(response: { text: string }) {
 function setup() {
   state.db.prepare("INSERT INTO agents(id,owner_user_id,name,is_default,created_at,updated_at) VALUES (?,'local-user','Main',1,'','')").run(ownerDefaultAgentId("local-user"));
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,enabled,created_at,updated_at) VALUES ('provider','local-user','Fixture','openai',1,'','')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,created_at,updated_at) VALUES ('model','local-user','provider','fixture-model','','')").run();
+  // Every real model declares thinking tiers, and a run names one; "off" is one of them here.
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,created_at,updated_at,definition) VALUES ('model','local-user','provider','fixture-model','','',?)")
+    .run(JSON.stringify({ thinking: { supports_off: true, off_position: 0, levels: [{ name: "low" }, { name: "high" }] } }));
   const vault = new EngineCredentialVault(state.db, root), store = new EngineConnectionStore(state.db, vault), resolver = new EngineContextResolver(store);
   const sdk = { version: "0.4.0", signProductJwt: vi.fn(() => "scoped-jwt") } as unknown as EngineIdentitySDK;
   const clients = new ScopedEngineClients(sdk, vault, context => resolver.assertCurrent(context)), keys = new ScopedTransportKeyCache(sdk, context => resolver.assertCurrent(context));
@@ -514,7 +516,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
     state.calls = [];
 
     const sent = await request(boundApp).post("/api/sessions/chat").send({
-      session_id: created.body.id, request_id: "side-first-message", content: "Independent question", model_id: "model",
+      session_id: created.body.id, request_id: "side-first-message", content: "Independent question", model_id: "model", thinking: "off",
       thinking: "off", permission: { preset: "readonly" },
     });
     expect(sent.status, JSON.stringify({ response: sent.body, sdkMethods: state.calls.map(call => call.method) })).toBe(200);
@@ -551,7 +553,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
     try {
       const created = await create(app, a.connection_id, "reverse-create");
       for (const workspaces of [[], [{ id: "workspace", device_id: "local", path: "/explicit/project" }]]) {
-        await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, request_id: `turn-${workspaces.length}`, content: "hello", model_id: "model", workspaces }).expect(200);
+        await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, request_id: `turn-${workspaces.length}`, content: "hello", model_id: "model", thinking: "off", workspaces }).expect(200);
         // Ordinary /chat now submits through the same-generation input entry: the request is ONE object carrying
         // session_id/input/config (not (sessionId, body)). devices / workspaces / mcps keep their places.
         const call = state.calls.filter(call => call.method === "submitSessionInput").at(-1)!;
@@ -565,7 +567,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
       const current = store.connection("local-user", a.connection_id)!;
       store.setConfigurationSharing("local-user", a.connection_id, current.connection_revision, false);
       const before = state.calls.length;
-      await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, content: "revoked", model_id: "model", workspaces: [], active_workspace_id: "" }).expect(response => expect(response.status, JSON.stringify(response.body)).toBe(403)).expect(response => expect(response.body.code).toBe("ENGINE_RESOURCE_SHARING_REQUIRED"));
+      await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, content: "revoked", model_id: "model", thinking: "off", workspaces: [], active_workspace_id: "" }).expect(response => expect(response.status, JSON.stringify(response.body)).toBe(403)).expect(response => expect(response.body.code).toBe("ENGINE_RESOURCE_SHARING_REQUIRED"));
       expect(state.calls).toHaveLength(before);
     } finally { vi.unstubAllEnvs(); }
   });
@@ -586,7 +588,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
       const { browserTokenPrincipal } = await import("../../../desktop/src/browser/owner-token");
       const tokens: string[] = [];
       for (const [created, connection] of [[first, a], [second, b]] as const) {
-        const response = await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, content: "browser", model_id: "model", workspaces: [] });
+        const response = await request(app).post("/api/sessions/chat").send({ session_id: created.body.id, content: "browser", model_id: "model", thinking: "off", workspaces: [] });
         expect(response.status, JSON.stringify(response.body)).toBe(200);
         const call = state.calls.filter(call => call.method === "submitSessionInput").at(-1)!;
         expect((call.args[0] as { session_id: string }).session_id).toBe("identical-engine-session");
@@ -729,7 +731,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
       return created.body as { id: string };
     };
     const recover = (app: express.Express, sessionId: string, request_id: string) =>
-      request(app).post("/api/sessions/chat").send({ session_id: sessionId, model_id: "model", recover: { request_id } });
+      request(app).post("/api/sessions/chat").send({ session_id: sessionId, model_id: "model", thinking: "off", recover: { request_id } });
     it.each(["queued", "read"])("recovers an input reported as %s by its original ID", async status => {
       const { app, a } = setup();
       const { id } = await createAndSeed(app, a);
@@ -1217,7 +1219,7 @@ describe("captured EngineContext through real session Routes and SDK stub", () =
     expect(unresolved.body.code).toBe("ENGINE_LEGACY_UNRESOLVED"); expect(state.calls).toEqual([]);
     const status = await request(app).post("/api/sessions/status").send({ session_ids: [first.body.id, "legacy"] }).expect(200);
     expect(status.body.items[1]).toMatchObject({ id: "legacy", result: "unavailable", code: "ENGINE_LEGACY_UNRESOLVED" });
-    const denied = await request(app).post("/api/sessions/chat").send({ session_id: first.body.id, content: "do not send secrets", model_id: "model", workspaces: [] }).expect(403);
+    const denied = await request(app).post("/api/sessions/chat").send({ session_id: first.body.id, content: "do not send secrets", model_id: "model", thinking: "off", workspaces: [] }).expect(403);
     expect(denied.body.code).toBe("ENGINE_RESOURCE_SHARING_REQUIRED");
     await request(app).get("/api/sessions").expect(200);
   });

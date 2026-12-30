@@ -61,9 +61,10 @@ function insertModel(): void {
      VALUES ('p1','local-user','p1','openai','https://api.example.com/v1','sk-test',1,?,?)`,
   ).run(ts, ts);
   testDb.current.prepare(
-    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at)
-     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?)`,
-  ).run(ts, ts);
+    // Every real model declares thinking tiers, and a run names one.
+    `INSERT INTO models (id, owner_user_id, provider_id, model, api_format, context_size, created_at, updated_at, definition)
+     VALUES ('m1','local-user','p1','gpt-4o-mini','chat',128000,?,?,?)`,
+  ).run(ts, ts, JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }));
 }
 
 function insertDefaultAgent(): void {
@@ -193,6 +194,7 @@ describe("the compaction entry on POST /api/sessions/chat", () => {
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: "fallback body",
       command: { name: "compact", instruction: "keep the conclusions" },
     });
@@ -209,6 +211,7 @@ describe("the compaction entry on POST /api/sessions/chat", () => {
     const response = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content,
       command: { name: "compact" },
     });
@@ -223,6 +226,7 @@ describe("the compaction entry on POST /api/sessions/chat", () => {
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       content: [{ type: "command", command: "compact" }],
             command: { name: "compact", instruction: "keep the conclusions" },
     });
@@ -237,6 +241,7 @@ describe("the compaction entry on POST /api/sessions/chat", () => {
     const res = await request(makeApp()).post("/api/sessions/chat").send({
       session_id: "s1",
       model_id: "m1",
+      thinking: "high",
       input: { type: "UserConfirmResultEvent", reply_id: "r1", confirm_results: [] },
     });
 

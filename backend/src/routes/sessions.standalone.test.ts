@@ -99,7 +99,9 @@ beforeEach(() => {
   state.db.exec(SCHEMA_SQL);
   state.db.prepare("INSERT INTO agents(id,name,is_default,created_at,updated_at) VALUES ('agent_default','Main',1,'now','now')").run();
   state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,enabled,created_at,updated_at) VALUES ('p','local-user','Fixture','openai','fixture-key',1,'now','now')").run();
-  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at) VALUES ('m','local-user','p','fixture','chat',32000,'now','now')").run();
+  // Every real model declares thinking tiers, and a run names one.
+  state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,context_size,created_at,updated_at,definition) VALUES ('m','local-user','p','fixture','chat',32000,'now','now',?)")
+    .run(JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }, { name: "high" }] } }));
   state.remote = false;
   state.sharing = true;
   state.localDevice = undefined;
@@ -133,7 +135,7 @@ describe("new-session no-project working location", () => {
     expect(metadata.body.item.workspaces).toEqual([binding]);
     expect(metadata.body.item.active_workspace_id).toBe(binding.id);
     for (const requestId of ["first", "next"]) {
-      await request(app()).post("/api/sessions/chat").send({ session_id: result.body.id, request_id: requestId, model_id: "m", content: "hello" }).expect(200);
+      await request(app()).post("/api/sessions/chat").send({ session_id: result.body.id, request_id: requestId, model_id: "m", thinking: "high", content: "hello" }).expect(200);
       const sent = state.client.submitSessionInput.mock.lastCall![0].config as Record<string, unknown>;
       expect(sent.workspaces).toEqual({ active: binding.id, list: [{ id: binding.id, root_uri: deviceFileUri("local", binding.path) }] });
     }
@@ -204,7 +206,7 @@ describe("new-session no-project working location", () => {
     expect(state.connect).toHaveBeenCalledWith(expect.objectContaining({ device_id: "remote", type: "http" }), root, expect.any(Object));
     expect(JSON.stringify(result.body)).not.toContain("secret-fixture");
     expect(state.db.prepare("SELECT workspaces FROM sessions").get()).not.toEqual(expect.objectContaining({ workspaces: expect.stringContaining("secret-fixture") }));
-    await request(app()).post("/api/sessions/chat").send({ session_id: result.body.id, request_id: "http-turn", model_id: "m", content: "hello" }).expect(200);
+    await request(app()).post("/api/sessions/chat").send({ session_id: result.body.id, request_id: "http-turn", model_id: "m", thinking: "high", content: "hello" }).expect(200);
     const sent = state.client.submitSessionInput.mock.lastCall![0].config as { mcps: unknown[] };
     expect(sent.mcps).toContainEqual(expect.objectContaining({ name: "anywhere-app", connect_from_device: "local" }));
     expect(state.lookupSelected).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.objectContaining({ device_id: "local" }), undefined);
@@ -226,7 +228,7 @@ describe("new-session no-project working location", () => {
     const created = await create({ standalone_device_id: id }).expect(200);
     expect(JSON.stringify(created.body)).not.toContain(token);
     const send = (requestId: string) => request(app()).post("/api/sessions/chat").send({ session_id: created.body.id,
-      request_id: requestId, model_id: "m", content: "hello" }).expect(200);
+      request_id: requestId, model_id: "m", thinking: "high", content: "hello" }).expect(200);
     const sentConfig = () => state.client.submitSessionInput.mock.lastCall![0].config as { devices: { list: unknown[] }; mcps?: unknown[] };
     await send("https-turn");
     expect(sentConfig().devices.list).toEqual([{ id, name: id, type: "http", root, base_url: endpoint, tls_ca_pem: tlsCaPem,
@@ -293,7 +295,7 @@ describe("new-session no-project working location", () => {
     const metadata = await request(app()).get("/api/sessions/metadata").query({ id: sessionId }).expect(200);
     expect(metadata.body.item.workspaces).toEqual([binding]);
     const chat = await request(app()).post("/api/sessions/chat").send({
-      session_id: sessionId, request_id: "ssh-turn", model_id: "m", content: "hello",
+      session_id: sessionId, request_id: "ssh-turn", model_id: "m", thinking: "high", content: "hello",
     }).expect(409);
     expect(chat.body).toMatchObject({ code: "DEVICE_UNSUPPORTED", retryable: false });
     expect(state.client.submitSessionInput).not.toHaveBeenCalled();
@@ -375,7 +377,7 @@ describe("new-session no-project working location", () => {
   it("uses a reverse ws projection for local on a remote engine and still requires configuration sharing", async () => {
     state.remote = true;
     const created = await create().expect(200);
-    await request(app()).post("/api/sessions/chat").send({ session_id: created.body.id, request_id: "remote-local-turn", model_id: "m", content: "hello" }).expect(200);
+    await request(app()).post("/api/sessions/chat").send({ session_id: created.body.id, request_id: "remote-local-turn", model_id: "m", thinking: "high", content: "hello" }).expect(200);
     const sent = state.client.submitSessionInput.mock.lastCall![0].config as { devices: { list: unknown[] }; mcps: unknown[] };
     expect(sent.devices.list).toEqual([expect.objectContaining({ id: "local", type: "ws", endpoint: "de_local_fixture", token: { $enc: "fixture(reverse-operation-fixture)" } })]);
     expect(sent.mcps).toContainEqual(expect.objectContaining({ name: "anywhere-app", connect_from_device: "local" }));

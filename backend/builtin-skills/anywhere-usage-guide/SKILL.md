@@ -8,7 +8,7 @@ description: Anywhere 的会话工具与资源配置说明。需要查看或操�
 Anywhere 在用户选择的设备工作目录中读写文件、执行命令，并通过模型和 MCP 完成任务。
 当前工作目录和设备已经在环境信息里，确认它们不需要调用工具。
 
-只有主智能体能使用 `anywhere-app`，且只在用户提到其他会话、收到其他会话来信或用户明确要求时使用。按本轮工具清单选择入口，入参固定两个字段：`command` 写命令名，`command_args` 是一个对象，放该命令自己的字段；命令不带字段时传 `"command_args":{}`。
+只有主智能体能使用 `anywhere-app`，且只在用户提到其他会话、收到其他会话来信或用户明确要求时使用。按本轮工具清单选择入口，入参固定两个字段，都必填：`command` 写命令名，`command_args` 是一个对象，放该命令自己的字段；命令不带字段时传 `"command_args":{}`，可选字段不用就省略。
 
 - `use`：查询和提问等命令。例如查询当前项目，传 `{"command":"read_session","command_args":{"target":"current","include_messages":false}}`。`project_id` 为 `null` 表示没有关联项目，仍可有独立工作目录。
 - `use_with_approval`：创建会话、发送消息、打断执行等改动其他会话的命令，只在用户明确要求时使用。创建会话时必须选择已有项目并传入 `project_id`，创建或发送前核对目标。
