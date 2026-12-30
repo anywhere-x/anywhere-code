@@ -52,21 +52,24 @@ export type HttpsRuntimeImplementation = "rust";
  * first recorded the archive digest alone. The second (`393cd52`) added the executable digest and paired the
  * Runtime by a contract digest. The third (`6827bdc`) replaced that contract digest with the protocol version
  * the Runtime speaks, and every upgrade since writes one. A record from an earlier generation is older, not
- * broken. The distinction matters because the two have opposite remedies: damage is fixed by installing
- * again, an older Runtime by upgrading it. Reading "older" as "damaged" refused those devices the one action
- * that fixes them. A malformed value is still damage, since the installer never wrote one; a value that was
- * simply not recorded yet is not. The retired contract digest is not read at all.
+ * broken. Neither is a reason to refuse an action: the device locates the package it runs from its own
+ * record, so an older Runtime and one whose record carries a malformed value are both upgraded the same way.
+ * Reading "older" as "damaged" used to refuse those devices the one action that fixes them. The distinction
+ * is kept because it is true — a malformed value is damage, since the installer never wrote one, and a value
+ * that was simply not recorded yet is not — not because it decides anything. The retired contract digest is
+ * not read at all.
  *
  * WHAT IS NEVER DONE. No absent fact is filled in with a guess. A protocol version is not made up for a
  * record that lacks one; a caller that needs a fact asks for it and treats its absence as its own state.
  */
 export interface RustHttpsRuntimeConfig {
   implementation: "rust";
-  /** The archive the device was installed from. Every Rust declaration has one; a start compares the bundled
-   * package with it, which is how a device is run by the package it was installed from. */
+  /** The archive the device was installed from. Every Rust declaration has one. It names the package for a
+   * management script's arguments, and is compared with nothing: the device finds the package it runs from
+   * its own record. */
   artifactDigest: string;
-  /** The executable inside that archive, as the installer hashed it. Recorded since `393cd52`. An upgrade
-   * names the package being left by both digests, so it is the one action that cannot do without this. */
+  /** The executable inside that archive, as the installer hashed it. Recorded since `393cd52`. It is the
+   * second of the two digests a management script takes as arguments, and is compared with nothing. */
   deviceSha256?: string;
   /** Recorded since Runtimes were paired by protocol version, and by every upgrade since. Its absence on a
    * record that carries the executable digest is what makes that Runtime incompatible, and the upgrade

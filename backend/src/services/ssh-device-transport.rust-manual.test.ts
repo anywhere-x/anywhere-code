@@ -279,12 +279,11 @@ const opensslNotAfter = (daysFromNow: number): string => {
 };
 /**
  * The `status` script's answer, in the shape `status.sh.ts` writes it. A start reads it first, for the leaf's
- * end and for an unfinished renewal; unless a case says otherwise there is no residue and the leaf is nowhere
- * near its end (80 of its 90 days left), so that the start is the one under test and not a renewal.
+ * end; unless a case says otherwise the leaf is nowhere near its end (80 of its 90 days left), so that the
+ * start is the one under test and not a renewal.
  */
 const statusLine = (patch: Record<string, unknown> = {}, leaf: string = leafSha256) => JSON.stringify({ installed: true, artifactDigest: requestArtifact.digest,
-  running: false, process: null, residue: false, residueStage: null, leafSha256: leaf, leafNotAfter: opensslNotAfter(80),
-  caNotAfter: opensslNotAfter(3600), ...patch }) + "\n";
+  running: false, process: null, leafSha256: leaf, leafNotAfter: opensslNotAfter(80), caNotAfter: opensslNotAfter(3600), ...patch }) + "\n";
 
 const input = { deviceId: "fixture.1", endpointHost: "127.0.0.1", port: 8443, root: "~/.anywhere-code", token };
 /** Any well-formed CA: enough for the product to begin a start it will not get to confirm. */
@@ -735,228 +734,93 @@ describe("the start is only a success once the product has confirmed the Runtime
   }, 30_000);
 });
 
-describe("an upgrade is switch, confirm, then commit or roll back", () => {
+describe("an upgrade puts the installation on the new package in one step, and confirms it from here", () => {
   const next = { ...requestArtifact, digest: "9".repeat(64), deviceSha256: "8".repeat(64) };
   const switchedLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ artifactDigest: next.digest, running: true,
-    started: { started: true, alreadyRunning: false, pid: 4242, exe: "/home/fixture/.local/share/anywhere-device-runtime/" + next.digest + "/bin/anywhere-device",
+    started: { pid: 4242, exe: "/home/fixture/.local/share/anywhere-device-runtime/" + next.digest + "/bin/anywhere-device",
       startTime: 77, leafSha256: leaf }, ...patch }) + "\n";
-  const previous = previousArtifact;
+  const stoppedLine = JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n";
 
   /** An upgrade against a Runtime behaving as told; what the product sent, in order. */
-  async function upgradeRun(step: { script: string; answers: Array<[number, string]> }, behaviour: RuntimeBehaviour = {}, leaf?: string) {
+  async function upgradeRun(answer: Partial<Answer> = {}, behaviour: RuntimeBehaviour = {}, leaf?: string) {
     const live = await liveRuntime(behaviour);
     const h = await scriptHost("pw");
     const ssh = await connect(h, "pw");
-    // No leftover unless a case says otherwise.
-    h.answer("status", { exit: 41, stdout: "" });
-    // Every step answers well unless it is the one under test.
-    h.answer("upgrade", { exit: 0, stdout: switchedLine(leaf ?? live.leafSha256) });
-    h.answer("upgrade-commit", { exit: 0, stdout: "" });
-    // The rollback answers with the installation back on the previous package, and nothing running: the
-    // switch stopped the old Runtime and, having failed to confirm the new one, started neither again.
-    h.answer("upgrade-rollback", { exit: 0, stdout: JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" });
-    h.answer(step.script, ...step.answers.map(([exit, stdout]) => ({ exit, stdout })));
-    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem })
-      .then((receipt) => ({ receipt }), (error: { code?: string; status?: number }) => ({ error }));
+    // The one step answers well unless it is the one under test. No other script has an answer: an upgrade
+    // that reached for a status, a commit or a rollback would be refused by the stand-in host and fail here.
+    h.answer("upgrade", { exit: 0, stdout: switchedLine(leaf ?? live.leafSha256), ...answer });
+    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
+      .then((receipt) => ({ receipt }), (error: { code?: string; status?: number; retryable?: boolean }) => ({ error }));
     ssh.destroy();
-    return { outcome, scripts: h.seen.map(call => call.script) };
+    return { outcome, scripts: h.seen.map(call => call.script), seen: h.seen, live };
   }
-  /** A step answered as it is when all goes well, so that a case may name only the step it is about. */
-  const well = (script: string): { script: string; answers: Array<[number, string]> } => ({ script, answers: [[0, script === "upgrade-rollback"
-    ? JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" : ""]] });
   const proof = (leaf: string) => ({ running: true, proof: { leafSha256: leaf, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION } });
 
-  it("switches, confirms the new Runtime from here, and commits — the proof is the confirmed new instance", async () => {
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 41, stdout: "" });
-    h.answer("upgrade", { exit: 0, stdout: switchedLine(live.leafSha256) });
-    h.answer("upgrade-commit", { exit: 0, stdout: "" });
-    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem });
-    // The proof carries the leaf the new Runtime actually presented, and the instance it answered with.
-    expect(receipt).toEqual(proof(live.leafSha256));
-    // The upgrade's own arguments name both packages: the one being left and the one being taken up.
-    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
+  it("sends ONE script, names only the package being installed, and never asks what was there before", async () => {
+    const { outcome, scripts, seen, live } = await upgradeRun();
+    expect(scripts).toEqual(["upgrade"]);
+    // The arguments are the root and the NEW package's two digests. There is no previous package to name, and
+    // the token is handed to no script: only its digest, on stdin.
     const b64 = (text: string) => Buffer.from(text).toString("base64");
-    // Every upgrade script names both packages, the one being left and the one being taken up, and the
-    // same input: each insists on the host that the residue it finishes belongs to exactly those.
-    const packages = [previous.artifactDigest, previous.deviceSha256, next.digest, next.deviceSha256];
-    for (const index of [1, 2]) {
-      expect(h.seen[index]!.args).toEqual([b64(root), ...packages]);
-      expect(JSON.parse(h.seen[index]!.stdin)).toEqual({ ...management, port: live.port });
-    }
-    ssh.destroy();
+    expect(seen[0]!.args).toEqual([b64(root), next.digest, next.deviceSha256]);
+    expect(JSON.parse(seen[0]!.stdin)).toEqual({ ...management, port: live.port });
+    expect(seen[0]!.stdin).not.toContain(token);
+    // The proof is the confirmed new instance's own, and the upgrade is done in that one script.
+    expect(outcome).toEqual({ receipt: proof(live.leafSha256) });
   }, 30_000);
 
-  it("a Runtime that was stopped stays stopped: the switch is committed without confirming anything", async () => {
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 41, stdout: "" });
-    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
-    h.answer("upgrade-commit", { exit: 0, stdout: "" });
-    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem });
-    expect(receipt).toEqual({ running: false });
-    // Nothing is running, so no confirmation is attempted: no second connection, no token presented.
-    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
-    ssh.destroy();
+  it("a Runtime that was stopped stays stopped: nothing is confirmed, because nothing is running", async () => {
+    const { outcome, scripts } = await upgradeRun({ stdout: stoppedLine });
+    expect(outcome).toEqual({ receipt: { running: false } });
+    expect(scripts).toEqual(["upgrade"]);
   }, 30_000);
 
-  it("a new Runtime that does not confirm is rolled back, and the upgrade is reported as the credential failure it is", async () => {
-    const { outcome, scripts } = await upgradeRun(well("upgrade-rollback"), { deviceId: "other.device" });
+  it("a new Runtime that does not confirm is reported as the credential failure it is: nothing is put back and nothing else is sent", async () => {
+    const { outcome, scripts } = await upgradeRun({}, { deviceId: "other.device" });
     expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
-    // The switch was undone: the previous package is back, and the backup is consumed by the rollback.
-    expect(scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+    // The installation is on the new package; the product does not reach for a rollback, because there is none.
+    expect(scripts).toEqual(["upgrade"]);
   }, 30_000);
 
-  it("a rollback that puts a running previous Runtime back confirms that Runtime again before the failure is reported", async () => {
-    // The switch reports a new Runtime whose leaf is not the one the peer presents, so the new version
-    // does not confirm — as a new package that came up wrong would not.
-    // The rollback restarted the previous package. The upgrade never changed the certificate, so the
-    // previous Runtime presents the same leaf the installation always had.
-    const restarted = (leaf: string) => JSON.stringify({ artifactDigest: previous.artifactDigest, running: true,
-      started: { pid: 7, startTime: 8, uid: 1000, exe: "/x/bin/anywhere-device", leafSha256: leaf } }) + "\n";
-    const run = async (behaviour: RuntimeBehaviour) => {
-      const live = await liveRuntime(behaviour);
-      const h = await scriptHost("pw");
-      const ssh = await connect(h, "pw");
-      h.answer("status", { exit: 41, stdout: "" });
-      h.answer("upgrade", { exit: 0, stdout: switchedLine("0".repeat(64)) });
-      h.answer("upgrade-rollback", { exit: 0, stdout: restarted(live.leafSha256) });
-      const error = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
-        .then(() => undefined, (reason: { code?: string }) => reason);
-      const scripts = h.seen.map(call => call.script);
-      ssh.destroy();
-      return { error, scripts };
-    };
-    // The previous Runtime confirmed, so the original refusal is what is reported — never a success.
-    const settled = await run({});
-    expect(settled.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
-    expect(settled.scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
-    // When that previous Runtime does not confirm either, the state is not settled: recovery is required,
-    // and no success is claimed on either version's behalf.
-    const unsettled = await run({ deviceId: "someone.else" });
-    expect(unsettled.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED" });
-    expect(unsettled.scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
-  }, 60_000);
-
-  it("a rollback that cannot finish is recovery required: only then is the user asked to do anything", async () => {
-    const { outcome, scripts } = await upgradeRun({ script: "upgrade-rollback", answers: [[54, ""]] }, { deviceId: "other.device" });
-    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
-    expect(scripts).toEqual(["status", "upgrade", "upgrade-rollback"]);
+  it("a new Runtime that answers as this Device but presents another leaf is not confirmed", async () => {
+    const { outcome } = await upgradeRun({}, {}, "0".repeat(64));
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
   }, 30_000);
 
   it("a switch the host refuses is passed on by its own code, and nothing else is sent", async () => {
-    for (const [exit, code, status] of [[53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [54, "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", 409],
-      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [47, "SSH_DEVICE_RUNTIME_PORT_IN_USE", 409], [41, "SSH_DEVICE_NOT_INSTALLED", 409]] as const) {
-      const { outcome, scripts } = await upgradeRun({ script: "upgrade", answers: [[exit, ""]] });
-      expect(outcome.error, String(exit)).toMatchObject({ code, status });
-      expect(scripts, String(exit)).toEqual(["status", "upgrade"]);
+    for (const [exit, code, http, retryable] of [[2, "INVALID_ARGUMENT", 400, false], [41, "SSH_DEVICE_NOT_INSTALLED", 409, false],
+      [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422, false], [44, "SSH_DEVICE_RUNTIME_UPGRADE_SERVICE_FAILED", 502, true],
+      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409, false], [47, "SSH_DEVICE_RUNTIME_PORT_IN_USE", 409, false],
+      [48, "SSH_DEVICE_INSTALL_IN_PROGRESS", 409, true], [52, "SSH_DEVICE_INSTALL_PATH_UNSAFE", 422, false],
+      [53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409, false], [60, "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", 409, false],
+      [65, "SSH_DEVICE_RUNTIME_STORAGE_UNSAFE", 422, false], [69, "SSH_DEVICE_ACCOUNT_ROOT", 422, false]] as const) {
+      const { outcome, scripts } = await upgradeRun({ exit, stdout: "", stderr: "anywhere-device: refused\n" });
+      expect(outcome.error, String(exit)).toMatchObject({ code, status: http, retryable });
+      expect(scripts, String(exit)).toEqual(["upgrade"]);
+    }
+  }, 120_000);
+
+  it("a switch whose answer is not the new package's own is refused, never taken as done", async () => {
+    const other = JSON.stringify({ ...JSON.parse(stoppedLine), artifactDigest: previousArtifact.artifactDigest }) + "\n";
+    for (const stdout of ["", "not json\n", other, switchedLine(leafSha256, { running: false }), switchedLine(leafSha256, { extra: 1 })]) {
+      const { outcome } = await upgradeRun({ stdout });
+      expect(outcome.error, JSON.stringify(stdout)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED", status: 409 });
     }
   }, 60_000);
 
-  it("a switch whose answer is not the new package's own is refused, never committed", async () => {
-    const live = await liveRuntime();
-    const bad = [switchedLine(live.leafSha256, { artifactDigest: previous.artifactDigest }),
-      JSON.stringify({ artifactDigest: next.digest, running: "yes" }) + "\n", JSON.stringify({ artifactDigest: next.digest, running: true }) + "\n", "", "not json\n"];
-    for (const stdout of bad) {
-      const { outcome, scripts } = await upgradeRun({ script: "upgrade", answers: [[0, stdout]] });
-      expect(outcome.error, JSON.stringify(stdout)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_AUTH_FAILED" });
-      expect(scripts, JSON.stringify(stdout)).not.toContain("upgrade-commit");
-    }
-  }, 60_000);
-
-  it("a commit the host does not confirm is not a success: the backup is still there and it is said", async () => {
-    const { outcome, scripts } = await upgradeRun({ script: "upgrade-commit", answers: [[54, ""]] });
-    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED" });
-    expect(scripts).toEqual(["status", "upgrade", "upgrade-commit"]);
+  it("a switch the script never reports: the session ended, and the outcome is unknown rather than failed", async () => {
+    const { outcome, scripts } = await upgradeRun({ exit: 0, stdout: "", drop: true });
+    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED", status: 502, retryable: true });
+    expect(scripts).toEqual(["upgrade"]);
   }, 30_000);
 
-  it("a switch the switch script never reports: the session ended, and the outcome is unknown rather than failed", async () => {
+  it("the root-risk acknowledgement travels on an upgrade as on every script", async () => {
     const live = await liveRuntime();
     const h = await scriptHost("pw");
     const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 41, stdout: "" });
-    h.answer("upgrade", { exit: 0, stdout: switchedLine(live.leafSha256), drop: true });
-    const error = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.ca.caPem })
-      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
-    expect(error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_UNREPORTED", status: 502, retryable: true });
-    ssh.destroy();
-  }, 30_000);
-});
-
-describe("an upgrade interrupted earlier is settled by the next operation, without the user", () => {
-  const next = { ...requestArtifact, digest: "9".repeat(64), deviceSha256: "8".repeat(64) };
-  const previous = previousArtifact;
-  /** `status`'s answer when an upgrade was interrupted after its switch: a backup is still on the disk. */
-  const statusLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ installed: true, artifactDigest: next.digest,
-    running: true, process: { pid: 4242, exe: "/x/bin/anywhere-device", startTime: 77 }, residue: true, residueStage: "switched", leafSha256: leaf,
-    ...patch }) + "\n";
-
-  /**
-   * An upgrade whose status lookup reports `leftover`. Every step the settling may take answers well, so
-   * that which step it took is the whole finding.
-   */
-  async function settled(leftover: (leaf: string) => { exit: number; stdout: string }, behaviour: RuntimeBehaviour = {}) {
-    const live = await liveRuntime(behaviour);
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", leftover(live.leafSha256));
-    h.answer("upgrade-commit", { exit: 0, stdout: "" });
-    h.answer("upgrade-rollback", { exit: 0, stdout: JSON.stringify({ artifactDigest: previous.artifactDigest, running: false }) + "\n" });
-    // Whatever the fresh upgrade itself does is not what these cases are about.
-    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
-    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
-      .then((receipt) => ({ receipt }), (error: { code?: string }) => ({ error }));
-    ssh.destroy();
-    return { outcome, scripts: h.seen.map(call => call.script) };
-  }
-  const leftover = (patch: Record<string, unknown> = {}) => (leaf: string): { exit: number; stdout: string } => ({ exit: 0, stdout: statusLine(leaf, patch) });
-
-  it("a leftover whose new Runtime confirms is committed, and the request goes on to its own upgrade", async () => {
-    const { outcome, scripts } = await settled(leftover());
-    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-commit"]);
-    expect(outcome.receipt).toBeDefined();
-    expect(scripts.slice(2)).toEqual(["upgrade", "upgrade-commit"]);
-  }, 30_000);
-
-  it("a leftover whose new Runtime does not confirm is rolled back, and the request goes on", async () => {
-    const { outcome, scripts } = await settled(leftover(), { deviceId: "other.device" });
-    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-rollback"]);
-    expect(outcome.receipt).toBeDefined();
-    expect(scripts.slice(2)).toEqual(["upgrade", "upgrade-commit"]);
-  }, 30_000);
-
-  it("a leftover stopped before its record changed has nothing to confirm: it is rolled back", async () => {
-    const { outcome, scripts } = await settled(leftover({ residueStage: "stopped", running: false }));
-    expect(scripts.slice(0, 2)).toEqual(["status", "upgrade-rollback"]);
-    expect(outcome.receipt).toBeDefined();
-  }, 30_000);
-
-  it("a leftover that cannot be rolled back is recovery required, and the fresh upgrade is never begun", async () => {
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 0, stdout: statusLine(live.leafSha256, { residueStage: "stopped", running: false }) });
-    h.answer("upgrade-rollback", { exit: 54, stdout: "" });
-    const outcome = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem })
-      .then(() => "resolved", (error: { code?: string }) => error.code);
-    expect(outcome).toBe("SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED");
-    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade-rollback"]);
-    ssh.destroy();
-  }, 30_000);
-
-  it("no leftover: the status lookup is read and the upgrade begins at once", async () => {
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 0, stdout: JSON.stringify({ installed: true, artifactDigest: previous.artifactDigest, running: false, residue: false }) + "\n" });
-    h.answer("upgrade", { exit: 0, stdout: JSON.stringify({ artifactDigest: next.digest, running: false }) + "\n" });
-    h.answer("upgrade-commit", { exit: 0, stdout: "" });
-    const receipt = await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port }, previous, { token, caPem: live.caPem });
-    expect(receipt).toEqual({ running: false });
-    expect(h.seen.map(call => call.script)).toEqual(["status", "upgrade", "upgrade-commit"]);
+    h.answer("upgrade", { exit: 0, stdout: stoppedLine });
+    await upgradeRustManualHttpsRuntime(ssh, next, { ...target, port: live.port, acceptRootRisk: true }, { token, caPem: live.ca.caPem });
+    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["upgrade", true]]);
     ssh.destroy();
   }, 30_000);
 });
@@ -966,27 +830,16 @@ describe("a start renews a leaf that is near its end, and only then", () => {
   const renewedLine = (leaf: string, patch: Record<string, unknown> = {}) => JSON.stringify({ renewed: true, running: true,
     started: { pid: 5150, startTime: 9100, uid: 1000, exe: "/home/fixture/.local/share/anywhere-device-runtime/" + requestArtifact.digest + "/bin/anywhere-device",
       listenAddress: "0.0.0.0", runtimeInstanceId: "inst-1" }, leafSha256: leaf, notAfter: opensslNotAfter(90), ...patch }) + "\n";
-  /**
-   * The `renew-rollback` script's answer: the previous leaf back, nothing running. What that leaf is worth is
-   * the case's to say — a restoration after a failed renewal puts back a leaf near its end, a leftover rolled
-   * back may put back one with most of its life left — so it is never assumed here.
-   */
-  const rolledBackLine = (daysLeft: number, leaf: string = leafSha256) =>
-    JSON.stringify({ renewed: false, running: false, leafSha256: leaf, notAfter: opensslNotAfter(daysLeft) }) + "\n";
   const scriptsOf = (h: Host) => h.seen.map(call => call.script);
 
-  /** A start whose status answers `status`; every step a renewal may take answers well unless a case says otherwise. */
-  async function startRun(status: string | ((leaf: string) => string), answers: Record<string, Answer> = {}, behaviour: RuntimeBehaviour = {},
-    restoredDaysLeft = 20) {
+  /** A start whose status answers `status`; the renewal answers well unless a case says otherwise. */
+  async function startRun(status: string | ((leaf: string) => string), answers: Record<string, Answer> = {}, behaviour: RuntimeBehaviour = {}) {
     const live = await liveRuntime(behaviour);
     const h = await scriptHost("pw");
     const ssh = await connect(h, "pw");
     h.answer("status", { exit: 0, stdout: typeof status === "function" ? status(live.leafSha256) : status });
     h.answer("start", { exit: 0, stdout: startedLine({}, live.leafSha256) });
-    h.answer("stop", { exit: 0, stdout: "" });
     h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
-    h.answer("renew-commit", { exit: 0, stdout: "" });
-    h.answer("renew-rollback", { exit: 0, stdout: rolledBackLine(restoredDaysLeft) });
     for (const [script, answer] of Object.entries(answers)) h.answer(script, answer);
     const outcome = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
       .then((proof) => ({ proof }), (error: { code?: string; status?: number; retryable?: boolean; detail?: string }) => ({ error }));
@@ -995,12 +848,11 @@ describe("a start renews a leaf that is near its end, and only then", () => {
   }
   const nearItsEnd = opensslNotAfter(20);
 
-  it("a leaf with 80 of its 90 days left is not renewed: the start is sent at once", async () => {
+it("a leaf with 80 of its 90 days left is not renewed: the start is sent at once", async () => {
     const { outcome, scripts } = await startRun(statusLine());
     expect(outcome.proof).toMatchObject({ deviceId: "fixture.1", runtimeInstanceId: "inst-1" });
     expect(scripts).toEqual(["status", "start"]);
   }, 30_000);
-
   // The renewal window is 30 days, a third of a leaf's life, and its two sides are each one test. The
   // product renews when less than that is left, so a leaf with exactly the window left is left alone.
   // openssl prints a certificate's end in whole seconds, so "exactly 30 days" cannot be written down at
@@ -1029,19 +881,26 @@ describe("a start renews a leaf that is near its end, and only then", () => {
     expect(scripts).toEqual(["status", "start"]);
   }, 30_000);
 
-  it("a leaf just inside the 30-day window is renewed, and one that does not confirm is put back", async () => {
+it("a leaf with the full 30-day window left is not renewed: the start is sent at once", async () => {
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: notAfterAt(+boundaryMarginMs) }));
+    expect(outcome.proof).toMatchObject({ deviceId: "fixture.1", runtimeInstanceId: "inst-1" });
+    expect(scripts).toEqual(["status", "start"]);
+  }, 30_000);
+
+  it("a leaf just inside the 30-day window is renewed; one whose Runtime does not confirm is reported, and nothing is put back", async () => {
     const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: notAfterAt(-boundaryMarginMs) }), {}, { deviceId: "other.device" });
-    // The renewal was begun (the leaf is inside the window) and its Runtime did not confirm, so it was put back.
+    // The renewal was begun (the leaf is inside the window) and its Runtime did not confirm from here. The
+    // previous leaf is the one that was about to expire, so it is not restored: the start is unconfirmed.
     expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
-    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+    expect(scripts).toEqual(["status", "renew"]);
   }, 30_000);
 
   it("a leaf with 20 days left is renewed, the new leaf is confirmed from here, and no start follows it", async () => {
     const { outcome, scripts, seen, live } = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
     // The proof is the renewed Runtime's own: the leaf the handshake saw is the one `renew` reported.
     expect(outcome.proof).toEqual({ leafSha256: live.leafSha256, deviceId: "fixture.1", runtimeInstanceId: "inst-1", protocolVersion: DEVICE_PROTOCOL_VERSION });
-    expect(scripts).toEqual(["status", "renew", "renew-commit"]);
-    // The renewal's scripts name the installation as every script does: the digests, and never the token.
+    expect(scripts).toEqual(["status", "renew"]);
+    // The renewal names the installation as every script does: the digests, and never the token.
     const b64 = (text: string) => Buffer.from(text).toString("base64");
     for (const call of seen.slice(1)) {
       expect(call.args).toEqual([b64(root), requestArtifact.digest, requestArtifact.deviceSha256]);
@@ -1050,48 +909,30 @@ describe("a start renews a leaf that is near its end, and only then", () => {
     }
   }, 30_000);
 
-  it("a renewal while nothing is running has nothing to confirm: it is committed, and the start goes ahead", async () => {
-    const stopped = JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(90) }) + "\n";
+  it("a renewal while nothing is running has nothing to confirm: the start goes ahead on the new leaf", async () => {
+    const stopped = JSON.stringify({ renewed: true, running: false, leafSha256: "1".repeat(64), notAfter: opensslNotAfter(90) }) + "\n";
     const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: stopped } });
-    expect(scripts).toEqual(["status", "renew", "renew-commit", "start"]);
+    expect(scripts).toEqual(["status", "renew", "start"]);
     expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
   }, 30_000);
 
-  it("a renewed leaf the product does not see in its handshake is put back, and the start is reported as failed", async () => {
+  it("a renewed leaf the product does not see in its handshake is not confirmed, and the start is reported as failed", async () => {
     // `renew` reports a leaf the peer does not present, so the confirmation fails for the reason under test.
     const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: renewedLine("0".repeat(64)) } });
     expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
-    // Rolled back, never committed, and no start was sent on a leaf that is still near its end.
-    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
+    // No start was sent on a leaf the product could not see, and nothing was asked to put the old one back.
+    expect(scripts).toEqual(["status", "renew"]);
   }, 30_000);
 
-  it("a renewal whose Runtime will not confirm is put back, and the start is reported as failed", async () => {
+  it("a renewal whose Runtime will not confirm is reported, and the start is reported as failed", async () => {
     const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), {}, { deviceId: "other.device" });
     expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
-    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
-  }, 30_000);
-
-  it("a rollback that cannot finish is recovery required: the start is never sent into the middle", async () => {
-    const bad = [{ exit: 54, stdout: "" }, { exit: 0, stdout: "not json\n" }, { exit: 0, stdout: "" },
-      { exit: 0, stdout: JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(20) }) + "\n" }];
-    for (const answer of bad) {
-      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { "renew-rollback": answer }, { deviceId: "other.device" });
-      // 54 is the host's own word for it; a report that is not a restoration's says the same thing: the
-      // product cannot vouch that the previous leaf is back, so the backup is named and nothing else is risked.
-      expect(outcome.error, JSON.stringify(answer)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
-      expect(scripts, JSON.stringify(answer)).toEqual(["status", "renew", "renew-rollback"]);
-    }
-  }, 90_000);
-
-  it("a commit the host does not confirm is not a success: the backup is still there and it is said", async () => {
-    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { "renew-commit": { exit: 54, stdout: "" } });
-    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
-    expect(scripts).toEqual(["status", "renew", "renew-commit"]);
+    expect(scripts).toEqual(["status", "renew"]);
   }, 30_000);
 
   it("a renewal the host refuses is passed on by its own code, and nothing else is sent", async () => {
-    for (const [exit, code, http] of [[53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [54, "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", 409],
-      [46, "SSH_DEVICE_INSTALL_CONFLICT", 409], [41, "SSH_DEVICE_NOT_INSTALLED", 409], [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422]] as const) {
+    for (const [exit, code, http] of [[53, "SSH_DEVICE_RUST_ARTIFACT_REJECTED", 409], [46, "SSH_DEVICE_INSTALL_CONFLICT", 409],
+      [41, "SSH_DEVICE_NOT_INSTALLED", 409], [42, "SSH_DEVICE_TARGET_UNSUPPORTED", 422], [68, "SSH_DEVICE_RUNTIME_PREREQUISITES_UNAVAILABLE", 422]] as const) {
       const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit, stdout: "", stderr: "anywhere-device: refused\n" } });
       expect(outcome.error, String(exit)).toMatchObject({ code, status: http });
       expect(scripts, String(exit)).toEqual(["status", "renew"]);
@@ -1099,33 +940,22 @@ describe("a start renews a leaf that is near its end, and only then", () => {
   }, 90_000);
 
   it("a renewal the session drops is UNCONFIRMED (409, not retryable), never a retryable failure", async () => {
-    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: renewedLine(leafSha256), drop: true } });
+    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout: "", drop: true } });
     expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
     expect(scripts).toEqual(["status", "renew"]);
   }, 30_000);
 
-  it("a renewed Runtime that fails to confirm is put back by the restoration, never left on the new leaf", async () => {
-    // Confirmed: nothing is undone after a successful renewal, and `stop` is not this request's to send.
-    const fine = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
-    expect(fine.scripts).toEqual(["status", "renew", "renew-commit"]);
-    for (const call of fine.seen) expect(call.script).not.toBe("stop");
-    // The renewed leaf is the one the handshake sees, but the Runtime is another Device. It is this request's
-    // listener, on a leaf this request put there: the restoration is what undoes that, and it is sent. The
-    // start is then refused as one that did not hold — it is not a success on the previous leaf either.
-    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), {}, { deviceId: "other.device" });
-    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
-    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
-  }, 60_000);
+  it("a renewal whose answer is not a renewal's own is refused, never taken as done", async () => {
+    const bad = ["", "not json\n", JSON.stringify({ renewed: false, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(90) }) + "\n",
+      renewedLine(leafSha256, { extra: 1 }), renewedLine("not-a-digest"), renewedLine(leafSha256, { started: { pid: 1 } })];
+    for (const stdout of bad) {
+      const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { renew: { exit: 0, stdout } });
+      expect(outcome.error, JSON.stringify(stdout)).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409 });
+      expect(scripts).toEqual(["status", "renew"]);
+    }
+  }, 90_000);
 
-  it("a renewal that put its listener on a leaf the host then cannot restore is recovery required, and the diagnosis is kept", async () => {
-    // The restoration is refused by the host: the new leaf is still in place and the backup is still there.
-    const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }),
-      { "renew-rollback": { exit: 44, stdout: "", stderr: "anywhere-device: residue\n" } }, { deviceId: "other.device" });
-    expect(outcome.error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
-    expect(scripts).toEqual(["status", "renew", "renew-rollback"]);
-  }, 30_000);
-
-  it("a leaf whose end cannot be read is not renewed, by decision: the start goes ahead as it is", async () => {
+it("a leaf whose end cannot be read is not renewed, by decision: the start goes ahead as it is", async () => {
     // Not openssl's shape, not a date, a day the month does not have, an hour past 23 — and the field absent
     // altogether or not a string. None is a guess the product will make.
     for (const leafNotAfter of ["notAfter=Mar 26 17:20:08 2027 GMT", "2027-03-26T17:20:08.000Z", "Mar 26 17:20 2027 GMT", "Feb 29 12:00:00 2027 GMT",
@@ -1142,8 +972,7 @@ describe("a start renews a leaf that is near its end, and only then", () => {
       expect(scripts, stdout).toEqual(["status", "start"]);
     }
   }, 120_000);
-
-  it("a status the host refuses or cannot answer is no evidence of anything: the start is sent and answers for itself", async () => {
+it("a status the host refuses or cannot answer is no evidence of anything: the start is sent and answers for itself", async () => {
     // 70 is the transport's own "the outcome is unknown", which every script here may answer with.
     for (const answer of [{ exit: 41, stdout: "" }, { exit: 53, stdout: "" }, { exit: 70, stdout: "" }]) {
       const { outcome, scripts } = await startRun(statusLine({ leafNotAfter: nearItsEnd }), { status: answer });
@@ -1152,8 +981,7 @@ describe("a start renews a leaf that is near its end, and only then", () => {
       expect(scripts, JSON.stringify(answer)).toEqual(["status", "start"]);
     }
   }, 60_000);
-
-  it("the leaf's end is read on the host's clock and the start is sent within the same session: one session, every script", async () => {
+it("the leaf's end is read on the host's clock and the start is sent within the same session: one session, every script", async () => {
     const { seen } = await startRun(statusLine({ leafNotAfter: nearItsEnd }));
     // Every script the start sent went under the fixed environment with its own name as `$0`.
     for (const call of seen.slice(0, 3)) {
@@ -1161,110 +989,14 @@ describe("a start renews a leaf that is near its end, and only then", () => {
       expect(call.rootRisk).toBe(false);
     }
   }, 30_000);
-
   it("the root-risk acknowledgement travels on a renewal as on every script", async () => {
     const live = await liveRuntime();
     const h = await scriptHost("pw");
     const ssh = await connect(h, "pw");
     h.answer("status", { exit: 0, stdout: statusLine({ leafNotAfter: nearItsEnd }, live.leafSha256) });
     h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
-    h.answer("renew-commit", { exit: 0, stdout: "" });
     await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port, acceptRootRisk: true }, { token, caPem: live.ca.caPem });
-    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["status", true], ["renew", true], ["renew-commit", true]]);
+    expect(h.seen.map(call => [call.script, call.rootRisk])).toEqual([["status", true], ["renew", true]]);
     ssh.destroy();
   }, 30_000);
-
-  /** `status`'s answer when a renewal was interrupted after its switch: the new leaf is on the disk, its backup beside it. */
-  const leftoverLine = (patch: Record<string, unknown> = {}, leaf?: string) => (presented: string): string =>
-    statusLine({ leafNotAfter: opensslNotAfter(90), residue: true, residueStage: "renewed", running: true, ...patch }, leaf ?? presented);
-
-  it("a leftover renewal whose new leaf confirms is committed, and the request goes on to its own start", async () => {
-    const { outcome, scripts, seen } = await startRun(leftoverLine());
-    expect(scripts.slice(0, 2)).toEqual(["status", "renew-commit"]);
-    // The leaf that was kept is the new one, with its 90 days: nothing further is renewed, and the start goes on.
-    expect(scripts).toEqual(["status", "renew-commit", "start"]);
-    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
-    // Nothing was rolled back and no new leaf was minted: the interrupted one was good, and it was simply kept.
-    expect(seen.some(call => call.script === "renew" || call.script === "renew-rollback")).toBe(false);
-  }, 30_000);
-
-  it("a leftover renewal whose new leaf does not confirm is rolled back, and the request goes on", async () => {
-    // The new leaf on the disk is not the one the Runtime presents, so it does not confirm and is put back.
-    // The restoration reports the previous leaf back, with 80 of its days left: nothing further is renewed,
-    // and the start that follows confirms as any start does.
-    const { outcome, scripts } = await startRun(leftoverLine({}, "0".repeat(64)), {}, {}, 80);
-    expect(scripts).toEqual(["status", "renew-rollback", "start"]);
-    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
-  }, 30_000);
-
-  it("a leftover rolled back to a leaf that is still near its end is renewed again before the start", async () => {
-    // Nothing was running when the interrupted renewal left its backup, so there was no new leaf to confirm:
-    // it is put back, and the leaf put back is near its end. With nothing running, the renewal that follows
-    // starts no listener either, so there is nothing for it to confirm: it is committed, and the start follows.
-    const notRunning = JSON.stringify({ renewed: true, running: false, leafSha256: leafSha256, notAfter: opensslNotAfter(90) }) + "\n";
-    const { outcome, scripts } = await startRun(leftoverLine({ running: false }), { renew: { exit: 0, stdout: notRunning } }, {}, 20);
-    expect(scripts).toEqual(["status", "renew-rollback", "renew", "renew-commit", "start"]);
-    expect(outcome.proof).toMatchObject({ runtimeInstanceId: "inst-1" });
-  }, 30_000);
-
-  it("a leftover rolled back to a leaf near its end while the listener was running: it is renewed, and the renewed listener is the start's", async () => {
-    // The restoration restarts the listener on the previous leaf, which is near its end, so the renewal that
-    // follows restarts it once more on a new one — and a renewal that restarted the listener IS the start: no
-    // start is sent after it.
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 0, stdout: leftoverLine({}, "0".repeat(64))(live.leafSha256) });
-    h.answer("renew-rollback", { exit: 0, stdout: JSON.stringify({ renewed: false, running: true, leafSha256: leafSha256, notAfter: opensslNotAfter(20),
-      started: { pid: 7, startTime: 8, uid: 1000, exe: "/x/bin/anywhere-device" } }) + "\n" });
-    h.answer("renew", { exit: 0, stdout: renewedLine(live.leafSha256) });
-    h.answer("renew-commit", { exit: 0, stdout: "" });
-    const proof = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem });
-    expect(proof).toMatchObject({ runtimeInstanceId: "inst-1", leafSha256: live.leafSha256 });
-    expect(scriptsOf(h)).toEqual(["status", "renew-rollback", "renew", "renew-commit"]);
-    ssh.destroy();
-  }, 30_000);
-
-  it("a leftover renewal that cannot be finished is recovery required, and the start is never sent", async () => {
-    for (const script of ["renew-commit", "renew-rollback"]) {
-      const { outcome, scripts } = await startRun(leftoverLine({}, script === "renew-commit" ? undefined : "0".repeat(64)), { [script]: { exit: 54, stdout: "" } });
-      expect(outcome.error, script).toMatchObject({ code: "SSH_DEVICE_RUNTIME_UPGRADE_RECOVERY_REQUIRED", status: 409, retryable: false });
-      expect(scripts, script).toEqual(["status", script]);
-    }
-  }, 60_000);
-
-  it("a leftover whose restoration is not answered is UNCONFIRMED, and the start is never sent into it", async () => {
-    const live = await liveRuntime();
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 0, stdout: leftoverLine({}, "0".repeat(64))(live.leafSha256) });
-    // The restoration's session ends without a status: whether the previous leaf is back is unknown.
-    h.answer("renew-rollback", { exit: 0, stdout: rolledBackLine(20, live.leafSha256), drop: true });
-    const error = await startRustManualHttpsRuntime(ssh, requestArtifact, { ...target, port: live.port }, { token, caPem: live.ca.caPem })
-      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
-    expect(error).toMatchObject({ code: "SSH_DEVICE_RUNTIME_START_UNCONFIRMED", status: 409, retryable: false });
-    expect(scriptsOf(h)).toEqual(["status", "renew-rollback"]);
-    ssh.destroy();
-  }, 30_000);
-
-  it("a status read whose session ends is UNCONFIRMED rather than a failed start: nothing after it can be known", async () => {
-    // The status read opens the start, and its connection is the session's: when it goes, so does everything
-    // the start would have sent. No start was made, so nothing is reported as one that failed and can be retried.
-    const h = await scriptHost("pw");
-    const ssh = await connect(h, "pw");
-    h.answer("status", { exit: 0, stdout: statusLine(), drop: true });
-    const error = await startRustManualHttpsRuntime(ssh, requestArtifact, target, { token, caPem: anyCa })
-      .then(() => undefined, (reason: { code?: string; status?: number; retryable?: boolean }) => reason);
-    expect(error).toMatchObject({ code: "SSH_DEVICE_REMOTE_EXEC_FAILED", status: 502, retryable: true });
-    expect(h.seen.map(call => call.script)).toEqual(["status"]);
-    ssh.destroy();
-  }, 30_000);
-
-  it("a leftover an upgrade left is not a start's to settle: the start is sent and the host's refusal is passed on", async () => {
-    for (const residueStage of ["switched", "stopped"]) {
-      const { outcome, scripts } = await startRun(statusLine({ residue: true, residueStage, running: true }), { start: { exit: 54, stdout: "", stderr: "anywhere-device: residue\n" } });
-      expect(outcome.error, residueStage).toMatchObject({ code: "SSH_DEVICE_INSTALL_FAILED", status: 502, detail: "anywhere-device: residue" });
-      expect(scripts, residueStage).toEqual(["status", "start"]);
-    }
-  }, 60_000);
 });

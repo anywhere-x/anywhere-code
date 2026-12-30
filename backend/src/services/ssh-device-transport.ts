@@ -7,8 +7,9 @@ import { Client, type ClientChannel } from "ssh2";
 import { sshDeviceError, type SshDeviceAddress, type SshDeviceConfig } from "./ssh-device-config";
 import { sshDeviceSystemPath } from "./ssh-device-https-config";
 import { checkedInstallRequest, installRuntime, publishRuntime, startRuntime, stopRuntime, uninstallRuntime, upgradeRuntime, remoteScriptCommand,
-  type RustManualHttpsInstallInput, type RustManualHttpsInstallation, type RustManualHttpsTarget, type RustManualPreviousArtifact,
+  type RustManualHttpsInstallInput, type RustManualHttpsInstallation, type RustManualHttpsTarget,
   type RustManualRuntimeProof, type RustManualRuntimeCredential, type RustManualUninstallOutcome, type RustManualUpgradeReceipt,
+  type RustDeviceArtifactLike,
   type RemoteScriptReply, type RemoteScriptRunner } from "./remote-device-management";
 
 /** The Linux Rust Device install package bundled by the desktop. */
@@ -564,26 +565,26 @@ export async function installRustManualHttpsRuntime(ssh: Client, artifact: RustD
 }
 
 /** Start the installed Runtime and confirm, from here, that it is the Runtime this product saved. */
-export async function startRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifact, target: RustManualHttpsTarget,
+export async function startRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget,
   credential: RustManualRuntimeCredential): Promise<RustManualRuntimeProof> {
   return startRuntime(scriptRunner(ssh), artifact, target, credential);
 }
 
-export async function stopRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifact, target: RustManualHttpsTarget): Promise<void> {
+export async function stopRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget): Promise<void> {
   return stopRuntime(scriptRunner(ssh), artifact, target);
 }
 
 /** Take the installed Runtime off the device. The user's own files in the data root are never touched. */
-export async function uninstallRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifact,
+export async function uninstallRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifactLike,
   target: RustManualHttpsTarget): Promise<RustManualUninstallOutcome> {
   return uninstallRuntime(scriptRunner(ssh), artifact, target);
 }
 
-/** Switch to the next package, confirm it from here, and commit the switch or put the previous one back. */
-export async function upgradeRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifact, target: RustManualHttpsTarget,
-  previous: RustManualPreviousArtifact, credential: RustManualRuntimeCredential): Promise<RustManualUpgradeReceipt> {
-  return upgradeRuntime(scriptRunner(ssh), artifact, target, previous, credential);
+/** Put the installation on the package this build carries, and confirm the listener that answers from here. */
+export async function upgradeRustManualHttpsRuntime(ssh: Client, artifact: RustDeviceArtifactLike, target: RustManualHttpsTarget,
+  credential: RustManualRuntimeCredential): Promise<RustManualUpgradeReceipt> {
+  return upgradeRuntime(scriptRunner(ssh), artifact, target, credential);
 }
 
-export type { RustManualHttpsInstallInput, RustManualHttpsInstallation, RustManualHttpsTarget, RustManualPreviousArtifact,
+export type { RustManualHttpsInstallInput, RustManualHttpsInstallation, RustManualHttpsTarget,
   RustManualRuntimeProof, RustManualRuntimeCredential, RustManualUninstallOutcome, RustManualUpgradeReceipt };

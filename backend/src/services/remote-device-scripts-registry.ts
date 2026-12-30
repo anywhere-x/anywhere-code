@@ -2,13 +2,13 @@ import { installScript } from "./remote-device-scripts/install.sh";
 import { packagePublishScript } from "./remote-device-scripts/package-publish.sh";
 import { packageVerifyScript } from "./remote-device-scripts/package-verify.sh";
 import { preflightScript } from "./remote-device-scripts/preflight.sh";
-import { renewCommitScript, renewRollbackScript, renewScript } from "./remote-device-scripts/renew.sh";
+import { renewScript } from "./remote-device-scripts/renew.sh";
 import { startScript } from "./remote-device-scripts/start.sh";
 import { statusScript } from "./remote-device-scripts/status.sh";
 import { storageScript } from "./remote-device-scripts/storage.sh";
 import { stopScript } from "./remote-device-scripts/stop.sh";
 import { uninstallScript } from "./remote-device-scripts/uninstall.sh";
-import { upgradeCommitScript, upgradeRollbackScript, upgradeScript } from "./remote-device-scripts/upgrade.sh";
+import { upgradeScript } from "./remote-device-scripts/upgrade.sh";
 
 /**
  * The remote scripts the product sends over SSH, as one named table.
@@ -36,11 +36,7 @@ export type RemoteScriptName =
   | "start"
   | "stop"
   | "upgrade"
-  | "upgrade-commit"
-  | "upgrade-rollback"
   | "renew"
-  | "renew-commit"
-  | "renew-rollback"
   | "uninstall"
   | "status";
 
@@ -60,7 +56,7 @@ export class RemoteScriptMissingError extends Error {
  *
  * The type allows `undefined` on purpose: a script that has not been written yet is reported by name,
  * never substituted, and an empty or blank text counts as missing too — nothing half written ever
- * reaches a host. All fifteen are present now; `remote-device-scripts.test.ts` keeps it that way.
+ * reaches a host. All eleven are present now; `remote-device-scripts.test.ts` keeps it that way.
  *
  * TWO ENTRIES THE PRODUCT DOES NOT SEND, AND WHY THEY ARE HERE ANYWAY. `preflight` and `package-verify`
  * are the same account, tool, platform and package checks that every other script inlines for itself.
@@ -81,11 +77,7 @@ const texts: Record<RemoteScriptName, string | undefined> = {
   start: startScript,
   stop: stopScript,
   upgrade: upgradeScript,
-  "upgrade-commit": upgradeCommitScript,
-  "upgrade-rollback": upgradeRollbackScript,
   renew: renewScript,
-  "renew-commit": renewCommitScript,
-  "renew-rollback": renewRollbackScript,
   uninstall: uninstallScript,
   status: statusScript,
 };

@@ -4,18 +4,26 @@ import type { ManagedDevice } from "../../api";
  * The one action a device card offers up front, and when it offers nothing.
  *
  * THE RULE. A card shows at most one primary action, chosen from facts the server and probe already declare.
- * An upgrade is offered only for a Runtime that is actually reachable: a running one whose package is behind,
- * or one whose protocol is too old to talk to. A Runtime that cannot be reached might be stopped, might be
- * unreachable on the network, or might not be installed at all — the record alone cannot tell these apart, so
- * the card offers "check and start", which verifies over SSH and either starts it or says it is not installed.
- * Offering an upgrade to something that may not exist is the bug this rule prevents.
+ *
+ * WHAT DECIDES AN UPGRADE. The protocol version, and nothing else. A Runtime is offered an upgrade when the
+ * protocol it speaks is not the one this build requires:
+ *   - the probe reached it and it reported another version, or refused the pairing outright; or
+ *   - the installation record says it was last put on another version — and this holds while the device is
+ *     not reachable, because an upgrade is carried out over SSH and does not need the Runtime to answer.
+ * Which PACKAGE is on the device takes no part: two builds of one protocol are one Runtime.
+ *
+ * WHEN BOTH ARE KNOWN THE DEVICE WINS. The record is what the product once wrote; the probe is what the
+ * device says now. A record that disagrees with a device that answered is behind, not a reason to upgrade.
+ *
+ * WHERE THE REQUIRED VERSION COMES FROM. The server states it with every status read, and it is the same
+ * number the Engine and the SDK pair by. The client does not keep a second copy: until a status read has
+ * answered there is nothing to compare a device's version with, and no upgrade is offered on a guess.
  *
  * WHAT IS NOT GUESSED. "Running" is the probe's reachability, not a timer, a button label or local component
- * state. "Needs an upgrade" is the server's `https_runtime_update`, or the probe's incompatible-protocol code,
- * and only counts when the Runtime is reachable. `https_runtime_update: "unknown"` means the server could not
- * compare packages; it is not a reason to show an upgrade.
+ * state. A record from before Runtimes were paired by protocol names no version, and none is made up for it:
+ * such a Runtime is offered what its reachability says until it answers, or until an upgrade is asked for
+ * from the menu.
  */
-
 export type RuntimePrimaryAction = "upgrade" | "start" | "stop";
 
 export interface RuntimeCardFacts {
@@ -23,23 +31,35 @@ export interface RuntimeCardFacts {
   manageable: boolean;
   /** The probe reached the Runtime over HTTPS. */
   online: boolean;
-  /** The server's comparison of the installed package with the bundled one. */
-  update?: ManagedDevice["https_runtime_update"];
+  /** The protocol version the device reported in the last probe; absent when it did not answer or did not pair. */
+  reportedProtocolVersion?: number;
   /** The probe could not talk to this Runtime's protocol. */
   incompatible: boolean;
+  /** The protocol version the installation record says the Runtime was last put on; absent on an older record. */
+  recordedProtocolVersion?: ManagedDevice["https_runtime_protocol_version"];
+  /** The protocol version the server said this build requires; absent until a status read has answered. */
+  requiredProtocolVersion?: number;
+}
+
+/** Whether a stated protocol version is the one this build requires; undefined when either is not a version. */
+export function protocolPairs(required: number | undefined, stated: number | undefined): boolean | undefined {
+  // A version is a positive whole number; anything else is not one that the device or the record really stated.
+  const isVersion = (value: number | undefined): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
+  if (!isVersion(required) || !isVersion(stated)) return undefined;
+  return stated === required;
 }
 
 export function runtimePrimaryAction(facts: RuntimeCardFacts): RuntimePrimaryAction | undefined {
   if (!facts.manageable) return undefined;
-  // `update: "available"` is the server comparing the bundled package against the one recorded at install.
-  // A record of an installation is the fact that an upgrade has something to replace, and an upgrade writes
-  // the new package and identity whether the Runtime is running or stopped. So a recorded, behind Runtime is
-  // updatable even when it is not currently reachable — that is exactly the state a stopped or crashed
-  // Runtime is in, and refusing it here is what left the card with no way forward.
-  if (facts.update === "available") return "upgrade";
-  // An incompatible protocol only counts as updatable when the Runtime answers: a probe that could not talk
-  // to it proves nothing about which package is there.
+  const pairs = (stated: number | undefined) => protocolPairs(facts.requiredProtocolVersion, stated);
+  // The device's own word, when it gave one that pairs with nothing.
   if (facts.online && facts.incompatible) return "upgrade";
+  const reported = pairs(facts.reportedProtocolVersion);
+  if (reported === false) return "upgrade";
+  // A device that answered and pairs needs no upgrade, whatever the record says.
+  if (reported === true) return facts.online ? "stop" : "start";
+  // It did not answer (or did not say): the record is what is left, and an upgrade does not need it to answer.
+  if (pairs(facts.recordedProtocolVersion) === false) return "upgrade";
   return facts.online ? "stop" : "start";
 }
 

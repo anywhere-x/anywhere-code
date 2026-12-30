@@ -15,6 +15,7 @@ import {
   remoteScriptPlatform,
   remoteScriptPreamble,
   remoteScriptProcess,
+  remoteScriptRecordedPackage,
   remoteScriptRequest,
   remoteScriptRootDirectories,
   remoteScriptRunning,
@@ -25,20 +26,26 @@ import {
 
 /**
  * Leaf certificate renewal (design E.3): a new leaf signed by the SAME CA, a restart so the listener
- * presents it, and the product's probe before the result is kept.
+ * presents it, and the product's probe afterwards. It is ONE step: the new leaf is published, and that
+ * is the installation's leaf whether or not the product then reaches it.
  *
  * The CA is not replaced and its key is not touched. Replacing the CA would mean the product has to save
  * a new trust root, and between the replacement and that save it could not reach the device at all.
  * When the CA itself nears its end (3650 days) the installation is made again.
  *
+ * WHAT IS GONE, AND WHY. No backup of the previous leaf, no commit, no rollback, no residue. Those put
+ * the previous leaf back when the product did not see the new one — but the previous leaf is the one
+ * that was about to expire, so restoring it restores the problem the renewal exists to fix. A restart
+ * that does not hold is stopped and reported; the product's next start renews again.
+ *
  * It is never run automatically: there is no timer here by design (no systemd), so it is the product's
  * to trigger, when it sees the leaf nearing its end.
  */
 const renewCommon = `${remoteScriptPreamble}${remoteScriptCommon}${remoteScriptTools}${remoteScriptPlatform}${remoteScriptAccount}${remoteScriptRootDirectories}
-need uname getconf base64 stat mkdir rm mv cp cmp cat printf cut sed grep sha256sum flock openssl readlink mkfifo setsid sleep kill sync
+need uname getconf base64 stat mkdir rm mv cmp cat printf cut sed grep sha256sum flock openssl readlink mkfifo setsid sleep kill sync
 is_digest "\${2:-}" && is_digest "\${3:-}" || fail 2 "arguments"
 [ "$#" -eq 3 ] || fail 2 "arguments"
-${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
+${remoteScriptDigest}${remoteScriptAccountDirectory}${remoteScriptPackageCheck}${remoteScriptRecordedPackage}${remoteScriptFiles}${remoteScriptJson}${remoteScriptEscape}
 ${remoteScriptProcess}${remoteScriptBind}${remoteScriptRequest}${remoteScriptRunning}${remoteScriptSpawn}${remoteScriptStop}${remoteScriptLoopback}${remoteScriptAwait}${remoteScriptLocks}
 `;
 
@@ -59,26 +66,11 @@ refuse_root_resolver
 select_data_storage "$1" lookup || exit "$?"
 [ -n "$data_root" ] && [ -n "$base" ] || fail 65 "storage"
 bind_installation "$base" || { rc=$?; [ "$rc" = 41 ] && fail 41 "installed"; [ "$rc" = 50 ] && fail 50 "installed"; fail "$rc" "installed"; }
-# An unfinished upgrade holds its own claims on this installation; settle it first.
-package_check "$anywhere_base" "$2" "$3" || fail 53 "package"
-for r in ../.upgrade-*; do [ -d "$r" ] && [ ! -L "$r" ] && fail 54 "residue"; done
-# Put the previous leaf back when the new one did not hold. The caller holds the lock. The residue is kept.
-renew_restore() {
-  [ -n "$residue" ] || residue=1; residue_dir=\${residue_dir:-$backup}
-  [ -f "$residue_dir/tls.pem.previous" ] && [ ! -L "$residue_dir/tls.pem.previous" ] || return 54
-  verify_private_file "$residue_dir/tls.pem.previous" 65536 || return 54
-  if is_ours_running "$package_real" "$device_id"; then stop_listener "$package_real" 40 || return 54; fi
-  cp "$residue_dir/tls.pem.previous" .anywhere-renew.tmp || return 54
-  chmod 600 .anywhere-renew.tmp
-  cmp -s .anywhere-renew.tmp "$residue_dir/tls.pem.previous" || { rm -f -- .anywhere-renew.tmp; return 54; }
-  sync
-  mv -f -- .anywhere-renew.tmp tls.pem || { rm -f -- .anywhere-renew.tmp; return 54; }
-  if $was_running; then
-    spawn_listener "$package_real" "$device_id" "$port" "$(read_field identity.json bindHost)" || return 54
-    await_listener "$package_real" 40 || { stop_listener "$package_real" 10 || :; return 54; }
-  fi
-  return 0
-}
+# The package the device says it is on. Nothing is compared with what the product sent, and a record whose
+# package is gone is not a refusal: the leaf is renewed all the same, and no listener is restarted because
+# none can be. The next upgrade puts a package back.
+recorded_package "$anywhere_base"
+[ -n "$package_real" ] || package_real=/nonexistent/anywhere-device
 report() {
   if is_ours_running "$package_real" "$device_id"; then
     await_listener "$package_real" 5 || { rc=$?; fail "$rc" "running"; }
@@ -91,15 +83,6 @@ report() {
       "$(OPENSSL_CONF=/dev/null openssl x509 -in tls.pem -noout -enddate 2>/dev/null | cut -d= -f2)"
   fi
 }
-`;
-
-/** The same check on a renewal residue, for both finishing scripts. */
-const renewResidueChecks = `[ -n "$residue" ] || fail 41 "residue"
-[ -f "$residue_dir/restore.json" ] && [ ! -L "$residue_dir/restore.json" ] || fail 54 "residue"
-verify_private_file "$residue_dir/restore.json" 4096 || fail 54 "residue"
-[ "$(read_field "$residue_dir/restore.json" deviceId)" = "$device_id" ] || fail 54 "residue"
-[ "$(ls -A "$residue_dir" | sort | tr '\\n' ' ')" = 'restore.json tls.pem.previous ' ] || fail 54 "residue"
-verify_private_file "$residue_dir/tls.pem.previous" 65536 || fail 54 "residue"
 `;
 
 /**
@@ -115,9 +98,9 @@ verify_private_file "$residue_dir/tls.pem.previous" 65536 || fail 54 "residue"
  *   or {"renewed":true,"running":false,"leafSha256":"…","notAfter":"…"}
  * `leafSha256` is the NEW leaf's fingerprint: the product must see it in its TLS handshake.
  * Exit codes: 0; 2; 41; 42 not a supported Linux x64 host (system, architecture or glibc below 2.28); 44 the host could not; 46 the CA has less than a day left (install again), or the
- * material does not verify; 48; 50; 52; 53; 54 a residue exists, or the automatic restoration did not finish;
- * 58; 60 the listener did not answer as this device (restored); 61; 62; 65, including under root a data root in a system directory (H.7); 68; 69.
- * The backup stays until the product calls renew-commit or renew-rollback.
+ * material does not verify; 48; 50; 52; 58; 60 the listener did not answer as this device (stopped again); 61; 62; 65, including under root a data root in a system directory (H.7); 68; 69.
+ * There is no residue: the script leaves the installation with one leaf and, when a listener had been
+ * running and the restart held, one listener.
  *
  * NOT AVAILABLE UNDER ROOT. This script resolves the data root through the product's own resolver
  * (accountDataStorageShell), and that resolver refuses uid 0 in every mode: its directory walk returns
@@ -131,9 +114,6 @@ export const renewScript = `${renewCommon}
 require_platform
 ${renewCommonTail}
 refuse_system_data_root_physical
-residue=; residue_dir=
-for r in ../.renew-*; do [ -d "$r" ] && [ ! -L "$r" ] || continue; residue=1; residue_dir=$r; break; done
-[ -z "$residue" ] || fail 54 "residue"
 take_locks "$anywhere_base" "$base"
 # OpenSSL must itself be trustworthy.
 anywhere_openssl_bin=$(command -v openssl) || fail 68 "openssl"
@@ -143,18 +123,12 @@ case "$anywhere_owner" in 0:*|"$uid":*) ;; *) fail 68 "openssl" ;; esac
 [ "$((0\${anywhere_owner#*:} & 022))" -eq 0 ] || fail 68 "openssl"
 was_running=false; old_instance=
 if is_ours_running "$package_real" "$device_id"; then was_running=true; old_instance=$(loopback_identity 2>/dev/null || true); fi
-backup=$(mktemp -d "$base/.renew-XXXXXX") || fail 44 "backup"
-chmod 700 "$backup"
-printf '{"deviceId":"%s","endpointHost":"%s","port":%s,"wasRunning":%s}\\n' "$device_id" "$endpoint_host" "$port" "$was_running" > "$backup/restore.json" || { rm -rf -- "$backup"; fail 44 "backup"; }
-chmod 600 "$backup/restore.json"
-cp -p tls.pem "$backup/tls.pem.previous" || { rm -rf -- "$backup"; fail 44 "backup"; }
-chmod 600 "$backup/tls.pem.previous"
-cmp -s tls.pem "$backup/tls.pem.previous" || { rm -rf -- "$backup"; fail 44 "backup"; }
 # A leaf is only worth minting while its CA has time left.
-OPENSSL_CONF=/dev/null openssl x509 -in ca.pem -noout -checkend 86400 >/dev/null 2>&1 || { rm -rf -- "$backup"; fail 46 "ca"; }
-# --- the new leaf, made in the backup directory and checked before it replaces anything ---
+OPENSSL_CONF=/dev/null openssl x509 -in ca.pem -noout -checkend 86400 >/dev/null 2>&1 || fail 46 "ca"
+# --- the new leaf, made in a scratch directory beside the installation and checked before it replaces anything ---
+scratch=$(mktemp -d "$base/.renew-XXXXXX") || fail 44 "scratch"
 (
-  cd "$backup" || exit 1
+  cd "$scratch" || exit 1
   export OPENSSL_CONF=req.cnf
   printf '%s\\n' '[req]' 'distinguished_name = dn' 'prompt = no' '[dn]' 'CN = Anywhere' > req.cnf
   printf '%s\\n' '[leaf]' 'basicConstraints = critical,CA:FALSE' 'keyUsage = critical,digitalSignature,keyEncipherment' \\
@@ -167,95 +141,30 @@ OPENSSL_CONF=/dev/null openssl x509 -in ca.pem -noout -checkend 86400 >/dev/null
   # Self-check: chains to the SAME CA and names the host the product dials.
   openssl verify -CAfile "$state/ca.pem" "\${anywhere_verify:-}" "$endpoint_host" leaf.pem >/dev/null 2>&1 || exit 2
   cat leaf.pem leaf.key > tls.new || exit 1
-) || { rc=$?; rm -rf -- "$backup"; [ "$rc" = 2 ] && fail 46 "material"; fail 44 "openssl"; }
-[ -s "$backup/tls.new" ] || { rm -rf -- "$backup"; fail 46 "material"; }
-new_leaf=$(cert_digest "$backup/tls.new") || { rm -rf -- "$backup"; fail 46 "material"; }
-cp "$backup/tls.new" .anywhere-renew.tmp || { rm -rf -- .anywhere-renew.tmp "$backup"; fail 44 "publish"; }
+) || { rc=$?; rm -rf -- "$scratch"; [ "$rc" = 2 ] && fail 46 "material"; fail 44 "openssl"; }
+[ -s "$scratch/tls.new" ] || { rm -rf -- "$scratch"; fail 46 "material"; }
+# The scratch directory held a private key; it is gone before the leaf is published, win or lose.
+cp "$scratch/tls.new" .anywhere-renew.tmp || { rm -rf -- .anywhere-renew.tmp "$scratch"; fail 44 "publish"; }
 chmod 600 .anywhere-renew.tmp
-cmp -s .anywhere-renew.tmp "$backup/tls.new" || { rm -rf -- .anywhere-renew.tmp "$backup"; fail 44 "publish"; }
-# The residue keeps exactly two things: the restore record and the previous leaf. The key, the request,
-# the config and the staged bundle that were made here are removed, so no private key material sits in
-# the residue and the finishing scripts can check its contents exactly.
-rm -f -- "$backup/leaf.key" "$backup/leaf.csr" "$backup/leaf.pem" "$backup/req.cnf" "$backup/tls.new"
+cmp -s .anywhere-renew.tmp "$scratch/tls.new" || { rm -f -- .anywhere-renew.tmp; rm -rf -- "$scratch"; fail 44 "publish"; }
+rm -rf -- "$scratch"
 sync
-mv -f -- .anywhere-renew.tmp tls.pem || { rm -rf -- .anywhere-renew.tmp "$backup"; fail 44 "publish"; }
-# --- restart so the listener presents the new leaf, then confirm it ---
+mv -f -- .anywhere-renew.tmp tls.pem || { rm -f -- .anywhere-renew.tmp; fail 44 "publish"; }
+sync
+# --- restart so the listener presents the new leaf, then confirm it. There is nothing to roll back to:
+# the previous leaf is the one that was near its end, so a restart that does not hold is stopped and reported. ---
 if $was_running; then
-  stop_listener "$package_real" 40 || { rc=$?; renew_restore; fail "$rc" "stop"; }
-  if spawn_listener "$package_real" "$device_id" "$port" "$(read_field identity.json bindHost)" \\
-     && await_listener "$package_real" 40 \\
+  stop_listener "$package_real" 40 || { rc=$?; fail "$rc" "stop"; }
+  if spawn_listener "$package_real" "$device_id" "$port" "$(read_field identity.json bindHost)" \
+     && await_listener "$package_real" 40 \
      && [ -n "$instance_id" ] && [ "$instance_id" != "$old_instance" ]; then
     :
   else
     rc=$?
-    renew_restore || fail 54 "residue"
-    # The old version is back, so the installation is as it was: the backup has nothing left to restore.
-    rm -rf -- "$backup"
-    # Report why the switch did not hold, in the vocabulary of its own exit codes: it never came up (44),
-    # the port was taken (47) or it did not answer as this device (60). Anything a step returned that is
-    # not one of those says only that the step failed, which is the first of them.
+    stop_listener "$package_real" 10 || :
     case "$rc" in 44|47|60) ;; *) rc=44 ;; esac
     fail "$rc" "renew"
   fi
 fi
 report true
-`;
-
-/**
- * `anywhere-device-renew-commit` — after the product saw the NEW leaf in its handshake: keep it, drop the
- * backup. Invocation as the renewal, named anywhere-device-renew-commit. Output on success: nothing.
- * Exit codes: 0; 2; 41 no residue (already finished: idempotent); 46; 48; 50; 52; 53; 54 the residue is not
- * as the renewal left it; 58; 61; 62; 65; 68; 69.
- *
- * NOT AVAILABLE UNDER ROOT. This script resolves the data root through the product's own resolver
- * (accountDataStorageShell), and that resolver refuses uid 0 in every mode: its directory walk returns
- * failure before it looks at a single level (ssh-device-runtime-storage.ts, anywhere_walk_absolute_directory).
- * That is the product's constraint, not this script's to loosen. So under root this script answers
- * 65 `root-unsupported` after the account check, whatever the data root — with the acceptance given or
- * without it (without it, 69 comes first). ANYWHERE_ACCEPT_ROOT_RISK=1 still has its meaning, it just does
- * not make this script available to root. See README for the decision this leaves open.
- */
-export const renewCommitScript = `${renewCommon}
-${renewCommonTail}
-residue=; residue_dir=
-for r in ../.renew-*; do [ -d "$r" ] && [ ! -L "$r" ] || continue; residue=1; residue_dir=$r; break; done
-take_locks "$anywhere_base" "$base"
-[ -n "$residue" ] || exit 0
-${renewResidueChecks}
-[ "$(cert_digest tls.pem)" != "$(cert_digest "$residue_dir/tls.pem.previous")" ] || fail 54 "residue"
-rm -rf -- "$residue_dir"
-sync
-`;
-
-/**
- * `anywhere-device-renew-rollback` — after the product did NOT see the new leaf, or to finish a residue:
- * put the previous leaf back and restart if it had been running. Invocation as the renewal, named
- * anywhere-device-renew-rollback. Input: the same JSON.
- * Output on success (exit 0), exactly one JSON line: the state after the restoration —
- *   {"renewed":false,"running":true,"started":{…},"leafSha256":"…","notAfter":"…"} or {"renewed":false,"running":false,…}
- * Exit codes: 0; 2; 41 no residue (the state is reported as it is); 42 not a supported Linux x64 host (system, architecture or glibc below 2.28); 44; 46; 48; 50; 52; 53; 54 the
- * restoration did not finish — the backup is kept; 58; 60; 61; 62; 65, including under root a data root in a system directory (H.7); 68; 69.
- *
- * NOT AVAILABLE UNDER ROOT. This script resolves the data root through the product's own resolver
- * (accountDataStorageShell), and that resolver refuses uid 0 in every mode: its directory walk returns
- * failure before it looks at a single level (ssh-device-runtime-storage.ts, anywhere_walk_absolute_directory).
- * That is the product's constraint, not this script's to loosen. So under root this script answers
- * 65 `root-unsupported` after the account check, whatever the data root — with the acceptance given or
- * without it (without it, 69 comes first). ANYWHERE_ACCEPT_ROOT_RISK=1 still has its meaning, it just does
- * not make this script available to root. See README for the decision this leaves open.
- */
-export const renewRollbackScript = `${renewCommon}
-require_platform
-${renewCommonTail}
-refuse_system_data_root_physical
-residue=; residue_dir=
-for r in ../.renew-*; do [ -d "$r" ] && [ ! -L "$r" ] || continue; residue=1; residue_dir=$r; break; done
-take_locks "$anywhere_base" "$base"
-if [ -z "$residue" ]; then report false; exit 0; fi
-${renewResidueChecks}
-was_running=$(read_field "$residue_dir/restore.json" wasRunning) || was_running=false
-renew_restore || fail 54 "residue"
-rm -rf -- "$residue_dir"
-sync
-report false
 `;

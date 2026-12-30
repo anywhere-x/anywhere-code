@@ -1301,8 +1301,10 @@ export interface ManagedDevice {
   https_autostart?: boolean;
   /** SSH address for managing the installed Runtime. Credentials remain private. */
   ssh_management?: SshDeviceConfig;
-  /** Whether the installed Runtime matches the package this build carries. Declared by the server. */
-  https_runtime_update?: HttpsRuntimeUpdate;
+  /** The protocol version the installation was last put on, as the product recorded it. Absent on a record
+   * from before Runtimes were paired by protocol. A fact about the record: the version the device itself
+   * reports is on the status item, under `capabilities.protocol_version`. */
+  https_runtime_protocol_version?: number;
   ssh?: SshDeviceConfig;
   ssh_password_saved?: boolean;
   ws?: WsDeviceConfig;
@@ -1352,6 +1354,9 @@ export interface DeviceStatusItem {
   root_path?: string;
   system_info?: Record<string, unknown>;
   capabilities?: ProductDeviceCapabilities;
+  /** Whether the installed Runtime speaks the protocol this build requires. Declared by the server from the
+   * version the device reported in this read; present only for a Runtime Anywhere installed. */
+  https_runtime_update?: HttpsRuntimeUpdate;
 }
 
 /** Which Engine's view one device is read from. A WS device is answered only by the Engine that issued it. */
@@ -1361,6 +1366,10 @@ import type { DeviceStatusView } from "../../../contracts/device-status";
 /** Remote probe and authenticated Local capability facts are independently observable. */
 export interface DeviceStatusResponse {
   devices: DeviceStatusItem[];
+  /** The device protocol version this product build requires — the one its Engine and SDK pair by, stated
+   * once by the server. A device is current when the version IT reported (`devices[].capabilities.protocol_version`)
+   * equals this. The client never holds a second copy of the number. */
+  protocol_version?: number;
   engine_reachable: boolean | null;
   engine_error_code?: string;
   local_devices?: LocalDeviceCapability;

@@ -3,7 +3,7 @@
  * the text its module declares, and is shell this host's `/bin/sh` will parse.
  *
  * WHAT THIS IS NOT. It is not a test of what the scripts do. Whether `start` starts a listener, whether
- * `stop` refuses a process it cannot vouch for, whether a residue is handled right — those are proved
+ * `stop` refuses a process it cannot vouch for, whether an upgrade starts the new package — those are proved
  * where the scripts are, and on a real Linux host. This only guards the join: that the product's one
  * table of scripts is complete, so no management call can reach for a script that is not there, and
  * that the text it reaches for is intact shell rather than a module that failed to build.
@@ -20,9 +20,10 @@ const skipOnWindows = process.platform === "win32";
 
 describe.skipIf(skipOnWindows)("the table of scripts the product sends", () => {
   it("names every script a management call can ask for, and holds the real text for each", () => {
-    // Install, start, stop, upgrade, renew and uninstall, and the steps each one is made of.
-    expect([...remoteScriptNames].sort()).toEqual(["install", "package-publish", "package-verify", "preflight", "renew", "renew-commit",
-      "renew-rollback", "start", "status", "stop", "storage", "uninstall", "upgrade", "upgrade-commit", "upgrade-rollback"]);
+    // Install, start, stop, upgrade, renew and uninstall. Each is one whole step: there are no commit or
+    // rollback scripts any more, because an upgrade and a renewal no longer keep anything to put back.
+    expect([...remoteScriptNames].sort()).toEqual(["install", "package-publish", "package-verify", "preflight", "renew",
+      "start", "status", "stop", "storage", "uninstall", "upgrade"]);
     for (const name of remoteScriptNames) {
       const text = remoteScript(name);
       // A script is a whole program, not a stub: it begins as every script must, fail-fast and private.

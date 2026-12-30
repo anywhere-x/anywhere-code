@@ -38,7 +38,7 @@ vi.mock('../services/device-resolver', async importOriginal => ({
     expect(owner).toBe('test-user')
     const item = state.items.find(item => item.device_id === id)
     if (!item) throw new Error('unknown device')
-    return { ...item, config: { root_path: '/root' }, ...(item.type === 'http' ? { endpoints: { base_url: (item.base_url as string) ?? 'http://127.0.0.1:8080', headers: { Authorization: 'Bearer fixture-device-token' } } } : {}) }
+    return { ...item, config: { root_path: '/root' }, ...(item.https_installed ? { installedHttps: true } : {}), ...(item.type === 'http' ? { endpoints: { base_url: (item.base_url as string) ?? 'http://127.0.0.1:8080', headers: { Authorization: 'Bearer fixture-device-token' } } } : {}) }
   },
 }))
 vi.mock('../services/default-user', () => ({ defaultUserId: () => state.connection.owner_user_id }))
@@ -149,6 +149,54 @@ describe('plain HTTP workspace observation', () => {
     fetchMock.mockImplementationOnce(async () => { throw new TypeError('fetch failed') })
     const gone = await status({ connection_id: 'chosen-engine', device_id: 'legacy' }).expect(200)
     expect(gone.body.devices).toMatchObject([{ device_id: 'legacy', online: false, error_code: 'ENGINE_UNREACHABLE' }])
+  })
+
+  describe('the declared update state of an installed Runtime', () => {
+    /** An installed Runtime on the HTTPS path, so it is probed through the Engine like a real one. */
+    function installed(id: string) {
+      add(id, 'http')
+      const item = state.items.find(item => item.device_id === id)!
+      item.base_url = `https://${id}.example.test:9443`
+      item.https_installed = true
+    }
+
+    it('is current for a Runtime that answered with this build\'s protocol version', async () => {
+      installed('current')
+      const { status } = scopedStatusApp()
+      fetchMock.mockImplementationOnce(async () => Response.json({ reachable: true, root: '/root', protocol_version: DEVICE_PROTOCOL_VERSION,
+        capabilities: { ...plainHttpFacts, device_id: 'current' } }))
+      const reply = await status({ connection_id: 'chosen-engine', device_id: 'current' }).expect(200)
+      expect(reply.body.devices).toMatchObject([{ device_id: 'current', online: true, https_runtime_update: 'current' }])
+    })
+
+    it('is unknown, never "available", for a Runtime that is not reachable: nothing was reported to judge by', async () => {
+      installed('offline')
+      const { status } = scopedStatusApp()
+      fetchMock.mockImplementationOnce(async () => { throw new TypeError('fetch failed') })
+      const reply = await status({ connection_id: 'chosen-engine', device_id: 'offline' }).expect(200)
+      expect(reply.body.devices).toMatchObject([{ device_id: 'offline', online: false, https_runtime_update: 'unknown' }])
+    })
+
+    it('is unknown for a Runtime whose protocol does not pair: the refusal code is what says it needs an update', async () => {
+      installed('old')
+      const { status } = scopedStatusApp()
+      fetchMock.mockImplementationOnce(async () => Response.json({ reachable: false, error: 'DEVICE_PROTOCOL_TOO_OLD' }))
+      const reply = await status({ connection_id: 'chosen-engine', device_id: 'old' }).expect(200)
+      // No version was reported in a shape this build can compare: the Engine already refused the pairing, and
+      // the client reads that refusal. The update state does not repeat it as a second, invented fact.
+      expect(reply.body.devices).toMatchObject([{ device_id: 'old', online: true, error_code: 'DEVICE_PROTOCOL_INCOMPATIBLE', https_runtime_update: 'unknown' }])
+    })
+
+    it('is not answered at all for a device that is not a Runtime Anywhere installed', async () => {
+      add('plain', 'http')
+      state.items.find(item => item.device_id === 'plain')!.base_url = 'https://plain.example.test:9443'
+      const { status } = scopedStatusApp()
+      fetchMock.mockImplementationOnce(async () => Response.json({ reachable: true, root: '/root', protocol_version: DEVICE_PROTOCOL_VERSION,
+        capabilities: { ...plainHttpFacts, device_id: 'plain' } }))
+      const reply = await status({ connection_id: 'chosen-engine', device_id: 'plain' }).expect(200)
+      expect(reply.body.devices).toMatchObject([{ device_id: 'plain', online: true }])
+      expect(reply.body.devices[0]).not.toHaveProperty('https_runtime_update')
+    })
   })
 
   it('does not project unscoped, bulk, unauthorized, disabled, or directly unreachable Devices', async () => {

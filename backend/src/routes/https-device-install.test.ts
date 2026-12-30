@@ -272,13 +272,19 @@ function install(body: ReturnType<typeof setup>, id: string, server = app, login
 /** What a Rust installation must record about its package: the real executable digest and the Device contract. */
 const recordedRustPackage = () => ({ https_runtime_implementation: "rust", https_runtime_artifact_digest: rust.digest,
   https_runtime_device_sha256: rustDeviceSha256, https_runtime_protocol_version: DEVICE_PROTOCOL_VERSION });
-/** Management-only facts about the package never reach the catalogue, as fields or as values. */
+/** Management-only facts about the package never reach the catalogue, as fields or as values.
+ *
+ * The protocol version is not one of them. Which archive and which executable are on the device is the
+ * product's own bookkeeping, and a client has no use for it; which PROTOCOL the installation was last put on
+ * is one the client reads, to offer an upgrade for a device that is not reachable to ask. It is therefore
+ * allowed on the catalogue item, and only it. */
 function expectPackageFactsRedacted(response: { text: string; body: Record<string, unknown> }, item: Record<string, unknown>) {
   expect(item.config).toEqual({ root_path: deviceRoot });
-  for (const field of ["https_runtime_implementation", "https_runtime_artifact_digest", "https_runtime_device_sha256", "https_runtime_protocol_version"]) {
+  for (const field of ["https_runtime_implementation", "https_runtime_artifact_digest", "https_runtime_device_sha256"]) {
     expect(item).not.toHaveProperty(field);
     expect(response.text).not.toContain(field);
   }
+  expect(item).not.toHaveProperty("https_runtime_device_sha256");
   expect(response.text).not.toContain(rust.digest);
   expect(response.text).not.toContain(rustDeviceSha256);
   expect(response.text).not.toContain(rustDeviceSha256);

@@ -151,8 +151,17 @@ export interface HttpsDeviceStartHostCheckResult extends HttpsDeviceHostCheckRes
 }
 
 /**
- * Whether the installed Runtime matches the package this Anywhere build carries. The server compares the
- * recorded package with the bundled one; clients show an upgrade entry from this field and never infer it.
+ * Whether an installed Runtime speaks the protocol this Anywhere build requires.
+ *
+ * WHERE IT IS. On the device STATUS item (`POST /api/devices/status`), never on the catalogue row: it is
+ * read from the device, and the status read is the one that reaches it.
+ *
+ * HOW IT IS DECIDED. By the protocol version the device reported in that read, and by nothing else — not by
+ * a package digest, a date or the product's own copy of what was installed. Two builds of one protocol are
+ * one Runtime as far as pairing goes. `current`: the device reported this build's version. `available`: it
+ * reported another. `unknown`: it reported none it could be judged by — it did not answer, or its protocol
+ * did not pair (the refusal code says so; this field does not repeat it). A client must not treat `unknown`
+ * as either of the other two. Clients show an upgrade entry from this field and never infer it.
  */
 export type HttpsRuntimeUpdate = "current" | "available" | "unknown";
 export interface HttpsDeviceStartRequest {

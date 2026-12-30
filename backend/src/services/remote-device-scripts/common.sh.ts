@@ -778,46 +778,32 @@ export const remoteScriptAwait = `await_listener() {
 `;
 
 /**
- * Put the previous version back after a switch that was not confirmed. Linux only. The caller holds the lock.
+ * Point at the package the device's own record names, Linux only. The caller has already read the request.
  *
- * `rollback_to_old <old-real-exe> <was-running> [residue-dir]`:
- *   1. stops whatever is running now, and only when its record proves it is the package's own executable;
- *   2. checks that the record still says exactly what the switch published — a record someone else
- *      changed is never overwritten (54, the backup stays);
- *   3. restores the backed-up record by rename;
- *   4. when the old listener had been running, starts the OLD package again and confirms it.
- * It never deletes the residue: that is the commit's job, or a person's.
- * Returns 0 when the old version is back (and sets package_real, pid, start_time, proc_uid), or 54.
+ * WHAT THIS IS FOR. Every management script on the device runs one program: the one the installation is
+ * currently on. That fact lives in exactly one place — `identity.json` on the device — and this reads it.
+ * The digests the product sends as `$2`/`$3` are no longer compared with it: which package is installed is
+ * the device's own fact, and the product's copy of it is allowed to be behind (the product was updated
+ * first), ahead (the device was upgraded from another product) or absent (a record from before the
+ * installer wrote it).
+ *
+ * WHAT IT DOES NOT DO. It does not judge whether that package "should" be there. A package directory that
+ * is missing or damaged is reported as such (empty `package_real`) so the caller can treat it as "nothing
+ * of this installation is running" and install over it; it is never a reason to refuse an upgrade.
+ *
+ * `recorded_package <account-dir>` sets `package` and `package_real` to the recorded package's directory
+ * and executable, or to empty strings when the record names no usable package.
  */
-export const remoteScriptRollback = `rollback_to_old() {
-  old_real=$1; was_running=$2; residue_dir=\${3:-$backup}
-  # 1. Stop the new listener. Its record names the new package, so that is what it is checked against.
-  if [ -e run/process.id ] || [ -L run/process.id ]; then
-    package_real=$new_real
-    stop_listener "$new_real" 40 || return 54
-  else
-    package_real=$new_real
-    stop_listener "$new_real" 5 || return 54
-  fi
-  # 2. The record must still be the one the switch published.
-  now_artifact=$(read_field identity.json artifactDigest) || return 54
-  [ "$now_artifact" = "$new_archive" ] || return 54
-  [ -f "$residue_dir/files/identity.json" ] && [ ! -L "$residue_dir/files/identity.json" ] || return 54
-  verify_private_file "$residue_dir/files/identity.json" 65536 || return 54
-  [ "$(read_field "$residue_dir/files/identity.json" artifactDigest)" = "$old_archive" ] || return 54
-  # 3. Restore the record.
-  cp "$residue_dir/files/identity.json" .anywhere-rollback.tmp || return 54
-  chmod 600 .anywhere-rollback.tmp
-  cmp -s .anywhere-rollback.tmp "$residue_dir/files/identity.json" || { rm -f -- .anywhere-rollback.tmp; return 54; }
-  sync
-  mv -f -- .anywhere-rollback.tmp identity.json || { rm -f -- .anywhere-rollback.tmp; return 54; }
-  [ "$(read_field identity.json artifactDigest)" = "$old_archive" ] || return 54
-  # 4. The old listener again, when it had been running.
-  package_real=$old_real
-  if $was_running; then
-    spawn_listener "$old_real" "$device_id" "$port" "$(read_field identity.json bindHost)" || return 54
-    await_listener "$old_real" 40 || { stop_listener "$old_real" 10 || :; return 54; }
-  fi
+export const remoteScriptRecordedPackage = `recorded_package() {
+  package=; package_real=
+  recorded_artifact=$(read_field identity.json artifactDigest) || recorded_artifact=
+  is_digest "$recorded_artifact" || return 0
+  # The executable's digest comes from the marker the publisher wrote into the package directory itself:
+  # on the device, that directory is the authority on what it holds, and package_check then proves the
+  # executable still hashes to it.
+  recorded_device=$(cat "$1/$recorded_artifact/.anywhere-device-sha256" 2>/dev/null) || recorded_device=
+  is_digest "$recorded_device" || return 0
+  package_check "$1" "$recorded_artifact" "$recorded_device" || { package=; package_real=; return 0; }
   return 0
 }
 `;
