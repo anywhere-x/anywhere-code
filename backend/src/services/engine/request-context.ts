@@ -162,7 +162,7 @@ const NEXT_CATALOG_PASSTHROUGH = new Set([
   "output_idle_timeout_s", "extra_body", "extra_headers", "response_header_forwarding",
 ]);
 /** `context` keys the next generation keeps on `agent.context` (closed set per submit.schema agentConfigFields). */
-const NEXT_AGENT_CONTEXT_KEYS = new Set(["trigger_ratio", "reserve_ratio", "tool_result_limit", "tool_result_batch_limit", "user_message_limit", "compaction_prompt"]);
+const NEXT_AGENT_CONTEXT_KEYS = new Set(["trigger_ratio", "reserve_ratio", "tool_result_limit", "tool_result_batch_limit", "compaction_prompt"]);
 
 /** One legacy model definition (toEngineModel output) → one same-generation catalogue entry. `$enc` stays opaque. */
 const nextLevels = registeredNextLevels;

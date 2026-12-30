@@ -205,7 +205,7 @@ for (const [kind, chineseLabel, englishLabel, reminderContent] of [
   });
 }
 
-test("请求预览为 omitted 附件保留引用和占用说明，只有 included 图片加载预览", async () => {
+test("请求预览为 omitted 附件保留引用和占用说明，included 和 omitted 图片都按设备路径加载预览", async () => {
   const media: ContextMedia = { ...toolCard.media[0], filename: "omitted.png", path: "/fixture/omitted.png", status: "omitted", size: null };
   const unknownNote = "Attachment token usage is unknown.";
   const card: ContextCard = {
@@ -232,13 +232,16 @@ test("请求预览为 omitted 附件保留引用和占用说明，只有 include
     const captions = () => nodes(dialog()).filter(node => node.tag === "figcaption").map(textContent);
     const images = () => nodes(dialog()).filter(node => node.tag === "img");
     assert.deepEqual(captions(), ["omitted.png · 模型支持此媒体。请求预览仅保留引用，未从设备读取附件数据。"]);
-    assert.deepEqual(images(), []);
+    // The engine declares the reference (device_id + path) and that the *request preview* did not read the bytes. The
+    // product can still read that file for display, so an omitted image is previewed from the declared device path.
+    assert.deepEqual(images().map(node => node.props.alt), ["omitted.png"]);
+    assert.equal(images()[0].props.src, "/api/files/get?deviceId=local&path=%2Ffixture%2Fomitted.png");
     assert.ok(nodes(dialog()).some(node => node.props.title === unknownNote));
 
     setLocale("en");
     await Vue.nextTick();
     assert.match(captions()[0], /The model supports this media\. The request preview keeps the reference without reading the attachment bytes from the device\./);
-    assert.deepEqual(images(), []);
+    assert.deepEqual(images().map(node => node.props.alt), ["omitted.png"]);
 
     setLocale("zh-CN");
     data.value = { ...data.value, wire: { ...projection, cards: [{ ...card, media: [
@@ -255,8 +258,11 @@ test("请求预览为 omitted 附件保留引用和占用说明，只有 include
       "unknown.png · 未知",
       "image.png · 图片已读取 · 64 字节",
     ]);
-    assert.deepEqual(images().map(node => node.props.alt), ["image.png"]);
-    assert.equal(images()[0].props.src, "/api/files/get?deviceId=dev-build&path=%2Ffixture%2Freport+image.png");
+    // Only a status that declares the media previewable loads an image: included (bytes were read) and omitted (reference
+    // only). unsupported, read_failed and an unknown status keep their text and load nothing.
+    assert.deepEqual(images().map(node => node.props.alt), ["omitted.png", "image.png"]);
+    assert.equal(images()[0].props.src, "/api/files/get?deviceId=local&path=%2Ffixture%2Fomitted.png");
+    assert.equal(images()[1].props.src, "/api/files/get?deviceId=dev-build&path=%2Ffixture%2Freport+image.png");
   } finally {
     unmount();
     setLocale("zh-CN");

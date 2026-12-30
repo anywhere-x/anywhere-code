@@ -9,7 +9,7 @@ function deferred() {
 }
 
 test("自动保存按序提交连续修改，保留其他配置且最后一次选择生效", async () => {
-  let confirmed: RuntimeConfigPayload = { context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, user_message_limit: "5%" }, limit_config: { max_iters: 500, other: 7 } };
+  let confirmed: RuntimeConfigPayload = { context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_batch_limit: 1200 }, limit_config: { max_iters: 500, other: 7 } };
   const calls: RuntimeConfigPayload[] = [];
   const gate = deferred();
   const states: RuntimeSaveState[] = [];
@@ -30,7 +30,8 @@ test("自动保存按序提交连续修改，保留其他配置且最后一次�
   assert.equal(confirmed.context_config.trigger_ratio, 0.75);
   assert.equal(confirmed.context_config.reserve_ratio, 0.1);
   assert.equal(confirmed.context_config.tool_result_limit, "5%");
-  assert.equal(confirmed.context_config.user_message_limit, "5%");
+  // A key the settings page does not edit is carried through untouched (tool_result_batch_limit).
+  assert.equal(confirmed.context_config.tool_result_batch_limit, 1200);
   assert.equal(confirmed.limit_config.max_iters, 600);
   assert.equal(confirmed.limit_config.other, 7);
   assert.deepEqual(states, ["saving", "saved"]);
@@ -70,8 +71,8 @@ test("失败不发布成功状态也不改已确认值，下一次修改可以�
 });
 
 test("恢复默认作为一次完整提交，保留页面未编辑的配置", async () => {
-  let confirmed: RuntimeConfigPayload = { context_config: { trigger_ratio: 0.7, user_message_limit: "3%" }, limit_config: { max_iters: 20, another: true } };
+  let confirmed: RuntimeConfigPayload = { context_config: { trigger_ratio: 0.7, tool_result_batch_limit: 1200 }, limit_config: { max_iters: 20, another: true } };
   const autosave = createRuntimeAutosave({ read: () => confirmed, write: async () => {}, confirmed: (payload) => { confirmed = payload; }, status: () => {} });
   await autosave.save({ context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_limit: "2%" }, limit_config: { max_iters: 500, max_wall_s: 86400 } });
-  assert.deepEqual(confirmed, { context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_limit: "2%", user_message_limit: "3%" }, limit_config: { max_iters: 500, max_wall_s: 86400, another: true } });
+  assert.deepEqual(confirmed, { context_config: { trigger_ratio: 0.8, reserve_ratio: 0.1, tool_result_limit: "2%", tool_result_batch_limit: 1200 }, limit_config: { max_iters: 500, max_wall_s: 86400, another: true } });
 });

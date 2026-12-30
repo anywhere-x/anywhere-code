@@ -31,11 +31,11 @@ it.each([
   [{ tool_result_limit: '10%' }, '5%', true],
   [{ tool_result_limit: 12000 }, 12000, false],
 ])('runtime context serialization and run-settings reads share product policy: %j', (context, expected, adjusted) => {
-  const source = { ...row(null), context_config: JSON.stringify({ ...context, user_message_limit: '3%', retained: true }) };
+  const source = { ...row(null), context_config: JSON.stringify({ ...context, reserve_ratio: 0.3, retained: true }) };
   const before = source.context_config;
   // None of these cases declares a trigger_ratio, so the shared product default is applied on the effective read: the
   // settings page and the context delivered to the engine must never disagree about it (see runtime-context-policy).
-  const effective = { trigger_ratio: 0.8, ...context, tool_result_limit: expected, user_message_limit: '3%', retained: true };
+  const effective = { trigger_ratio: 0.8, ...context, tool_result_limit: expected, reserve_ratio: 0.3, retained: true };
   expect(serializeProductAgent(source)).toMatchObject({ context_config: effective, tool_result_limit_adjusted: adjusted });
   expect(readAgentRunSettings(source).contextConfig).toEqual(effective);
   expect(source.context_config).toBe(before);
