@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ApiError } from "../src/api";
-import { resolveBatchDeleteOutcome, resolveBatchUpdateOutcome, resolveSessionArchiveUpdate } from "../src/utils/batchResults";
+import { archiveBlockedDetails, mergeSessionResourceCleanup, partitionArchiveBlocked, resolveBatchDeleteOutcome,
+  resolveBatchUpdateOutcome, resolveSessionArchiveUpdate } from "../src/utils/batchResults";
 
 test("批量永久删除只确认deleted，missing和failed保留，拒绝旧best-effort成功", () => {
   assert.deepEqual(resolveBatchDeleteOutcome({ deleted: ["s1"], missing: ["ghost"],
@@ -35,4 +36,41 @@ test("单条归档/恢复必须确认原ID、目标状态、产品更新与引�
       assert.throws(() => resolveSessionArchiveUpdate(invalid, "s", archived), /无法确认操作结果/);
     }
   }
+});
+
+test("归档被挡时只接受引擎原样的结构化阻塞项，其它错误不读成运行中", () => {
+  const details = { activity: "running", pending_block_count: 1, queued_input_count: 2 };
+  const outcome = resolveBatchUpdateOutcome({ updated: [], archived: true, failed: [{ id: "s1", code: "ARCHIVE_BLOCKED", details }] }, ["s1"], true);
+  assert.deepEqual(outcome.failed, [{ id: "s1", code: "ARCHIVE_BLOCKED", details }]);
+  for (const invalid of [
+    { updated: [], archived: true, failed: [{ id: "s1", code: "ARCHIVE_BLOCKED", details: { activity: "sleeping", pending_block_count: 0, queued_input_count: 0 } }] },
+    { updated: [], archived: true, failed: [{ id: "s1", code: "ARCHIVE_BLOCKED", details: { activity: "running", pending_block_count: -1, queued_input_count: 0 } }] },
+    { updated: [], archived: true, failed: [{ id: "s1", code: "ARCHIVE_BLOCKED" }] },
+    { updated: [], archived: true, failed: [{ id: "s1", code: "ENGINE_UNAVAILABLE", details }] },
+  ]) assert.throws(() => resolveBatchUpdateOutcome(invalid, ["s1"], true), /无法确认操作结果/);
+  // A single-session archive refusal carries the same blockers; the product forwards them on the
+  // error, and a malformed or missing shape is never read as a statement that the session is running.
+  for (const invalid of [undefined, { activity: "sleeping", pending_block_count: 0, queued_input_count: 0 },
+    { activity: "running", pending_block_count: 0.5, queued_input_count: 0 }, { activity: "running", pending_block_count: 0 }]) {
+    assert.equal(archiveBlockedDetails({ code: "ARCHIVE_BLOCKED", details: invalid }), undefined);
+  }
+  assert.deepEqual(archiveBlockedDetails({ code: "ARCHIVE_BLOCKED", details }), details);
+  assert.equal(archiveBlockedDetails({ code: "DEVICE_UNAVAILABLE", details }), undefined);
+});
+
+test("归档拒绝拆成可带确认重试的运行中会话与其它失败", () => {
+  const failed = [
+    { id: "run", code: "ARCHIVE_BLOCKED", details: { activity: "running" as const, pending_block_count: 0, queued_input_count: 0 } },
+    { id: "wait", code: "ARCHIVE_BLOCKED", details: { activity: "idle" as const, pending_block_count: 1, queued_input_count: 0 } },
+    { id: "off", code: "ENGINE_UNAVAILABLE" },
+  ];
+  assert.deepEqual(partitionArchiveBlocked(failed), { blocked: ["run", "wait"], running: ["run"], others: [{ id: "off", code: "ENGINE_UNAVAILABLE" }] });
+});
+
+test("多次归档请求的资源清理回执合成一份，每个会话和侧聊只出现一次", () => {
+  assert.equal(mergeSessionResourceCleanup([]), undefined);
+  assert.equal(mergeSessionResourceCleanup([undefined]), undefined);
+  assert.deepEqual(mergeSessionResourceCleanup([{ closed_session_ids: ["a", "b"], deleted_side_chat_ids: ["s1"] }, undefined,
+    { closed_session_ids: ["b", "c"], deleted_side_chat_ids: [] }]),
+    { closed_session_ids: ["a", "b", "c"], deleted_side_chat_ids: ["s1"] });
 });

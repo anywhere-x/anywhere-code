@@ -32,7 +32,7 @@ import {
   readProductAgent,
 } from "../services/agent-service";
 import { scanProjectResources } from "../services/project-resources";
-import { deleteArchivedSession, mergeSessionResourceCleanup, OfflineArchiveError, removeSessionReference, updateSessionArchive, type SessionResourceCleanup } from "../services/session-lifecycle";
+import { ArchiveBlockedError, deleteArchivedSession, mergeSessionResourceCleanup, OfflineArchiveError, removeSessionReference, updateSessionArchive, type SessionResourceCleanup } from "../services/session-lifecycle";
 import { pendingEnvironmentRequest } from "../services/product-tools";
 import { engineErrorHttpStatus } from "../services/engine/http-timeout";
 import { prepareEnvironmentEdit, sealAgentDeviceEnvironments } from "../services/agent-device-env";
@@ -1319,12 +1319,15 @@ router.post("/fork", async (req, res) => {
 
 /**POST /api/sessions/update — project/workspace edits require a separate request from archive/restore. */
 router.post("/update", async (req, res) => {
-  const { id, title, group_name, pinned, archived, active_workspace_id, workspaces, project_id, project_path } = req.body as {
+  const { id, title, group_name, pinned, archived, force, active_workspace_id, workspaces, project_id, project_path } = req.body as {
     id: string;
     title?: string | null;
     group_name?: string | null;
     pinned?: boolean;
     archived?: boolean | number;
+    /** The user's explicit confirmation to stop the session's execution and archive it (AR-15).
+     * Without it the product only checks the archive preconditions and reports what blocks them. */
+    force?: unknown;
     active_workspace_id?: string;
     workspaces?: Array<Record<string, unknown>>;
     project_id?: unknown;
@@ -1346,6 +1349,14 @@ router.post("/update", async (req, res) => {
   }
   const editsProject = project_id !== undefined || project_path !== undefined;
   const editsWorkspace = workspaces !== undefined || active_workspace_id !== undefined;
+  if (force !== undefined && (typeof force !== "boolean" || archived === undefined || !archived)) {
+    res.status(400).json({ error: "force must be a boolean and may only accompany archiving", code: "INVALID_ARGUMENT", retryable: false });
+    return;
+  }
+  if (force !== undefined && (editsProject || editsWorkspace)) {
+    res.status(400).json({ error: "Archive or restore the session separately from project and workspace changes", code: "SESSION_ARCHIVE_LOCATION_CONFLICT", retryable: false });
+    return;
+  }
   if (archived !== undefined && (editsProject || editsWorkspace)) {
     // Location edits can fail independently after the engine would have confirmed a lifecycle change.
     res.status(400).json({
@@ -1399,13 +1410,18 @@ router.post("/update", async (req, res) => {
     }).immediate;
     let cleanup: SessionResourceCleanup | undefined;
     if (archived === undefined) commit();
-    else cleanup = await updateSessionArchive(id, userId, Boolean(archived), commit);
+    else cleanup = await updateSessionArchive(id, userId, Boolean(archived), commit, force === true);
     res.json({ id, updated: true, ...(archived === undefined ? {} : { archived: Boolean(archived), engine_archived: true }),
       ...(cleanup ? { resource_cleanup: cleanup } : {}) });
   } catch (error) {
     if (error instanceof OfflineArchiveError) {
       res.status(engineErrorHttpStatus(error)).json({ error: error.message, code: error.code, retryable: error.retryable,
         removal_confirmation_id: error.removal_confirmation_id });
+      return;
+    }
+    if (error instanceof ArchiveBlockedError) {
+      // The engine's own blockers, so the user can decide whether to stop the session and archive it.
+      res.status(error.status).json({ error: error.message, code: error.code, retryable: false, details: error.details });
       return;
     }
     errorResponse(res, error);
@@ -1505,6 +1521,8 @@ router.post("/batch-update", async (req, res) => {
   const body = req.body as {
     ids?: unknown[];
     archived?: boolean | number;
+    /** The user's explicit confirmation to stop each session's execution and archive it (AR-15). */
+    force?: unknown;
   };
   const ids = Array.isArray(body.ids)
     ? [...body.ids].map((x) => String(x || "").trim()).filter(Boolean)
@@ -1523,19 +1541,25 @@ router.post("/batch-update", async (req, res) => {
     res.status(400).json({ error: "archived must be a boolean or 0/1", code: "INVALID_ARGUMENT", retryable: false });
     return;
   }
+  if (body.force !== undefined && (typeof body.force !== "boolean" || !body.archived)) {
+    res.status(400).json({ error: "force must be a boolean and may only accompany archiving", code: "INVALID_ARGUMENT", retryable: false });
+    return;
+  }
   const userId = resolveRequestUserId(req);
   const archived = Boolean(body.archived);
+  const force = body.force === true;
   const updated: string[] = [];
   const failed: Array<{ id: string; code: string; removal_confirmation_id?: string }> = [];
   const cleanup: SessionResourceCleanup[] = [];
   for (const id of unique) {
     try {
-      const receipt = await updateSessionArchive(id, userId, archived);
+      const receipt = await updateSessionArchive(id, userId, archived, undefined, force);
       if (receipt) cleanup.push(receipt);
       updated.push(id);
     } catch (error) {
       failed.push({ id, code: (error as { code?: string }).code || "SESSION_ARCHIVE_FAILED",
-        ...(error instanceof OfflineArchiveError ? { removal_confirmation_id: error.removal_confirmation_id } : {}) });
+        ...(error instanceof OfflineArchiveError ? { removal_confirmation_id: error.removal_confirmation_id } : {}),
+        ...(error instanceof ArchiveBlockedError ? { details: error.details } : {}) });
     }
   }
   res.json({ updated, archived, failed, ...(archived ? { resource_cleanup: mergeSessionResourceCleanup(cleanup) } : {}) });

@@ -415,7 +415,9 @@ export const useAppStore = defineStore("app", () => {
     return getDeviceCapabilityCache(deviceId, cap);
   }
 
-  async function updateSession(id: string, data: Partial<api.SessionItem>) {
+  /** `force` is the user's confirmed wind-down of what is still running in the session (AR-15); it is
+   * sent only by the archive flow, after the engine refused a request that only checked. */
+  async function updateSession(id: string, data: Partial<api.SessionItem> & { force?: boolean }) {
     const scope = captureSessionMutationScope();
     const result = await api.sessions.update(id, data);
     scope.assert();

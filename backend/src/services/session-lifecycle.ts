@@ -25,7 +25,7 @@ function ownedSession(sessionId: string, userId: string): { archived: number } {
 }
 const lifecycleKey = (sessionId: string) => `internal.session_lifecycle_request.v1:${sessionId}`;
 type LifecycleRequest = { requestId: string; target: string } & (
-  { archived: boolean; offline?: { confirmation: string; bindingRevision: string; connectionRevision: string } } | { operation: "delete"; confirmed: boolean }
+  { archived: boolean; force?: true; offline?: { confirmation: string; bindingRevision: string; connectionRevision: string } } | { operation: "delete"; confirmed: boolean }
 );
 const readLifecycleRequest = (sessionId: string, userId: string): LifecycleRequest | undefined => {
   const row = getDb().prepare("SELECT value FROM settings WHERE owner_user_id=? AND key=?")
@@ -74,13 +74,26 @@ async function deleteHostedSideChats(hostId: string, userId: string, mode: "arch
     await withSessionTerminalLock(sideId, userId, async () => {
       if (isDeletedSideChat(userId, sideId)) return;
       if (hostedSideChatIds(userId, sideId).length) engineFailure("SIDE_CHAT_NESTING_FORBIDDEN", "Nested Side Chat resource ownership is invalid", 409);
-      await archiveLocked(sideId, userId, true);
+      // This is the first half of a removal the user already confirmed (deleting the side chat, or
+      // archiving its host, whose whole-session wind-down AR-15 covers the hosted side chats too),
+      // not an archive the user asked to check first: a side chat still running is wound down here.
+      await archiveLocked(sideId, userId, true, undefined, true);
       await deleteArchivedLocked(sideId, userId);
     });
   }
   for (const sideId of hostedSideChatIds(userId, hostId)) {
     if (mode === "archive") await tryArchiveCleanup("side chat", () => remove(sideId));
     else await remove(sideId);
+  }
+}
+
+/** What the engine reported when it refused an archive that only checks (SK-07): the session's
+ * activity, the pending-response count and the queued input count, exactly as the engine sent them. */
+export interface ArchiveBlockedDetails { activity: "idle" | "running"; pending_block_count: number; queued_input_count: number }
+/** The engine still has work in this session. Nothing was stopped; the caller decides whether to ask again with a confirmed wind-down. */
+export class ArchiveBlockedError extends Error {
+  constructor(readonly code: string, readonly status: number, readonly details: ArchiveBlockedDetails) {
+    super("The session still has work");
   }
 }
 
@@ -125,8 +138,13 @@ function removeProductRecord(userId: string, sessionId: string) {
   clearLifecycleRequest(sessionId, userId);
 }
 
-/** Use one durable identity until the engine and product finish the same archive or restore. */
-async function archiveLocked(sessionId: string, userId: string, archived: boolean, commit?: () => void): Promise<SessionResourceCleanup | undefined> {
+/** Use one durable identity until the engine and product finish the same archive or restore.
+ *
+ * An archive first only checks the engine's preconditions (SK-07, AR-01): the product never winds a
+ * session down on its own. `force` is the user's explicit confirmation to stop the session's execution
+ * and abandon its background-result tracking, and only then does the request carry `close_active`
+ * (AR-15). The confirmed retry is a new request: a check that was refused left nothing to confirm. */
+async function archiveLocked(sessionId: string, userId: string, archived: boolean, commit?: () => void, force = false): Promise<SessionResourceCleanup | undefined> {
   const current = ownedSession(sessionId, userId);
   const { scope, context, bindingRevision, target } = lifecycleTarget(sessionId);
   const db = getDb();
@@ -145,6 +163,12 @@ async function archiveLocked(sessionId: string, userId: string, archived: boolea
   if (pending && pending.archived !== archived) {
     engineFailure("SESSION_ARCHIVE_PENDING", "Retry the pending archive or restore before changing direction");
   }
+  // A retry of a refused archive is a new archive attempt: its earlier request id was cleared with the refusal.
+  if (pending && archived && force && !pending.force) {
+    const operation = { requestId: randomUUID(), archived, force, target };
+    db.transaction(() => { writeLifecycleRequest(sessionId, userId, operation); reserveClosure(sessionId, userId); })();
+    pending = operation;
+  }
   if (!pending && Boolean(current.archived) === archived) {
     commit?.();
     if (!archived) return undefined;
@@ -153,7 +177,7 @@ async function archiveLocked(sessionId: string, userId: string, archived: boolea
     return resourceCleanup([sessionId, ...deleted], deleted);
   }
   if (!pending) {
-    const operation = { requestId: randomUUID(), archived, target };
+    const operation = { requestId: randomUUID(), archived, ...(archived && force ? { force: true as const } : {}), target };
     db.transaction(() => {
       writeLifecycleRequest(sessionId, userId, operation);
       if (archived) reserveClosure(sessionId, userId);
@@ -163,13 +187,14 @@ async function archiveLocked(sessionId: string, userId: string, archived: boolea
 
   if (pending.offline) {
     // A new attempt invalidates the old prompt but keeps the engine idempotency key.
-    pending = { requestId: pending.requestId, archived, target };
+    pending = { requestId: pending.requestId, archived, target, ...("force" in pending && pending.force ? { force: true as const } : {}) };
     writeLifecycleRequest(sessionId, userId, pending);
   }
   const client = getClient(userId);
   const request = { session_id: sessionId, request_id: pending.requestId };
+  const closeActive = archived && "force" in pending && pending.force === true;
   try {
-    if (archived) await client.archiveSessionNext({ ...request, close_active: true });
+    if (archived) await client.archiveSessionNext(closeActive ? { ...request, close_active: true } : request);
     else await client.restoreSession(request);
   } catch (error) {
     const { code, status: httpStatus, retryable } = error as { code?: string; status?: number; retryable?: boolean };
@@ -186,6 +211,9 @@ async function archiveLocked(sessionId: string, userId: string, archived: boolea
         db.prepare("DELETE FROM session_resource_closures WHERE session_id=? AND owner_user_id=? AND phase='requested'")
           .run(sessionId, userId);
       })();
+      // The engine refused and stopped nothing. Hand the caller the blockers it stated so the
+      // user can decide whether to confirm the wind-down; the details are the engine's, never inferred.
+      if (!closeActive && httpStatus !== undefined) throw new ArchiveBlockedError(code, httpStatus, (error as { archiveDetails?: ArchiveBlockedDetails }).archiveDetails!);
     }
     if (archived || code !== "SESSION_NOT_FOUND") throw error;
     // Earlier product versions could mark a session archived while the engine kept it hot.
@@ -215,11 +243,11 @@ async function archiveLocked(sessionId: string, userId: string, archived: boolea
 }
 
 /** Serialize engine confirmation, all panel resource cleanup and the product commit. */
-export async function updateSessionArchive(sessionId: string, userId: string, archived: boolean, commit?: () => void): Promise<SessionResourceCleanup | undefined> {
+export async function updateSessionArchive(sessionId: string, userId: string, archived: boolean, commit?: () => void, force = false): Promise<SessionResourceCleanup | undefined> {
   return withSessionTerminalLock(sessionId, userId, () => {
     // Host cleanup may have deleted this side while the request waited for the lock.
     if (archived && isDeletedSideChat(userId, sessionId)) return Promise.resolve(resourceCleanup([sessionId], [sessionId]));
-    return archiveLocked(sessionId, userId, archived, commit);
+    return archiveLocked(sessionId, userId, archived, commit, force);
   });
 }
 
