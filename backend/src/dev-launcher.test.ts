@@ -536,7 +536,7 @@ describe("development launcher delegates application startup without initializin
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toMatch(/^\[engine\] local build \(from the sibling harness \(built engine \d\d:\d\d:\d\d, device \d\d:\d\d:\d\d\)\)$/m);
       for (const name of ["anywhere-engine", "anywhere-device"]) {
-        expect(installed(name)).toMatch(new RegExp(`^#!\/bin\/sh\n# local ${name}\n`));
+        expect(installed(name)).toMatch(new RegExp(`^#!/bin/sh\n# local ${name}\n`));
         expect(manifest(name)[name === "anywhere-engine" ? "engine" : "device"]!.sha256).toBe(createHash("sha256").update(fs.readFileSync(executable(name))).digest("hex"));
       }
       expect(fs.readFileSync(path.join(scope(), ".local-engine-backup", "anywhere-engine"), "utf8")).toMatch(/published anywhere-engine/);
