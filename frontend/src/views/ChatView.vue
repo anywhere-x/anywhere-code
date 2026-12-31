@@ -141,46 +141,48 @@
             </div>
           </section>
         </template>
-        <ChatInput
-          ref="chatInputRef"
-          v-model:model-text="inputText"
-          :images="pendingImagePreviews"
-          :annotation-images="pendingImages"
-          :show-debug="true"
-          :show-attach="true"
-          :show-permission-select="true"
-          :show-model-select="true"
-          :show-thinking-select="true"
-          :models="modelList"
-          :selected-model-id="selectedModelId"
-          :running="agentStatus === 'running'"
-          :disabled="false"
-          :context-window="contextWindowSnapshot"
-          :permission-mode="permissionMode"
-          :thinking-mode="thinkingMode"
-          :thinking-options="thinkingOptions"
-          :thinking-ghost="thinkingGhost"
-          :current-workspace="store.currentWorkspace"
-          :current-device-id="store.currentDeviceId ?? undefined"
-          :current-session-id="store.currentSessionId ?? undefined"
-          :clear-on-send="false"
-          :send-on-enter="handleSend"
-          :placeholder="t('chat.input.placeholder')"
-          :draft-tabs="composerDraftTabs"
-          :active-draft-id="composerActiveDraftId"
-          @send="handleSend"
-          @open-debug="contextPanelOpen = true"
-          @interrupt="handleInterrupt"
-          @attach="onAttach"
-          @paste-images="onPasteImages"
-          @remove-image="removePendingImage"
-          @select-draft="selectComposerDraft"
-          @close-draft="closeComposerDraft"
-          @new-draft="newComposerDraft"
-          @update:permission="onPermissionChange"
-          @update:thinking="onThinkingChange"
-          @update:model-id="onModelSwitch"
-        />
+        <RunStatusStrip :metrics="timelineRef?.runningMetrics">
+          <ChatInput
+            ref="chatInputRef"
+            v-model:model-text="inputText"
+            :images="pendingImagePreviews"
+            :annotation-images="pendingImages"
+            :show-debug="true"
+            :show-attach="true"
+            :show-permission-select="true"
+            :show-model-select="true"
+            :show-thinking-select="true"
+            :models="modelList"
+            :selected-model-id="selectedModelId"
+            :running="agentStatus === 'running'"
+            :disabled="false"
+            :context-window="contextWindowSnapshot"
+            :permission-mode="permissionMode"
+            :thinking-mode="thinkingMode"
+            :thinking-options="thinkingOptions"
+            :thinking-ghost="thinkingGhost"
+            :current-workspace="store.currentWorkspace"
+            :current-device-id="store.currentDeviceId ?? undefined"
+            :current-session-id="store.currentSessionId ?? undefined"
+            :clear-on-send="false"
+            :send-on-enter="handleSend"
+            :placeholder="t('chat.input.placeholder')"
+            :draft-tabs="composerDraftTabs"
+            :active-draft-id="composerActiveDraftId"
+            @send="handleSend"
+            @open-debug="contextPanelOpen = true"
+            @interrupt="handleInterrupt"
+            @attach="onAttach"
+            @paste-images="onPasteImages"
+            @remove-image="removePendingImage"
+            @select-draft="selectComposerDraft"
+            @close-draft="closeComposerDraft"
+            @new-draft="newComposerDraft"
+            @update:permission="onPermissionChange"
+            @update:thinking="onThinkingChange"
+            @update:model-id="onModelSwitch"
+          />
+        </RunStatusStrip>
         <ElDialog
           v-model="showFilePicker"
           :title="t('chat.deviceBar.chooseFile')"
@@ -359,6 +361,8 @@
 </template>
 
 <script setup lang="ts">
+import { contextSnapshot } from "../services/timeline/usage";
+import RunStatusStrip from "../components/chat/RunStatusStrip.vue";
 /**
  * Session page (the main conversation).
  *
@@ -371,7 +375,7 @@ import { useRoute, useRouter } from "vue-router";
 import { currentEngineNavigationAttemptVersion } from "../router/engineNavigation";
 import { ElDialog, ElMessage, ElMessageBox } from "element-plus/es/components/index.mjs";
 import { useAppStore } from "../stores/app";
-import { sessions as sessionApi, type ContextWindowSnapshot, type SessionChatOverrides, type SideChatSourceAnchorDTO } from "../api";
+import { sessions as sessionApi, type SessionChatOverrides, type SideChatSourceAnchorDTO } from "../api";
 import { modelsCache, availableModelsCache, sessionsCache } from "../caches/resources";
 import { primaryProjectWorkspaceBinding, retainAvailableWorkspaces } from "../utils/workspaceBinding";
 import {
@@ -584,6 +588,7 @@ async function answerQuestion(blockId: string, content: string, outcome: "resolv
  * **shared session sync source** (the single owner of this identity's engine timeline + SSE).
  */
 type TimelineSourceRef = {
+  runningMetrics?: import("../services/timeline/usage").RunningMetrics | null;
   scrollToBottom?: () => void;
   scrollContainer?: HTMLElement | null;
   beginScrollbarScroll?: () => void;
@@ -731,15 +736,9 @@ watch(
 );
 
 /** Context-window ring: keeps the engine-known window; usage stays null when not supplied. */
-const contextWindowSnapshot = computed<ContextWindowSnapshot | null>(() => {
-  const usage = timeline.agent.value?.contextUsage;
-  if (!usage || usage.window <= 0) return null;
-  return { used: usage.used, total: usage.window, basis: usage.basis, complete: usage.complete,
-    identity: store.currentSessionId && currentAgentId.value ? {
-      sessionId: store.currentSessionId, agentId: currentAgentId.value,
-      revision: timeline.agent.value!.rev,
-    } : undefined };
-});
+const contextWindowSnapshot = computed(() =>
+  contextSnapshot(timeline.agent.value, store.currentSessionId, currentAgentId.value),
+);
 
 /** Task list: engine `AgentSnapshot.todos` (the state vocabulary matches the task panel's four states). */
 const taskList = computed<TaskItem[]>(() =>
@@ -1648,19 +1647,6 @@ if (isDesktop.value) {
       chatInputRef.value?.insertElement(payload.descriptor);
     }
   });
-  sessionBus.on<ConversationAnnotationInput>(SESSION_BUS_EVENTS.conversationAnnotationCreated, payload => {
-    let added = false;
-    try {
-      const sid = store.currentSessionId;
-      if (!sendViewAlive || !sid || !chatInputRef.value || restoringComposer) throw new Error(t("chat.annotation.missing"));
-      if (payload.target.text.length > ANNOTATION_TEXT_LIMIT) throw new Error(t("chat.annotation.tooLong", { limit: ANNOTATION_TEXT_LIMIT }));
-      const token = encodeAnnotationToken({ kind: "conversation", text: payload.target.text, comment: payload.comment, agentId: payload.target.agentId });
-      if (!chatInputRef.value.insertAnnotation(token)) throw new Error(t("chat.annotation.missing"));
-    } catch (error) {
-      void added;
-      ElMessage.error(error instanceof Error ? error.message : String(error));
-    }
-  });
   watch(inputText, (val, old) => {
     const oldElements = extractAtomicTokens(old ?? "").filter(token => token.kind === "element");
     if (!oldElements.length) return;
@@ -1676,6 +1662,17 @@ if (isDesktop.value) {
     }
   });
 }
+sessionBus.on<ConversationAnnotationInput>(SESSION_BUS_EVENTS.conversationAnnotationCreated, payload => {
+  try {
+    const sid = store.currentSessionId;
+    if (!sendViewAlive || !sid || !chatInputRef.value || restoringComposer) throw new Error(t("chat.annotation.missing"));
+    if (payload.target.text.length > ANNOTATION_TEXT_LIMIT) throw new Error(t("chat.annotation.tooLong", { limit: ANNOTATION_TEXT_LIMIT }));
+    const token = encodeAnnotationToken({ kind: "conversation", text: payload.target.text, comment: payload.comment, agentId: payload.target.agentId });
+    if (!chatInputRef.value.insertAnnotation(token)) throw new Error(t("chat.annotation.missing"));
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error));
+  }
+});
 sessionBus.on(SESSION_BUS_EVENTS.contentRefPicked, (payload: {
   deviceId: string; filename: string; path: string; payload: string;
 }) => {
@@ -2552,7 +2549,7 @@ onMounted(async () => {
   max-height: 60%;
   isolation: isolate;
   width: 100%;
-  padding: var(--space-3) var(--space-5) var(--space-1-5) 36px;
+  padding: var(--space-3) var(--space-5) 0 36px;
   box-sizing: border-box;
   background: var(--color-bg-primary);
 }

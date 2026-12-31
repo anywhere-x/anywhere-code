@@ -320,6 +320,22 @@ it.each([
     if (!parentCarriers.some(r => JSON.stringify(r.input ?? "").includes(CHILD_RESULT))) await new Promise(r => setTimeout(r, 100));
   }
   const carriers = parentCarriers.filter(r => JSON.stringify(r.input ?? "").includes(CHILD_RESULT));
+  // A child result may start a new parent Run. Its tools are still unresolved until that
+  // Run has prepared its own catalogue. Read after the fixture receives the parent request.
+  const parentOverview = await request(app).get("/api/sessions/context_overview").query({ session_id: sid }).expect(200);
+  expect(parentOverview.body).toMatchObject({ session_id: sid, projection_status: "available",
+    mounts: { is_main: true, agent_label: "fixture", subagents: [expect.objectContaining({ name: "explore" })] } });
+  expect(parentOverview.body.mounts.mcps).toContainEqual(expect.objectContaining({
+    name: PRODUCT_TOOLS_MCP_NAME, transport: "http", status: "ok",
+    tools: expect.arrayContaining([expect.objectContaining({ name: "use", input_schema: expect.any(Object) })]),
+  }));
+  const overview = await request(app).get("/api/sessions/context_overview").query({ session_id: sid, agent_id: childId }).expect(200);
+  expect(overview.body).toMatchObject({ session_id: sid, agent_id: childId, main_agent_id: parentOverview.body.agent_id,
+    mounts: { is_main: false, agent_name: "explore", mcps: [], subagents: [],
+      skills: [expect.objectContaining({ name: "fixture-guide", device: "fixture-device" })] } });
+  expect(overview.body.mounts.builtins.map((item: { name: string }) => item.name).sort()).toEqual([...childToolNames].sort());
+  expect(overview.body.mounts.permission.paths.write.allow).toEqual(["/tmp"]);
+  expect(overview.text).not.toContain("fixture-only");
   const opening = await request(app).post("/api/sessions/timeline/read")
     .send({ session_id: sid, agent_id: childId, limit: 1 }).expect(200);
   expect(opening.body.snapshot).toMatchObject({

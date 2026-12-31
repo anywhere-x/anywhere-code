@@ -82,7 +82,7 @@ for (let i = 0; i < args.length; i++) {
   else throw new Error(`未知参数：${args[i]}`);
 }
 const arch = process.arch;
-if (process.platform !== 'darwin') throw new Error('本打包脚本仅支持在 macOS 上运行。');
+if (!checkRustRuntimeOnly && process.platform !== 'darwin') throw new Error('本打包脚本仅支持在 macOS 上运行。');
 if (checkRustRuntimeOnly && checkAppOnly) throw new Error('--check-app 与 --check-rust-device-runtime 需要分别执行');
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 12)) throw new Error('请使用 Node.js 22.12+。');

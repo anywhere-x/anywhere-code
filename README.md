@@ -47,7 +47,15 @@ So Anywhere is **not** a "skin" over the engine: it is a complete product with i
 
 ### Desktop app
 
-The desktop app ships with the engine; nothing else needs installing. Packaging scripts cover macOS (Apple Silicon and Intel) and Windows. The installer is not yet signed with an Apple Developer ID or notarised, so the system may ask you to confirm the first time you open it; the acceptance scope of each platform is in [verification](docs/reference/verification.md#windows-x64-installer-acceptance).
+[Download Anywhere](https://github.com/anywhere-x/anywhere-code/releases/latest) with the engine and local device included. Match the installer to your processor and check the download against `SHA256SUMS.txt`.
+
+| System | Architecture | Installer |
+| --- | --- | --- |
+| macOS | Apple Silicon (arm64), Intel (x64) | DMG with an ad hoc signature, without Apple notarisation |
+| Windows | x64 | Unsigned EXE |
+| Linux | x64, arm64 | DEB for Debian or Ubuntu, or a portable AppImage |
+
+The [desktop workflow](.github/workflows/desktop.yml) builds and checks the installers on each target. Pull requests and manual runs produce test artifacts. Pushing a `v<version>` tag that matches `desktop/package.json` on a commit reachable from `main` publishes all seven installers together. See [verification](docs/reference/verification.md#windows-x64-installer-acceptance) for platform testing.
 
 ### From source
 

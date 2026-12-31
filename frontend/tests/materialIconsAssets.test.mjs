@@ -58,7 +58,8 @@ async function main() {
       root: frontendRoot,
       configFile,
       cacheDir: resolve(temporary, "vite-cache"),
-      // This fixture requests SVG bytes only. No app HTML/JS is loaded or needs dependency discovery.
+      // Only request SVGs. Warming the chat graph can start file watchers after server.close().
+      mode: "test",
       optimizeDeps: { noDiscovery: true, include: [] },
       server: {
         host: "127.0.0.1",

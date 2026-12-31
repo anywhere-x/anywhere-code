@@ -4,6 +4,7 @@ import { createCodeEditorHarness } from "./codeEditorActivityHarness";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import * as Vue from "vue";
+import { contextSnapshot, runningMetrics } from "../src/services/timeline/usage";
 import * as elementPlus from "element-plus/es/components/index.mjs";
 import * as fileTabs from "../src/composables/useFileTabs";
 import * as instanceTabs from "../src/composables/useInstanceFileTabs";
@@ -423,7 +424,7 @@ function subagentComponents() {
     setup(props, { expose }) {
       const snapshot = source(props.sessionId, props.agentId);
       timelineMounts.push(JSON.stringify([props.sessionId, props.agentId]));
-      expose({ ...snapshot, error: Vue.ref(""), scrollToBottom() {} });
+      expose({ ...snapshot, runningMetrics: Vue.computed(() => runningMetrics(snapshot.agent.value, { rev: 0, items: {} })), error: Vue.ref(""), scrollToBottom() {} });
       return () => Vue.h("section", { "aria-label": `时间线 ${props.sessionId}/${props.agentId}` },
         props.editIntent ? [Vue.h("button", { "aria-label": locale.t("chat.message.editAndResend") })] : []);
     },
@@ -449,7 +450,10 @@ function subagentComponents() {
     "../../utils/permissionGroup": permissionGroup, "../../composables/useLocale": locale,
   });
   const detail = compile("../src/components/chat/SubagentDetailPanel.vue", {
-    "./ChatSkeletonTimeline.vue": timeline, "../common/AgentAvatar.vue": avatar, "./SubagentStatusBar.vue": statusBar,
+    "../../services/timeline/usage": { contextSnapshot },
+    "./RunStatusStrip.vue": Vue.defineComponent({
+      props: ["metrics"], setup: (props, { slots }) => () => [slots.default?.(), Vue.h("span", { "data-metrics": props.metrics })],
+    }), "./ChatSkeletonTimeline.vue": timeline, "../common/AgentAvatar.vue": avatar, "./SubagentStatusBar.vue": statusBar,
     "./ChatIcon.vue": empty, "./ScrollToBottomButton.vue": empty, "./ContextPanel.vue": empty,
     "./TaskStepList.vue": empty, "./ActiveProcessList.vue": empty,
     "./sessionProcessContext": sessionProcessContext, "../../caches/resources": resources,
@@ -530,7 +534,7 @@ function ownWorkspace(device = "child-device", cwd = "/child/root/nested", name?
   ] };
 }
 
-test("子代理详情保留权限、用量、模型、思考与停止，有调用统计也不显示读数栏", async t => {
+test("子代理状态条常驻，结束后保留自身最近速度和会话累计命中率", async t => {
   environment(t);
   const components = subagentComponents();
   const snapshot = components.source("child-status", "child");
@@ -538,6 +542,8 @@ test("子代理详情保留权限、用量、模型、思考与停止，有调�
     model: { id: "child-model", name: "child-model", provider: "test", thinking_level: "high" },
     permission: { preset: "readonly", name: "子只读权限", presence: "attended", attitude: "cautious" },
     contextUsage: { used: 100, window: 1000, compactAt: 800 },
+    runUsage: { promptTokens: 200, completionTokens: 400, cachedTokens: 100, cacheHitRate: 0.5 },
+    sessionUsage: { promptTokens: 500, completionTokens: 900, cachedTokens: 300, cacheHitRate: 0.6 },
     lastCall: { firstTokenMs: null, textFirstMs: null, thoughtMs: null, durationMs: 1000,
       completionTokens: 373, promptTokens: 100, cachedTokens: 99, cacheCreationTokens: 0, tokensPerS: 373.1 },
   });
@@ -548,7 +554,13 @@ test("子代理详情保留权限、用量、模型、思考与停止，有调�
   assert.ok(text(panel.root).includes("high"));
   assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(stopControl(panel.root).props.disabled, false);
-  assert.doesNotMatch(text(panel.root), /373\.1 tok\/s|缓存命中 99%/);
+  const strip = () => all(panel.root, node => !!node.props["data-metrics"]);
+  const metrics = { running: true, tps: 373.1, cacheHitRate: 0.6 };
+  assert.deepEqual(strip()[0].props["data-metrics"], metrics);
+  snapshot.agent.value = childAgent({ ...snapshot.agent.value, status: "idle", runId: null, runUsage: null });
+  await flush();
+  assert.deepEqual(strip()[0].props["data-metrics"], { ...metrics, running: false });
+  assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(all(panel.root, node => node.props["aria-label"] === "共享输入状态栏").length, 0);
   assertRetiredChildWorkspaceEntries(panel.root);
   assert.equal(all(panel.root, node => node.props["aria-haspopup"] || ["select", "input"].includes(node.tag)).length, 0);

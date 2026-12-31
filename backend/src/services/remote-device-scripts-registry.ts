@@ -51,8 +51,16 @@ export class RemoteScriptMissingError extends Error {
   }
 }
 
+// ssh2 carries the entire exec request in one packet (35,000 bytes including
+// framing). These three scripts inline the full listener lifecycle. Remove
+// standalone commentary from those fixed templates, retaining line numbers.
+// No caller input is included here. Arguments are quoted separately.
+function listenerScript(text: string): string {
+  return text.replace(/^[ \t]*# [^\n]*/gm, "");
+}
+
 /**
- * Each script's text, by name, exactly as its module declares it.
+ * Each script's text, by name.
  *
  * The type allows `undefined` on purpose: a script that has not been written yet is reported by name,
  * never substituted, and an empty or blank text counts as missing too — nothing half written ever
@@ -74,10 +82,10 @@ const texts: Record<RemoteScriptName, string | undefined> = {
   "package-verify": packageVerifyScript,
   storage: storageScript,
   install: installScript,
-  start: startScript,
+  start: listenerScript(startScript),
   stop: stopScript,
-  upgrade: upgradeScript,
-  renew: renewScript,
+  upgrade: listenerScript(upgradeScript),
+  renew: listenerScript(renewScript),
   uninstall: uninstallScript,
   status: statusScript,
 };

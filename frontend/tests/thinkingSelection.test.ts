@@ -22,3 +22,33 @@ test('saved thinking choices follow model identity and preserve removed historic
   })
  }finally{scope.stop();modelsCache.set(old);availableModelsCache.set(oldAvailable)}
 })
+
+test('首页选择模型时保留可用档位，否则立即选中第一档，单档也可发送', async () => {
+  const previous = availableModelsCache.items.value
+  const scope = effectScope()
+  const model = (id: string, ...tiers: string[]) => ({
+    id, model: id, created_at: '', input_types: ['text/plain'],
+    capabilities: { tool_calling: true, structured_output: false, reasoning: true },
+    thinking_options: tiers.map(value => ({ value, label: value })),
+  })
+  try {
+    availableModelsCache.set([])
+    const selection = scope.run(() => useModelSelection({
+      store: {} as never, defaults: { modelId: 'a', thinking: '最高' },
+    }))!
+    availableModelsCache.set([model('a', '深', '最高'), model('b', 'low', '最高'), model('c', 'only'), model('d')])
+    await nextTick()
+    assert.equal(selection.thinkingMode.value, '最高')
+    selection.handleModelSwitch('b')
+    assert.equal(selection.thinkingMode.value, '最高')
+    selection.handleModelSwitch('c')
+    assert.equal(selection.thinkingMode.value, 'only')
+    selection.handleModelSwitch('d')
+    assert.equal(selection.thinkingMode.value, '')
+    selection.handleModelSwitch('a')
+    assert.equal(selection.thinkingMode.value, '深')
+  } finally {
+    scope.stop()
+    availableModelsCache.set(previous)
+  }
+})

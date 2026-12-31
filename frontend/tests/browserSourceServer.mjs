@@ -32,7 +32,7 @@ export async function startBrowserSourceServer({ port = configuredPort(), onUnex
   let server;
   try {
     // A snapshot prevents an unrelated build-config edit from restarting this isolated test server.
-    const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, path.join(frontend, 'vite.config.ts'));
+    const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, path.join(frontend, 'vite.config.ts'));
     assert.ok(loaded, 'frontend Vite configuration must be available');
     const config = loaded.config;
     // Bind first: a strict-port failure must not start a dependency writer that outlives cleanup.

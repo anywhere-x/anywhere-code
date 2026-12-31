@@ -1,5 +1,6 @@
 /** Engine observations and model timing → product view data. */
 
+import { projectUsage } from "./usage";
 import { projectInboxItem } from "@anywhere-x/conversation-data";
 import { parseDeviceFileUri } from "@anywhere-x/engine-sdk/browser";
 import type {
@@ -79,9 +80,12 @@ function workspaceSpaces(value: unknown): WorkspaceSpace[] {
     const uri = asString(item.cwd_uri);
     const location = uri ? parseDeviceFileUri(uri) : null;
     const device = uri ? location?.device : asString(item.device);
+    const rootUri = asString(item.root_uri);
+    const root = rootUri ? parseDeviceFileUri(rootUri) : null;
     const name = asString(item.name);
     spaces.push({
       id,
+      ...(root && root.device === device ? { root: root.path } : {}),
       cwd: location?.path ?? asString(item.cwd) ?? "",
       ...(device ? { device } : {}),
       ...(name ? { name } : {}),
@@ -113,6 +117,31 @@ type SessionAgentRead = ObservationAgent &
   Pick<Partial<AgentSnapshot>, "metadata" | "last_title" | "last_outcome" | "suspended" | "step"
     | "pending_config" | "last_call" | "todos" | "permission_policy">;
 
+function projectModel(value: unknown): AgentStatusView["model"] {
+  const model = asObject(value);
+  if (!model || !asString(model.name)) return null;
+  const level = asString(model.thinking_level);
+  return {
+    id: asText(model.id),
+    name: String(model.name),
+    provider: asString(model.provider) ?? "",
+    ...(level ? { thinking_level: level } : {}),
+  };
+}
+
+function projectPermission(value: unknown): AgentStatusView["permission"] {
+  const permission = asObject(value);
+  const presence = permission ? asString(permission.presence) : null;
+  const attitude = permission ? asString(permission.attitude) : null;
+  if (!permission || !presence || !attitude) return null;
+  return {
+    preset: asText(permission.preset),
+    name: asText(permission.name),
+    presence: presence === "unattended" ? "unattended" : "attended",
+    attitude: attitude === "proceed" || attitude === "ai_review" ? attitude : "cautious",
+  };
+}
+
 export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefined): AgentStatusView | null {
   if (!snapshot) return null;
   const stage = asObject(snapshot.stage);
@@ -121,14 +150,12 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
   // summary. Execution state and consumed request identity still belong to the base snapshot.
   const pendingConfig = asObject(snapshot.pending_config);
   const config = pendingConfig ?? snapshot;
-  const model = asObject(config.model);
-  const permission = asObject(config.permission);
+  const appliedModel = projectModel(snapshot.model);
+  const appliedPermission = projectPermission(snapshot.permission);
   const contextUsage = asObject(snapshot.context_usage);
   // Pending config previews have not changed the actual context or its measured window.
   const displayContext = contextUsage;
   const lastCall = asObject(snapshot.last_call);
-  const presence = permission ? asString(permission.presence) : null;
-  const attitude = permission ? asString(permission.attitude) : null;
   const firstTokenMs = lastCall ? asNumber(lastCall.first_token_ms) : null;
   const textFirstMs = lastCall ? asNumber(lastCall.text_first_ms) : null;
   return {
@@ -147,24 +174,11 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
       ? { kind: "tool", callIds: stageCallIds.filter((id): id is string => typeof id === "string") }
       : null,
     toolSources: toolSourceViews(snapshot.tool_sources),
-    model: model && asString(model.name)
-      ? {
-        id: asText(model.id),
-        name: String(model.name),
-        provider: asString(model.provider) ?? "",
-        // Thinking level (the raw name the product sends): used to echo the thinking level
-        ...(asString(model.thinking_level) ? { thinking_level: asString(model.thinking_level) as string } : {}),
-      }
-      : null,
+    model: pendingConfig ? projectModel(pendingConfig.model) : appliedModel,
+    appliedModel,
     permissionPolicy: snapshot.permission_policy === 'inherit' || snapshot.permission_policy === 'custom' ? snapshot.permission_policy : null,
-    permission: permission && presence && attitude
-      ? {
-        preset: asText(permission.preset),
-        name: asText(permission.name),
-        presence: presence === "unattended" ? "unattended" : "attended",
-        attitude: attitude === "proceed" || attitude === "ai_review" ? attitude : "cautious",
-      }
-      : null,
+    permission: pendingConfig ? projectPermission(pendingConfig.permission) : appliedPermission,
+    appliedPermission,
     workspace: projectWorkspace(config.workspace),
     appliedWorkspace: projectWorkspace(snapshot.workspace),
     contextUsage: displayContext && typeof displayContext.window === "number"
@@ -177,6 +191,8 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
         ...(typeof contextUsage?.complete === "boolean" ? { complete: contextUsage.complete } : {}),
       }
       : null,
+    runUsage: projectUsage(asObject(snapshot)?.run_usage),
+    sessionUsage: projectUsage(asObject(snapshot)?.session_usage),
     lastCall: lastCall
       ? {
         firstTokenMs,

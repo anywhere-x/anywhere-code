@@ -50,7 +50,7 @@ function fileTypeIcons(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     fileTypeIcons(),
     vue({
@@ -97,6 +97,11 @@ export default defineConfig({
   },
   server: {
     port: 9002,
+    // Pre-transform the chat entry graph at server start so the first session open does not
+    // pay every on-demand Vue/TS transform while the browser waits on its module waterfall.
+    warmup: mode === "development" ? {
+      clientFiles: ["./src/main.ts", "./src/App.vue", "./src/views/ChatView.vue"],
+    } : undefined,
     proxy: {
       "/api": {
         // 代理目标可经 VITE_BACKEND_URL 覆盖（集群等多后端形态）；
@@ -106,4 +111,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

@@ -100,7 +100,8 @@ it("the SDK and proxy keep one HTTP subscription across JWT lifetimes and sign a
       expect(calls).toHaveLength(1);
       expect(sign).toHaveBeenCalledTimes(1);
     }
-    const preview = frame("live", { item_id: "preview", agent_id: "child", kind: "assistant_message", text: "uncommitted preview" });
+    const preview = frame("live", { item_id: "preview", agent_id: "child", kind: "assistant_text", text: "uncommitted preview",
+      stats: { first_token_ms: 135, output_tokens: 22, tokens_per_s: 42.8, estimated: true } });
     physicalResponse.end(preview);
     const firstText = await first.end();
     const cursors = Array.from(firstText.matchAll(/^id: (.+)$/gm), match => match[1]!);

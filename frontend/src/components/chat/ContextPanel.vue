@@ -1,9 +1,9 @@
 <template>
-  <!-- Main drawer: the tab bar serves as the header (i.e. the title), with the refresh button on the right. Fixed width. -->
+  <!-- The same drawer serves the main conversation, side chats and child agents. -->
   <el-drawer
     v-model="visible"
     direction="rtl"
-    size="760px"
+    size="min(760px, 100%)"
     append-to-body
     :z-index="drawerZ"
     header-class="ctx-header"
@@ -20,35 +20,15 @@
     <el-tabs v-model="activeTab" class="ctx-tabs ctx-tabs-hidden-nav">
       <!-- ===== Tab 1: overview of the engine snapshot for the current identity ===== -->
       <el-tab-pane :label="$t('chat.context.tabOverview')" name="overview">
-        <div class="context-identity" :aria-label="$t('chat.context.identityAria')">
-          <div class="context-identity-values">
-            <span class="context-identity-item">
-              <span class="context-identity-label">Session</span>
-              <code>{{ sessionId || "—" }}</code>
-            </span>
-            <span v-if="agentId" class="context-identity-item">
-              <span class="context-identity-label">Agent</span>
-              <code>{{ agentId }}</code>
-            </span>
-          </div>
-          <button
-            type="button"
-            class="context-identity-copy"
-            :class="{ 'is-copied': isCopied('context-identity') }"
-            :aria-label="isCopied('context-identity') ? $t('chat.context.identityCopied') : $t('chat.context.copyIdentity')"
-            @click="copyIdentity"
-          >
-            <ChatIcon :name="isCopied('context-identity') ? 'check' : 'copy'" />
-            <span>{{ isCopied('context-identity') ? $t('common.copied') : $t('common.copy') }}</span>
-          </button>
-        </div>
-        <!-- Shares the existing docs.agent snapshot with the current identity status bar. -->
         <ContextOverview
+          :key="currentIdentity()"
+          :session-id="sessionId"
+          :agent-id="agentId"
+          :z-index="drawerZ"
+          :active="modelValue && activeTab === 'overview'"
           :agent="agent"
           :loading="agentLoading ?? false"
           :error="agentError || ''"
-          :distribution-identity="sessionId && agentId && agent ? { sessionId, agentId, revision: agent.rev } : null"
-          :distribution-active="modelValue && activeTab === 'overview'"
         />
       </el-tab-pane>
 
@@ -82,18 +62,15 @@ import type { AgentStatusView } from "../../services/timeline/viewTypes";
 import ContextDetailTab from "./ContextDetailTab.vue";
 import EventStreamTab from "./EventStreamTab.vue";
 import ContextOverview from "./ContextOverview.vue";
-import ChatIcon from "./ChatIcon.vue";
-import { useCopyFeedback } from "../../composables/useCopyFeedback";
 import { t } from "../../composables/useLocale";
 
-const { copy, isCopied } = useCopyFeedback();
 
 const props = defineProps<{
   modelValue: boolean;
   sessionId: string | null;
   /**Without it, the main agent is debugged; with it, the given child agent under the same session. */
   agentId?: string;
-  /** Current identity snapshot from the existing session sync source; the overview opens no extra connection or request. */
+  /** Current identity snapshot from the existing session sync source; the authorized inventory is read while visible. */
   agent: AgentStatusView | null;
   agentLoading?: boolean;
   agentError?: string;
@@ -103,12 +80,6 @@ const props = defineProps<{
 
 /**Effective z-index of the drawer (Element Plus defaults to 2000 when it is not passed explicitly). */
 const drawerZ = computed(() => props.zIndex ?? 2000);
-function copyIdentity() {
-  const lines = [`Session ID: ${props.sessionId || "—"}`];
-  if (props.agentId) lines.push(`Agent ID: ${props.agentId}`);
-  void copy(lines.join("\n"), "context-identity");
-}
-
 const emit = defineEmits<{
   "update:modelValue": [v: boolean];
 }>();
@@ -262,61 +233,6 @@ watch(activeTab, (tab) => {
 
 .ctx-tabs {
   padding: 0 var(--space-0-5);
-}
-
-/* Identity row: a quiet monospaced label, no longer wrapped in another tinted box */
-.context-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3-5);
-  padding: 0 var(--space-1-5) var(--space-2);
-  border-bottom: 1px solid var(--color-border-lighter);
-}
-.context-identity-values {
-  display: flex;
-  flex: 1;
-  align-items: baseline;
-  gap: var(--space-4-5);
-  min-width: 0;
-}
-.context-identity-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1-5);
-  min-width: 0;
-}
-.context-identity-label {
-  flex: none;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xxs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.context-identity-copy {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-caption);
-  cursor: pointer;
-}
-.context-identity-copy:hover,
-.context-identity-copy.is-copied {
-  color: var(--color-primary);
-}
-.context-identity-copy :deep(svg) { width: var(--size-3); height: var(--size-3); }
-.context-identity code {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font: 0.6875rem/1.4 var(--font-mono, "SF Mono", Menlo, monospace);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 </style>

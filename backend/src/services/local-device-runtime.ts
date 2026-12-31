@@ -22,7 +22,6 @@ interface Controller {
 const devices = new Map<string, Controller>();
 const productRoot = path.resolve(__dirname, '../../..');
 let hostScope: OwnerScope | undefined;
-let allowWindowsDesktopTerminal = false;
 let stopping: Promise<void> | undefined;
 
 /**
@@ -76,10 +75,9 @@ function isExecutableFile(file: string): boolean {
 }
 
 /** Both direct controllers and reverse connectors borrow the same explicit host authority. */
-export function configureProductLocalRuntimeScope(scope: OwnerScope, options?: { allowWindowsDesktopTerminal?: boolean }): void {
+export function configureProductLocalRuntimeScope(scope: OwnerScope): void {
   if (devices.size || stopping) failure('REQUEST_CONFLICT', 'Local Runtime authority cannot change while a controller is active', 409);
   hostScope = structuredClone(scope);
-  allowWindowsDesktopTerminal = options?.allowWindowsDesktopTerminal === true;
 }
 
 export function productLocalRuntimeScope(): OwnerScope {
@@ -192,7 +190,7 @@ export class ProductLocalDevice implements Device {
       failure('DEVICE_UNSUPPORTED', 'Interactive Local terminals require authorized continuous output and terminal controls', 400);
     }
     const device = captured.root === undefined ? this.device : this.device.withRoot(captured.root);
-    const authorized = await this.scope.command(device, captured, 'terminal');
+    const authorized = await this.scope.command(device, captured);
     // Local SDK probes on explicit sandbox requests before sending terminal.open.
     return device.terminalOpen(command, { ...captured, ...authorized });
   };
@@ -225,7 +223,7 @@ export async function localProductDevice(root: string, authContext: AuthAuthCont
     const binding = localDeviceExecutable().then(executablePath =>
       connectLocalDevice({ executablePath, deviceId: stableId, root, authContext: context, signal: startup.signal }))
       .then(async device => {
-      try { return { device, scope: await LocalDeviceScope.bind(scope, device, allowWindowsDesktopTerminal) }; }
+      try { return { device, scope: await LocalDeviceScope.bind(scope, device) }; }
       catch (error) { await device.close(); throw error; }
     });
     const owned = { startup, binding };

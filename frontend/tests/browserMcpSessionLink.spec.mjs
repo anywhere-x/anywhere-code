@@ -42,6 +42,7 @@ test("browserMcpSessionLink", async ({ page }) => {
     if (path === '/api/sessions/processes') return json({ processes: [], records: [] });
     if (path === '/api/sessions/accepted-rules') return json({ session_id: url.searchParams.get('session_id'), rules: [] });
     if (path === '/api/sessions/mark-read') return json({ last_read_completed_run_id: body.completed_run_id, last_read_completed_rev: body.rev });
+    if (request.method() === 'GET' && path === '/api/permission/ai-review-model') return json({ model_id: null, available: [] });
     if (path === '/api/permission/presets') return json({ presets: [] });
     if (path === '/api/models/model-policy') return json([]);
     if (path === '/api/devices') return json({ items: [], default_device_id: null });

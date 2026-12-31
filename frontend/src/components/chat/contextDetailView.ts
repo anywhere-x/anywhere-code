@@ -8,6 +8,8 @@ import type {
   ContextTokenDistribution,
 } from "../../api";
 import { t } from "../../composables/useLocale";
+import { formatHitRate } from "../../services/timeline/usage";
+import { formatTokenCount, formatTokenRate } from "../../utils/contextSize";
 
 export interface DetailCallUsage {
   input_tokens: number;
@@ -21,20 +23,12 @@ export function cacheHitRate(usage: DetailCallUsage | null | undefined): string 
   const input = Math.max(0, usage?.input_tokens || 0);
   if (!input) return "—";
   const hit = Math.max(0, usage?.cache_input_tokens || 0);
-  return `${Number(((hit / input) * 100).toFixed(1))}%`;
+  return formatHitRate(hit / input);
 }
 
 /**Token badge: with K/M scaling. */
 export function formatDetailTokens(value: number | null | undefined): string {
-  const token = Math.max(0, Math.round(Number(value) || 0));
-  if (token >= 1_000_000) {
-    return `${(token / 1_000_000).toFixed(token >= 10_000_000 ? 0 : 1)}M`;
-  }
-  if (token >= 1000) {
-    const k = token / 1000;
-    return `${k >= 10 ? Math.round(k) : Number(k.toFixed(1))}K`;
-  }
-  return String(token);
+  return formatTokenCount(value) || "0";
 }
 
 export function formatPrettyJson(value: unknown): string {
@@ -164,7 +158,7 @@ export function assistantMetricGroups(item: ContextDetailItem): Array<{label: st
   const usage = item.usage;
   return [
     { label: t("chat.context.metricGroup.performance"), items: [
-      { label: "TPS", value: item.throughput_tps && item.throughput_tps > 0 ? `${item.throughput_tps.toFixed(1)} tok/s` : "—" },
+      { label: "TPS", value: item.throughput_tps && item.throughput_tps > 0 ? `${formatTokenRate(item.throughput_tps)} tok/s` : "—" },
       { label: t("chat.context.metric.firstToken"), value: formatDuration(item.ttft_ms) || "—" },
       { label: t("chat.context.metric.totalDuration"), value: formatDuration(item.latency_ms) || "—" },
     ] },

@@ -57,7 +57,15 @@
 
 ### 桌面版
 
-桌面版自带引擎，不需要另外安装。打包脚本覆盖 macOS（Apple Silicon 与 Intel）和 Windows。安装包尚未做 Apple Developer ID 签名与公证，首次打开系统可能要求确认；各平台的验收范围见[验证说明](docs/reference/verification.zh.md#windows-x64-installer-acceptance)。
+[下载 Anywhere 桌面版](https://github.com/anywhere-x/anywhere-code/releases/latest)。安装包已包含引擎和本地设备程序。请按处理器架构选择文件，下载后用 `SHA256SUMS.txt` 核对校验值。
+
+| 系统 | 架构 | 安装包 |
+| --- | --- | --- |
+| macOS | Apple 芯片（arm64）、Intel（x64） | DMG，临时签名，未经 Apple 公证 |
+| Windows | x64 | EXE，未签名 |
+| Linux | x64、arm64 | Debian 或 Ubuntu 可用 DEB，也可选择便携版 AppImage |
+
+[桌面端流水线](.github/workflows/desktop.yml) 在各目标平台上构建和自检。PR 和手动运行只生成测试产物。在已合入 `main` 的提交上推送与 `desktop/package.json` 版本一致的 `v<版本>` 标签后，流水线会统一发布 7 个安装包。各平台验收范围见[验证说明](docs/reference/verification.zh.md#windows-x64-installer-acceptance)。
 
 <a id="from-source"></a>
 

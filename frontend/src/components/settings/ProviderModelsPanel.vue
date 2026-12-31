@@ -28,7 +28,7 @@
         <span v-if="item.already_added" class="discovery-badge">{{ t('settings.discovery.existing') }}</span>
         <div v-if="item.catalog_match === 'ambiguous' && canSelect(item)" class="discovery-source" @click.stop>
           <el-select v-model="configurationSources[item.model]" :aria-label="t('settings.discovery.sourceFor', { model: item.model })" :placeholder="t('settings.discovery.chooseSource')" :disabled="locked || loading">
-            <el-option v-for="candidate in item.candidates ?? []" :key="candidate.id" :value="candidate.id" :label="`${candidate.provider_name} · ${formatTokenCountInput(candidate.context_size)}`" />
+            <el-option v-for="candidate in item.candidates ?? []" :key="candidate.id" :value="candidate.id" :label="`${candidate.provider_name} · ${formatTokenCount(candidate.context_size)}`" />
           </el-select>
           <span v-if="selected.includes(item.model) && !configurationSelected(item)" class="discovery-source-required" role="status">{{ t('settings.discovery.chooseSource') }}</span>
         </div>
@@ -50,7 +50,7 @@ import { refreshModelListsAfterWrite } from '../../caches/resources'
 import type { DiscoveredProviderModel, ProviderConnectionDraft, ProviderModelsResult, ProviderModelsImportRequest, ProviderModelsImportResult } from '../../../../contracts/model-definition'
 import { useLocale } from '../../composables/useLocale'
 import { blankModelDefinition } from '../../utils/modelEditor'
-import { DEFAULT_CONTEXT_SIZE, MIN_CONTEXT_SIZE, formatTokenCountInput, parseTokenCount } from '../../utils/contextSize'
+import { DEFAULT_CONTEXT_SIZE, MIN_CONTEXT_SIZE, formatTokenCount, formatTokenCountInput, parseTokenCount } from '../../utils/contextSize'
 const props = withDefaults(defineProps<{ provider?: ProviderItem; draft?: ProviderConnectionDraft; selecting?: boolean; active?: boolean }>(), { selecting: false, active: true })
 const emit = defineEmits<{ complete: [result: ProviderModelsImportResult]; busy: [value: boolean]; selection: [request: ProviderModelsImportRequest, valid: boolean] }>()
 const { t } = useLocale()

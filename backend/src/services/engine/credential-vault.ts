@@ -11,7 +11,7 @@ function aad(identity: Identity): Buffer {
   return Buffer.from(JSON.stringify(["engine-product-credential/v2", identity.owner_user_id, identity.connection_id, identity.product_id, identity.product_auth_version, identity.product_key_version, identity.principal_scope, identity.engine_subject, identity.credential_ref]));
 }
 /** Independent purpose key; mirrors the environment vault's atomic publish and missing-key refusal. */
-function loadKey(root: string, hasSecrets: () => boolean): Buffer {
+function loadKey(root: string, hasSecrets: () => boolean, windowsAcl: { stamp?: string }): Buffer {
   const directory = path.join(root, "secrets"), target = path.join(directory, "engine-credentials.key");
   const unavailable = () => engineFailure("ENGINE_CREDENTIAL_KEY_UNAVAILABLE", "Engine credential encryption key is unavailable", 503);
   const read = () => {
@@ -20,7 +20,19 @@ function loadKey(root: string, hasSecrets: () => boolean): Buffer {
     const fd = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
     try {
       if (!fs.fstatSync(fd).isFile()) return unavailable();
-      if (process.platform === "win32") secureWindowsStorage(directory, target);
+      if (process.platform === "win32") {
+        // Cache only the expensive ACL check. Always open and read the current key,
+        // including after deletion, replacement or a change of directory.
+        const stamp = () => {
+          const dir = fs.lstatSync(directory, { bigint: true });
+          const file = fs.fstatSync(fd, { bigint: true });
+          return [dir.dev, dir.ino, dir.ctimeNs, file.dev, file.ino, file.ctimeNs, file.mtimeNs].join(":");
+        };
+        if (windowsAcl.stamp !== stamp()) {
+          secureWindowsStorage(directory, target);
+          windowsAcl.stamp = stamp();
+        }
+      }
       const key = fs.readFileSync(fd); if (key.length !== 32) return unavailable();
       if (process.platform !== "win32") { fs.chmodSync(directory, 0o700); fs.fchmodSync(fd, 0o600); }
       return key;
@@ -111,6 +123,7 @@ export function isReverseDeviceEndpoint(value: unknown): value is string {
 }
 
 export class EngineCredentialVault {
+  private readonly windowsAcl: { stamp?: string } = {};
   constructor(private readonly db: Database.Database, private readonly dataRoot: string) {}
   private key(): Buffer {
     return loadKey(this.dataRoot, () => Boolean(this.db.prepare(`SELECT 1 FROM engine_credential_vault
@@ -119,7 +132,7 @@ export class EngineCredentialVault {
       UNION ALL SELECT 1 FROM devices WHERE type = 'ws' AND headers <> ?
       UNION ALL SELECT 1 FROM devices WHERE type = 'http'
         AND json_extract(CASE WHEN json_valid(headers) THEN headers ELSE '{}' END, '$.purpose') = ?
-      LIMIT 1`).get(NO_WS_DEVICE_TOKEN, HTTP_DEVICE_TOKEN_PURPOSE)));
+      LIMIT 1`).get(NO_WS_DEVICE_TOKEN, HTTP_DEVICE_TOKEN_PURPOSE)), this.windowsAcl);
   }
   sealWsDeviceToken(binding: WsDeviceTokenBinding, token: string): string {
     if (!token.trim()) engineFailure("WS_DEVICE_TOKEN_REQUIRED", "A WebSocket device token is required", 400);

@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { runningMetrics as projectRunningMetrics } from "../../services/timeline/usage";
 // The original visuals (user bubble, avatar, tool-card row heights) live here and are reused directly
 import { visibleProductMessage } from "../../../../backend/src/services/app-message";
 import "./MessageTimeline.css";
@@ -775,7 +776,10 @@ async function locateSourceAnchor(anchor: SideChatSourceAnchorDTO, isCurrent: ()
  * a second instance would re-send the same first-screen `runs` page and open a parallel stream,
  * paying double transport and double rev-merging for the same facts.
  */
+const runningMetrics = computed(() => projectRunningMetrics(source.agent.value, session.live.value));
+
 defineExpose({
+  runningMetrics,
   scrollToBottom,
   scrollContainer: hostEl,
   beginScrollbarScroll: () => view?.beginUserScroll(),
@@ -916,6 +920,7 @@ onBeforeUnmount(() => {
 
 .run-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   min-height: var(--size-7);
@@ -1011,6 +1016,9 @@ onBeforeUnmount(() => {
   color: var(--color-warning, #b8863c);
 }
 .run-footer-actions {
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   display: inline-flex;
   align-items: center;
   gap: var(--space-0-5);

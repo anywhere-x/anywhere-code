@@ -21,6 +21,7 @@ import type { SubagentView } from "../services/timeline/viewTypes";
 import type { SkeletonAction, TimelineNode } from "@anywhere-x/conversation-skeleton";
 import { createPin } from "@anywhere-x/conversation-skeleton";
 import type { RunFootView } from "./panelViews";
+import RunUsagePopover from "../components/chat/RunUsagePopover.vue";
 import { t } from "../composables/useLocale";
 import { useMarkdownFileHandlers } from "../composables/useMarkdownFileHandlers";
 import type { RenderProvides } from "./vueRender";
@@ -553,7 +554,7 @@ export function renderRunBoundary(
     /**
      * Tail: the structure copies the original Footer (`.run-footer > .run-footer-summary / .run-footer-actions`) and the
      * styles are copied wholesale from the original component in the page (values unchanged). It is built with plain DOM and
-     * does not depend on mounting a component. The order matches the original: **completion time → fork → copy**.
+     * does not depend on mounting a component. The footer shows completion time, fork, copy and the usage menu in that order.
      */
     const view = runFootView(item as never);
     const runNode = item as TimelineRun;
@@ -653,6 +654,13 @@ export function renderRunBoundary(
     });
     copyWrap.append(copyBtn);
     actions.append(copyWrap);
+
+    if (runNode.usage) {
+      const wrap = node("span", undefined, { role: "run-usage" });
+      wrap.className = "run-action-wrap";
+      disposers.push(renderVueComponent(RunUsagePopover, { usage: runNode.usage }, wrap));
+      actions.append(wrap);
+    }
 
     host.append(actions);
     /**

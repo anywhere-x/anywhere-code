@@ -291,6 +291,10 @@ npm --prefix frontend run test:browser -- tests/browserAnnotations.spec.mjs test
 
 `browserAnnotations` uses only synthetic screenshots and API and verifies the real composer Tag, comment / framed-image hover, associated images not entering the gallery twice, edit restore, deletion and refusing to send when an image is missing. `browserAnnotationImage` covers the high-DPI Canvas framing in the right-hand comment component.
 
+The browser test `npm --prefix frontend run test:browser -- tests/runUsage.spec.mjs` checks that only running agents show the animated motto above the composer. The compact metrics below the composer retain this agent's session cache hit rate and the latest recorded speed between runs. It also covers live speed updates, the usage card on the rightmost button after completion, interruption or failure, and separate session totals in the context window popover.
+
+The same test opens the overview and checks the agent identity, workspace list, permission table, MCP transport and status, input and output schemas and read-only skill preview. The real-engine test in `sessions.subagent-product-path.engine.test.ts` compares the child inventory with the child model request and checks that product-only tools remain with the main agent.
+
 The regression for images in a draft, on the real `ChatView` and the real IndexedDB, is `tests/composerDraftImages.spec.mjs`, likewise part of `test:browser`:
 
 ```sh

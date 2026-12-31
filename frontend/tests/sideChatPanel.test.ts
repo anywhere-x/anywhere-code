@@ -3,6 +3,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import * as Vue from "vue";
+import { contextSnapshot, runningMetrics } from "../src/services/timeline/usage";
 import * as api from "../src/api";
 import * as lifecycle from "../src/composables/sideChat";
 import * as sendIntents from "../src/composables/sendIntent";
@@ -117,7 +118,7 @@ async function mount(options: {
       const item = { props, agent, bus: bus.useSessionBus(), active: Vue.inject(active.ACTIVE_SUBAGENTS_KEY, null), reference: Vue.inject(references.REFERENCE_CONTEXT_KEY, null) };
       timelines.push(item);
       Vue.onBeforeUnmount(() => timelines.splice(timelines.indexOf(item), 1));
-      expose({ agent, pending: Vue.ref([]), subagents: Vue.ref([]), store: { state: { nodes: options.history ?? [] } }, scrollToBottom() {} });
+      expose({ agent, runningMetrics: Vue.computed(() => runningMetrics(agent.value, { rev: 0, items: {} })), pending: Vue.ref([]), subagents: Vue.ref([]), store: { state: { nodes: options.history ?? [] } }, scrollToBottom() {} });
       return () => Vue.h("section", { "aria-label": "conversation timeline" }, [
         `${props.sessionId}:${props.agentId}`,
         ...(options.history ?? []).filter(row => row.kind === "userMessage").map(row =>
@@ -230,7 +231,10 @@ async function mount(options: {
     } },
     "../../utils/permissionGroup": permissions, "../common/FilePicker.vue": directoryPicker, "../../types/userImages": imageTypes,
     "./activeSubagentProjection": active, "./dispatchCardView": facts,
-    "./ChatIcon.vue": stub, "./ChatInput.vue": inputComponent, "./ChatSkeletonTimeline.vue": timeline,
+    "../../services/timeline/usage": { contextSnapshot },
+    "./RunStatusStrip.vue": Vue.defineComponent({
+      props: ["metrics"], setup: (props, { slots }) => () => [slots.default?.(), Vue.h("span", { "data-metrics": props.metrics })],
+    }), "./ChatIcon.vue": stub, "./ChatInput.vue": inputComponent, "./ChatSkeletonTimeline.vue": timeline,
     "./ContextPanel.vue": stub,
     "./DeviceWorkspaceBar.vue": retiredEntry("切换当前目录"), "./WorkspaceGitBadge.vue": retiredEntry("Git"),
     "./PendingRequestsPanel.vue": pendingPanel, "./ScrollToBottomButton.vue": stub,
@@ -724,6 +728,21 @@ test("side stop waits for an engine-declared Run identity", async () => {
     mounted.input().emit("interrupt");
     await flush();
     assert.equal(mounted.requests.some(request => request.kind === "interrupt"), false);
+  } finally { mounted.dispose(); }
+});
+
+test("side strip keeps its own session hit rate and last speed after completion", async () => {
+  const mounted = await mount({ bound: true, agent: {
+    status: "running", runId: "side-run", lastCall: { tokensPerS: 18.3 },
+    runUsage: { cacheHitRate: 0.25 }, sessionUsage: { cacheHitRate: 0.67 },
+  } });
+  try {
+    const strip = () => find(mounted.root, node => node.props["data-metrics"])?.props["data-metrics"];
+    const metrics = { tps: 18.3, cacheHitRate: 0.67, running: true };
+    assert.deepEqual(strip(), metrics);
+    mounted.timelines[0].agent.value = { ...mounted.timelines[0].agent.value, status: "idle", runId: null, runUsage: null };
+    await flush();
+    assert.deepEqual(strip(), { ...metrics, running: false });
   } finally { mounted.dispose(); }
 });
 

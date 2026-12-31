@@ -63,7 +63,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, X509Certificate } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -93,7 +93,10 @@ const hasProc = existsSync("/proc/self");
 function opensslVerifiesIp(): boolean {
   const directory = mkdtempSync(path.join(tmpdir(), "openssl-fact-"));
   try {
-    execFileSync("/usr/bin/openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+    // Test option support with a certificate that actually covers the requested IP.
+    writeFileSync(path.join(directory, "req.cnf"),
+      "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=IP:127.0.0.1\n");
+    execFileSync("/usr/bin/openssl", ["req", "-config", "req.cnf", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
       "-keyout", "k.pem", "-out", "c.pem", "-subj", "/CN=anywhere-fact", "-days", "1"], { cwd: directory, stdio: "ignore" });
     const result = spawnSync("/usr/bin/openssl", ["verify", "-CAfile", "c.pem", "-verify_ip", "127.0.0.1", "c.pem"], { cwd: directory, encoding: "utf8" });
     return result.status === 0;
@@ -203,7 +206,7 @@ const server = createServer({ key: readFileSync(tlsFile), cert: readFileSync(tls
   if (req.method === 'POST' && req.url === '/v1/device') {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     let request; try { request = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(400, { error: { code: 'INVALID_ARGUMENT', detail: 'not JSON' } }); }
-    record({ transport: 'http', op: request.operation, device_id: request.device_id, runtime_instance_id: request.runtime_instance_id,
+    record({ transport: 'http', listenerId: instance, op: request.operation, device_id: request.device_id, runtime_instance_id: request.runtime_instance_id,
       stage: request.authorization?.stage, transport_authorization: request.authorization?.transport, auth_context: request.authorization?.auth_context,
       request_id: request.request_id, params: request.params });
     return json(200, reply(request));
@@ -305,7 +308,10 @@ async function startHost(): Promise<Host> {
   scratches.push(scratch);
   const home = path.join(scratch, "home"), tools = path.join(scratch, "tools"), project = path.join(home, "project");
   for (const directory of [home, tools, project]) await mkdir(directory, { recursive: true, mode: 0o700 });
-  for (const [name, body] of Object.entries(standIns(home))) await writeFile(path.join(tools, name), body, { mode: 0o700 });
+  // GNU stat already implements -c on Linux. The macOS adapter calls BSD stat -f.
+  if (process.platform === "darwin") {
+    for (const [name, body] of Object.entries(standIns(home))) await writeFile(path.join(tools, name), body, { mode: 0o700 });
+  }
   const log = path.join(scratch, "device-requests.jsonl");
   await writeFile(log, "");
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" },
@@ -387,13 +393,23 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 /** Bring the host up, pin a session to it with the product's own `connectSsh`, and build a real package. */
 async function bringUp(): Promise<Chain> {
   const host = await startHost();
-  await writeFile(path.join(host.home, knownFile), knownBytes);
+  await writeFile(path.join(host.project, knownFile), knownBytes);
   const prelude = [`#!${process.execPath}`,
     ...[["DEVICE_PROTOCOL_MODULE", require.resolve("@anywhere-x/device-protocol")], ["DEVICE_PROTOCOL_VERSION", String(DEVICE_PROTOCOL_VERSION)],
       ["DEVICE_HOME", host.home], ["ANYWHERE_FIXTURE_LOG", host.log]]
       .map(([name, value]) => `process.env[${JSON.stringify(name)}] = ${JSON.stringify(value)};`),
   ].join("\n") + "\n";
-  const pkg = await rustPackage(host.scratch, "", "", Buffer.from(prelude + DEVICE_SOURCE));
+  let executable = Buffer.from(prelude + DEVICE_SOURCE);
+  if (process.platform === "linux") {
+    // A shebang would identify Node itself as the package in /proc/<pid>/exe.
+    const fixture = path.join(host.scratch, "listener.mjs");
+    const launcher = path.join(host.scratch, "listener");
+    await writeFile(fixture, executable);
+    await run("cc", [path.resolve("src/test-utils/ssh-listener-fixture.c"), "-o", launcher,
+      "-DNODE_EXECUTABLE=" + JSON.stringify(process.execPath), "-DFIXTURE_MODULE=" + JSON.stringify(fixture)]);
+    executable = await readFile(launcher);
+  }
+  const pkg = await rustPackage(host.scratch, "", "", executable);
   const manifest = JSON.parse(await readFile(path.join(pkg.directory, "linux-x64-glibc.json"), "utf8")) as { deviceSha256: string };
   const artifact: RustDeviceArtifact = { archive: path.join(pkg.directory, "linux-x64-glibc.tar.gz"), digest: pkg.digest,
     minimumGlibc: "2.28", devicePath: "bin/anywhere-device", deviceSha256: manifest.deviceSha256 };
@@ -425,10 +441,10 @@ async function readThroughProductClient(current: Chain, runtimeInstanceId: strin
   // And the Device saw it in the contract's shape, bound to the instance the product pinned.
   const seen = await deviceLog(host);
   const read = seen.find((entry) => entry.op === "file.read");
-  expect(read).toMatchObject({ device_id: deviceId, runtime_instance_id: runtimeInstanceId, stage: "device_dispatch", transport: "http" });
+  expect(read).toMatchObject({ device_id: deviceId, listenerId: runtimeInstanceId, runtime_instance_id: runtimeInstanceId, stage: "device_dispatch", transport: "http" });
 }
 
-interface DeviceLogEntry { op: string; device_id: string; runtime_instance_id: string; stage: string; transport: string }
+interface DeviceLogEntry { op: string; device_id: string; listenerId: string; runtime_instance_id?: string; stage: string; transport: string }
 const deviceLog = async (host: Host): Promise<DeviceLogEntry[]> => (await readFile(host.log, "utf8")).split("\n").filter(Boolean)
   .map((line) => JSON.parse(line) as DeviceLogEntry & { transport_authorization?: string })
   .map(({ transport_authorization, ...entry }) => ({ ...entry, transport: transport_authorization ?? "" }));
@@ -498,7 +514,7 @@ async function assertStorageResolved(current: Chain): Promise<string> {
   const { host } = current;
   const store = path.join(await realpath(host.project), ".anywhere-device-runtime");
   expect(await mode(store)).toBe("700");
-  expect(await entries(store)).toEqual([]);
+  expect(await entries(store)).toEqual(current.installation ? ["anywhere-device-" + sha256(deviceId)] : []);
   return store;
 }
 
@@ -527,8 +543,8 @@ async function assertInstalled(current: Chain): Promise<void> {
   // The leaf is issued by the CA for exactly the address the product will dial.
   const tls = await readFile(path.join(state, "tls.pem"), "utf8");
   const leaf = new X509Certificate(tls.match(/-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n/)![0]);
-  expect(ca.checkIssued(leaf)).toBe(true);
-  expect(leaf.checkIP("127.0.0.1")).toBe(true);
+  expect(leaf.checkIssued(ca) && leaf.verify(ca.publicKey)).toBe(true);
+  expect(leaf.checkIP("127.0.0.1")).toBe("127.0.0.1");
 }
 
 /**
@@ -591,7 +607,6 @@ posixOnly("Linux with OpenSSL >= 1.1.1: the whole remote-Device chain runs — u
     }, 60_000);
 
     it("installs the Runtime beneath the verified data root and brings back a receipt the product checks against its own facts", async () => {
-      await upload(current);
       const result = await install(current);
       expect(result.outcome).toBe("installed");
       await assertStorageResolved(current);
@@ -609,9 +624,16 @@ posixOnly("Linux with OpenSSL >= 1.1.1: the whole remote-Device chain runs — u
       // then an authenticated capabilities read on the instance the product then reports.
       const seen = await deviceLog(current.host);
       expect(seen.map((entry) => entry.op)).toEqual(["capabilities"]);
-      expect(seen[0]).toMatchObject({ device_id: deviceId, runtime_instance_id: proof.runtimeInstanceId, stage: "device_dispatch", transport: "http" });
+      // The first probe learns the instance from the response. Only admitted operations send it back.
+      expect(seen[0]).not.toHaveProperty("runtime_instance_id");
+      expect(seen[0]).toMatchObject({ device_id: deviceId, listenerId: proof.runtimeInstanceId, stage: "device_dispatch", transport: "http" });
       // The leaf the product saw is the one on the disk, and it is the one the script reported.
       const state = path.join(current.installation!.root, ".anywhere-device-runtime", "anywhere-device-" + sha256(deviceId));
+      // The launcher redirects the Device stderr into the private runtime log.
+      const listener = await readFile(path.join(state, "run/listener.log"), "utf8");
+      const announced = /^LISTENING (\d+) (\d+)$/m.exec(listener);
+      expect(Number(announced?.[2])).toBe(port);
+      current.host.devicePids.push(Number(announced![1]));
       const tls = await readFile(path.join(state, "tls.pem"), "utf8");
       const leaf = new X509Certificate(tls.match(/-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n/)![0]);
       expect(sha256(leaf.raw)).toBe(proof.leafSha256);

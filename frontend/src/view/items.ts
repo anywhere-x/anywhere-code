@@ -102,6 +102,7 @@ export interface NoticeItem extends TimelineNode {
 
 /** Product run card: the structure is inherited from the skeleton; display and action fields are interpreted only in the product layer. */
 export interface RunItem extends TimelineRun {
+  usage?: import("../services/timeline/usage").UsageTotalsView;
   title?: string;
   startedAt?: number;
   trigger?: { kind: string; requestId?: string };

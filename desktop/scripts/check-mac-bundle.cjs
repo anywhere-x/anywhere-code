@@ -136,7 +136,7 @@ function assertNativeDeviceReady(ready, manifest, localProtocol, deviceId) {
   assert.equal(ready.device_id, deviceId);
   assert.ok(typeof ready.runtime_instance_id === 'string' && ready.runtime_instance_id.length > 0);
   assert.equal(ready.runtime_version, manifest.device.version);
-  assert.equal(ready.os, 'darwin');
+  assert.equal(ready.os, manifest.platform);
   assert.equal(ready.arch, manifest.arch === 'arm64' ? 'aarch64' : 'x86_64');
   assert.equal(ready.protocol_version, localProtocol.protocol_version, '随包 Rust Device 的协议版本与包内协议清单不一致');
   assert.equal(ready.protocol_version, manifest.device_protocol.protocol_version, '随包 Rust Device 的协议版本与随包引擎清单不一致');
@@ -312,17 +312,22 @@ function parseBundleArguments([app, ...options]) {
   return { app };
 }
 
-async function checkMacBundle(appPath) {
+async function checkPosixBundle(appPath) {
   const app = await fs.realpath(path.resolve(appPath));
-  const resources = path.join(app, 'Contents/Resources');
+  const linux = process.platform === 'linux';
+  const resources = path.join(app, linux ? 'resources' : 'Contents/Resources');
   const executable = await fs.realpath(process.execPath);
-  assert.equal(path.dirname(executable), path.join(app, 'Contents/MacOS'), '必须用待验证应用自身的 Electron 运行包内自检');
-  const infoPlist = path.join(app, 'Contents/Info.plist');
-  for (const key of ['CFBundleDisplayName', 'CFBundleName', 'CFBundleExecutable']) {
-    const value = execFileSync('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, infoPlist], { encoding: 'utf8' }).trim();
-    assert.equal(value, 'Anywhere', key);
+  if (linux) {
+    assert.equal(executable, path.join(app, 'anywhere-code'));
+  } else {
+    assert.equal(path.dirname(executable), path.join(app, 'Contents/MacOS'), '必须用待验证应用自身的 Electron 运行包内自检');
+    const infoPlist = path.join(app, 'Contents/Info.plist');
+    for (const key of ['CFBundleDisplayName', 'CFBundleName', 'CFBundleExecutable']) {
+      const value = execFileSync('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, infoPlist], { encoding: 'utf8' }).trim();
+      assert.equal(value, 'Anywhere', key);
+    }
+    assert.equal(path.basename(app), 'Anywhere.app');
   }
-  assert.equal(path.basename(app), 'Anywhere.app');
   process.resourcesPath = resources;
   const root = path.join(resources, 'app');
   async function checkLinks(directory) {
@@ -343,8 +348,11 @@ async function checkMacBundle(appPath) {
   const browserCapabilities = JSON.parse(await fs.readFile(path.join(browserReferences, 'capabilities.json'), 'utf8'));
   assert.equal(browserCapabilities.tool.name, 'use');
   assert.equal(browserCapabilities.backend.id, 'iab');
-  const { nativeEngineManifestName, readPackagedEngineProtocol, validateMacNativeArtifacts } = await import('./remote-device-runtime-engine.mjs');
-  const native = await validateMacNativeArtifacts(path.join(root, 'engine', nativeEngineManifestName), process.arch);
+  const { nativeEngineManifestName, readPackagedEngineProtocol, validateMacNativeArtifacts, validateNativeEngineArtifacts } = await import('./remote-device-runtime-engine.mjs');
+  const manifestPath = path.join(root, 'engine', nativeEngineManifestName);
+  const native = linux
+    ? await validateNativeEngineArtifacts(manifestPath, { platform: 'linux', arch: process.arch })
+    : await validateMacNativeArtifacts(manifestPath, process.arch);
   await readPackagedEngineProtocol(root, native.expectedProtocol);
   // A released App that carries the Rust Device package must carry a package that verifies against the
   // engine beside it. Presence alone is not evidence: its archive digest, executable SHA-256 and protocol
@@ -448,7 +456,7 @@ async function checkMacBundle(appPath) {
     assert.equal(health.engine.restarts, 0);
     assert.ok(Number.isInteger(health.engine.pid) && health.engine.pid > 0, '后端必须报告它自己启动的引擎进程');
     // On macOS the executable behind a pid is read from the process table, not from a procfs.
-    assert.equal(execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(health.engine.pid)], { encoding: 'utf8' }).trim(),
+    assert.equal(linux ? await fs.realpath(`/proc/${health.engine.pid}/exe`) : execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(health.engine.pid)], { encoding: 'utf8' }).trim(),
       await fs.realpath(native.files.engine), '后端启动的必须是包内 engine/bin 里的引擎');
     const baseUrl = connections[0].endpoint;
     const engineAddress = new URL(baseUrl);
@@ -529,16 +537,16 @@ async function checkMacBundle(appPath) {
     try { await terminate(backend?.proc); }
     finally { await fs.rm(data, { recursive: true, force: true }); }
   }
-  console.log('PASS: 随包 macOS Rust Device 的 HTTPS 连接可复制、导入和重复验证，内置引擎探测与产品文件浏览均通过。');
+  console.log('PASS: 随包 Rust Device 的 HTTPS 连接可复制、导入和重复验证，内置引擎探测与产品文件浏览均通过。');
   console.log('PASS: 应用内 SDK、Rust 引擎与 Device、Electron 原生依赖、产品注册、前端静态文件和内置资源。');
 }
 
 async function main() {
   const { app } = parseBundleArguments(process.argv.slice(2));
-  return checkMacBundle(app);
+  return checkPosixBundle(app);
 }
 
 module.exports = { checkNativeDevice, checkNativePty, checkNativePtyFollow, waitForOwnedBackend, parseBundleArguments };
 if (require.main === module) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+  main().catch(error => { console.error(error); process.exitCode = 1; });
 }

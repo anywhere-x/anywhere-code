@@ -95,6 +95,7 @@ for (const kind of ['builtin_local', 'manual_remote']) {
         if (url.pathname === '/api/models/available' || url.pathname === '/api/models') return json({ items: [model] });
         if (url.pathname === '/api/models/model-policy') return json([]);
         if (url.pathname === '/api/settings') return json({});
+        if (request.method() === 'GET' && url.pathname === '/api/permission/ai-review-model') return json({ model_id: null, available: [] });
         if (url.pathname === '/api/permission/presets') return json({ presets: [] });
         if (['/api/providers', '/api/tools', '/api/skills'].includes(url.pathname)) return json({ items: [] });
         if (url.pathname === '/api/sessions/create') {

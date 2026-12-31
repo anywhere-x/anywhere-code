@@ -7,7 +7,7 @@
  */
 
 import { ref, computed, watch, type ComputedRef, type Ref } from "vue";
-import { clampThinkingToOptions } from "../utils/modelConfig";
+import { clampThinkingToOptions, thinkingForModelPick } from "../utils/modelConfig";
 import type { useAppStore } from "../stores/app";
 import { modelsCache, availableModelsCache } from "../caches/resources";
 import type { AgentStatusView } from "../services/timeline/viewTypes";
@@ -87,21 +87,20 @@ export function useModelSelection(ctx: ModelSelectionContext) {
     return applyThinking(thinking);
   }
 
-  // Fallback: when the model mapping / model list cache becoming ready asynchronously changes the selectable tiers, clamp once as well.
-  watch(thinkingOptions, () => {
-    clampThinking();
-  });
-
-  // Self-consistent from initialization: the initial value comes from a default or a persisted
-  // preference (possibly "off", possibly another model's tier) and, if the cache is already ready, the
-  // selectable tiers will not change again and the watch will not fire — without an explicit clamp
-  // here it would stay in the illegal "no tier selected" state.
-  clampThinking();
+  // Home preferences can arrive before the catalog. Keep the saved candidate until
+  // the options load, without supplying defaults for existing session bindings.
+  watch(thinkingOptions, (options) => {
+    if (ctx.defaults && !modelSwitchedByUser && !thinkingChangedByUser) {
+      applyThinking(thinkingForModelPick(options, d.thinking ?? ""));
+    } else {
+      clampThinking();
+    }
+  }, { immediate: true });
 
   function handleModelSwitch(modelId: string) {
     if (!modelId) return;
-    // Synchronous clamp: the tier lands on the new model's legal tier in the same frame as the model switch, so sending cannot pick up the old tier.
-    applyModelBinding(modelId, thinkingMode.value);
+    const options = availableModelsCache.items.value.find(item => item.id === modelId)?.thinking_options ?? [];
+    applyModelBinding(modelId, thinkingForModelPick(options, thinkingMode.value));
     modelSwitchedByUser = true;
   }
 

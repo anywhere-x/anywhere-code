@@ -3,8 +3,8 @@
     v-if="!readonly"
     v-model:visible="open"
     ref="popoverRef"
-    placement="top-end"
-    :fallback-placements="['bottom-end', 'top-start', 'bottom-start']"
+    :placement="placement"
+    :fallback-placements="fallbackPlacements"
     :popper-options="popperOptions"
     :width="360"
     :show-arrow="false"
@@ -12,7 +12,7 @@
     :persistent="false"
     :hide-after="0"
     transition="none"
-    popper-class="model-picker-popper"
+    :popper-class="['model-picker-popper', popperClass].filter(Boolean).join(' ')"
     trigger="click"
     @show="onPickerShow"
     @hide="resetPicker"
@@ -24,13 +24,14 @@
         :class="{ 'is-open': open, 'is-outlined': variant === 'outlined' }"
         :disabled="disabled"
         :title="$t('chat.model.selectAria', { name: currentLabel })"
-        :aria-label="$t('chat.model.selectAria', { name: currentLabel })"
+        :aria-label="$slots.trigger ? undefined : $t('chat.model.selectAria', { name: currentLabel })"
         ref="triggerRef"
         aria-haspopup="dialog"
         :aria-expanded="open"
         @keydown.esc.stop.prevent="onPickerEsc"
       >
-        <span class="model-trigger-name" :class="{ 'is-ghost': modelGhost }">{{ currentLabel }}</span>
+        <slot v-if="$slots.trigger" name="trigger" :label="currentLabel" :ghost="modelGhost" />
+        <span v-else class="model-trigger-name" :class="{ 'is-ghost': modelGhost }">{{ currentLabel }}</span>
         <span
           v-if="thinkingEnabled"
           class="thinking-badge"
@@ -40,7 +41,7 @@
       </button>
     </template>
 
-    <div class="model-picker" role="dialog" :aria-label="$t('chat.model.select')" @keydown.esc.stop.prevent="onPickerEsc">
+    <div class="model-picker" role="dialog" :aria-label="listTitle || $t('chat.model.select')" @keydown.esc.stop.prevent="onPickerEsc">
       <div v-if="!modelListOpen" class="model-main">
         <button ref="modelRowRef" type="button" class="model-row" :aria-disabled="disabled || undefined"
           aria-haspopup="listbox" :aria-expanded="modelListOpen" @click="openModelList">
@@ -53,8 +54,8 @@
       <div class="model-picker-header">
         <div class="model-list-title">
           <button v-if="!specialOptions.length" ref="backRef" type="button" class="model-back" :aria-label="$t('layouts.chatLayout.back')" @click="closeModelList"><el-icon><ArrowLeft /></el-icon></button>
-          <strong>{{ $t('chat.model.select') }}</strong>
-          <span>{{ $t('chat.model.availableCount', { n: options.length }) }}</span>
+          <strong>{{ listTitle || $t('chat.model.select') }}</strong>
+          <span>{{ listHint || $t('chat.model.availableCount', { n: options.length }) }}</span>
         </div>
         <div v-if="showSearch" class="model-search">
           <el-icon><Search /></el-icon>
@@ -68,7 +69,7 @@
         </div>
       </div>
 
-      <div v-if="filteredGroups.length || specialOptions.length || allowInherit" class="model-groups" role="listbox" :aria-label="$t('chat.model.availableList')">
+      <div v-if="filteredGroups.length || specialOptions.length || allowInherit" class="model-groups" role="listbox" :aria-label="listTitle || $t('chat.model.availableList')">
         <div v-if="specialOptions.length || allowInherit" class="inherit-section">
           <button v-for="option in specialOptions" :key="option.value" type="button" class="inherit-option"
             :class="{ selected: option.value === specialValue }" role="option" :aria-selected="option.value === specialValue"
@@ -197,6 +198,11 @@ const props = withDefaults(
     disabled?: boolean;
     readonly?: boolean;
     allowInherit?: boolean;
+    placement?: "top-end" | "right-end";
+    popperClass?: string;
+    listTitle?: string;
+    listHint?: string;
+    closeOnSelect?: boolean;
     specialOptions?: readonly { value: string; label: string; description: string }[];
     specialValue?: string;
     unlistedLabel?: string;
@@ -210,7 +216,7 @@ const props = withDefaults(
     /**Selectable thinking tiers; with more than one, a slider and ticks are shown at the end of the popover. */
     thinkingOptions?: ThinkingOption[];
   }>(),
-  { disabled: false, readonly: false, allowInherit: false, specialOptions: () => [], unlistedLabel: "", variant: "plain", thinkingValue: "", thinkingGhost: "", thinkingOptions: () => [] },
+  { disabled: false, readonly: false, allowInherit: false, placement: "top-end", specialOptions: () => [], unlistedLabel: "", variant: "plain", thinkingValue: "", thinkingGhost: "", thinkingOptions: () => [] },
 );
 
 const emit = defineEmits<{
@@ -228,10 +234,12 @@ const popoverRef = ref<PopoverInstance>();
 const listRef = ref<HTMLElement>();
 const backRef = ref<HTMLButtonElement>();
 const showSearch = computed(() => props.options.length > 10);
+const fallbackPlacements: Options["placement"][] = props.placement === "right-end"
+  ? ["right-start", "left-end", "top-start", "bottom-start"] : ["bottom-end", "top-start", "bottom-start"];
 const popperOptions: Partial<Options> = {
   strategy: 'fixed',
   modifiers: [
-    { name: 'flip', enabled: true, options: { fallbackPlacements: ['bottom-end', 'top-start', 'bottom-start'], rootBoundary: 'viewport', padding: 12 } },
+    { name: 'flip', enabled: true, options: { fallbackPlacements, rootBoundary: 'viewport', padding: 12 } },
     { name: 'preventOverflow', enabled: true, options: { rootBoundary: 'viewport', padding: 12, altAxis: true, tether: false } },
     {
       name: 'modelPickerSize', enabled: true, phase: 'beforeRead',
@@ -240,7 +248,8 @@ const popperOptions: Partial<Options> = {
         const top = viewport?.offsetTop ?? 0;
         const bottom = top + (viewport?.height ?? window.innerHeight);
         const reference = state.elements.reference.getBoundingClientRect();
-        const available = Math.max(reference.top - top, bottom - reference.bottom) - 24;
+        const available = (props.placement === "right-end"
+          ? bottom - top : Math.max(reference.top - top, bottom - reference.bottom)) - 24;
         state.elements.popper.style.setProperty('--model-picker-height', `${Math.max(0, available)}px`);
         // Size belongs to Popper's normal flip/overflow pass; coordinates remain entirely Popper-owned.
         state.rects.popper.height = state.elements.popper.offsetHeight;
@@ -302,7 +311,8 @@ function chooseModel(id: string) {
   if (props.disabled) return;
   emit("update:modelValue", id);
   // The direct picker already has the thinking controls below the list.
-  if (!props.specialOptions.length) closeModelList();
+  if (props.closeOnSelect) closeAfterSelection();
+  else if (!props.specialOptions.length) closeModelList();
 }
 
 let restoreTriggerFocus = false;
@@ -317,6 +327,9 @@ watch(() => props.disabled, focusTriggerAfterSelection, { flush: 'post' });
 function chooseSpecialOption(value: string) {
   if (props.disabled) return;
   if (value !== props.specialValue) emit("update:specialValue", value);
+  closeAfterSelection();
+}
+function closeAfterSelection() {
   open.value = false;
   restoreTriggerFocus = true;
   nextTick(focusTriggerAfterSelection);
@@ -641,7 +654,6 @@ function chooseThinkingIndex(index: number) {
 .model-list-title > span { color: var(--color-text-tertiary); font-size: var(--font-size-xxs); }
 .model-back { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 8px; color: var(--color-text-secondary); background: transparent; cursor: pointer; }
 .model-back:hover { background: var(--color-bg-hover); }
-.model-picker button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .model-picker-header {
   padding: var(--space-3) var(--space-3) var(--space-2-5);
   border-bottom: 1px solid var(--color-border-lighter, #eeeeec);

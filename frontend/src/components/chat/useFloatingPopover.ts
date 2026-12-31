@@ -21,6 +21,7 @@ export function useFloatingPopover(options: {
   enabled: () => boolean;
   /** Horizontal anchor alignment before applying the viewport padding. */
   align?: "start" | "center";
+  placement?: "above" | "below";
 }) {
   const { anchor, open, enabled, align = "center" } = options;
   const panelEl = ref<HTMLElement | null>(null);
@@ -49,8 +50,10 @@ export function useFloatingPopover(options: {
       Math.max(VIEWPORT_PAD, anchorLeft),
       window.innerWidth - width - VIEWPORT_PAD,
     );
-    let top = rect.top - height - GAP;
-    if (top < VIEWPORT_PAD) top = rect.bottom + GAP;
+    const above = rect.top - height - GAP;
+    const below = rect.bottom + GAP;
+    const fitsBelow = below + height <= window.innerHeight - VIEWPORT_PAD;
+    let top = (options.placement === "below" && fitsBelow) || above < VIEWPORT_PAD ? below : above;
     if (top + height > window.innerHeight - VIEWPORT_PAD) {
       top = Math.max(VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD);
     }
