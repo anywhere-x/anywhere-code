@@ -206,7 +206,7 @@ const server = createServer({ key: readFileSync(tlsFile), cert: readFileSync(tls
   if (req.method === 'POST' && req.url === '/v1/device') {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     let request; try { request = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(400, { error: { code: 'INVALID_ARGUMENT', detail: 'not JSON' } }); }
-    record({ transport: 'http', op: request.operation, device_id: request.device_id, runtime_instance_id: request.runtime_instance_id,
+    record({ transport: 'http', listenerId: instance, op: request.operation, device_id: request.device_id, runtime_instance_id: request.runtime_instance_id,
       stage: request.authorization?.stage, transport_authorization: request.authorization?.transport, auth_context: request.authorization?.auth_context,
       request_id: request.request_id, params: request.params });
     return json(200, reply(request));
@@ -441,10 +441,10 @@ async function readThroughProductClient(current: Chain, runtimeInstanceId: strin
   // And the Device saw it in the contract's shape, bound to the instance the product pinned.
   const seen = await deviceLog(host);
   const read = seen.find((entry) => entry.op === "file.read");
-  expect(read).toMatchObject({ device_id: deviceId, runtime_instance_id: runtimeInstanceId, stage: "device_dispatch", transport: "http" });
+  expect(read).toMatchObject({ device_id: deviceId, listenerId: runtimeInstanceId, runtime_instance_id: runtimeInstanceId, stage: "device_dispatch", transport: "http" });
 }
 
-interface DeviceLogEntry { op: string; device_id: string; runtime_instance_id: string; stage: string; transport: string }
+interface DeviceLogEntry { op: string; device_id: string; listenerId: string; runtime_instance_id?: string; stage: string; transport: string }
 const deviceLog = async (host: Host): Promise<DeviceLogEntry[]> => (await readFile(host.log, "utf8")).split("\n").filter(Boolean)
   .map((line) => JSON.parse(line) as DeviceLogEntry & { transport_authorization?: string })
   .map(({ transport_authorization, ...entry }) => ({ ...entry, transport: transport_authorization ?? "" }));
@@ -624,7 +624,9 @@ posixOnly("Linux with OpenSSL >= 1.1.1: the whole remote-Device chain runs — u
       // then an authenticated capabilities read on the instance the product then reports.
       const seen = await deviceLog(current.host);
       expect(seen.map((entry) => entry.op)).toEqual(["capabilities"]);
-      expect(seen[0]).toMatchObject({ device_id: deviceId, runtime_instance_id: proof.runtimeInstanceId, stage: "device_dispatch", transport: "http" });
+      // The first probe learns the instance from the response. Only admitted operations send it back.
+      expect(seen[0]).not.toHaveProperty("runtime_instance_id");
+      expect(seen[0]).toMatchObject({ device_id: deviceId, listenerId: proof.runtimeInstanceId, stage: "device_dispatch", transport: "http" });
       // The leaf the product saw is the one on the disk, and it is the one the script reported.
       const state = path.join(current.installation!.root, ".anywhere-device-runtime", "anywhere-device-" + sha256(deviceId));
       // The launcher redirects the Device stderr into the private runtime log.
