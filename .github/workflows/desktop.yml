@@ -64,7 +64,8 @@ jobs:
       fail-fast: false
       matrix:
         project: [backend, frontend, desktop]
-    runs-on: ubuntu-24.04
+    # Real Electron frame tests need unprivileged user namespaces and a display.
+    runs-on: ${{ matrix.project == 'desktop' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -84,7 +85,11 @@ jobs:
           project="${{ matrix.project }}"
           npm --prefix "$project" run build
           if [[ "$project" != desktop ]]; then npm --prefix "$project" run lint; fi
-          npm --prefix "$project" test
+          if [[ "$project" == desktop ]]; then
+            xvfb-run -a npm --prefix desktop test
+          else
+            npm --prefix "$project" test
+          fi
 
   package:
     needs: prepare

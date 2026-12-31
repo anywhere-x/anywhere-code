@@ -20,7 +20,7 @@ async function verifyWindowsSandbox(device, executable, data) {
   const first = await exec('Set-Content sandbox-first/one.txt one -ErrorAction Stop; Set-Content sandbox-second/one.txt one -ErrorAction Stop', roots);
   assert.equal(first.exit_code, 0, first.output);
   await Promise.all(roots.map(async root => assert.equal((await fs.readFile(path.join(root, 'one.txt'), 'utf8')).trim(), 'one')));
-  const after = await device.localCapabilities();
+  const after = await device.localCapabilities({ probeSandbox: true });
   assert.equal(after.sandbox, 'windows-acl-write');
   assert.deepEqual(after.sandbox_features, { read_deny: false, write_deny: false, multiple_write_roots: true, enforcement: 'partial' });
   const terminal = await device.terminalOpen("$line = Read-Host; Set-Content sandbox-first/pty.txt $line -ErrorAction Stop; Write-Output ('PTY_' + 'WRITTEN'); Set-Content sandbox-second/pty.txt forbidden -ErrorAction Stop", {

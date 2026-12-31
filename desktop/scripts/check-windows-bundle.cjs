@@ -317,4 +317,4 @@ async function verifyWindowsTerminal({ session, post, productUrl }) {
     await terminate(backend?.proc);
     await fs.rm(data, { recursive: true, force: true });
   }
-})().catch(error => { console.error(error.message); process.exitCode = 1; });
+})().catch(error => { console.error(error); process.exitCode = 1; });
