@@ -8,7 +8,7 @@
     :class="{ 'is-empty': !hasData }"
     :aria-label="accessibleLabel"
     :aria-describedby="visible ? tooltipId : undefined"
-    @click="$emit('open-debug')"
+    @click="dismiss(); $emit('open-debug')"
     @mouseenter="show"
     @mouseleave="hide"
     @focus="show"
@@ -37,19 +37,38 @@
       @mouseenter="show"
       @mouseleave="hide"
     >
-      <div class="cw-popover-header">
-        <span class="cw-popover-label">{{ $t('chat.context.window') }}<ContextDistributionStatus :loading="distributionLoading" :refreshing="Boolean(distribution)" /></span>
-        <strong>{{ displayWindow?.used == null ? $t('chat.context.usageUnknown') : formatTokens(displayWindow.used) }} / {{ displayWindow ? formatTokens(displayWindow.total) : $t('chat.context.windowUnknown') }}</strong>
-        <span v-if="percent !== null" class="cw-popover-pct">{{ $t('chat.context.percentUsed', { percent }) }}</span>
-      </div>
-      <span v-if="usageNote" class="cw-popover-note" :title="displayWindow?.complete === false ? $t('chat.context.distributionPartial') : undefined">{{ usageNote }}</span>
-      <ContextDistribution :distribution="distribution" :loading="distributionLoading" :error="distributionError" @resize="updatePosition" />
+      <section class="cw-window" :aria-label="$t('chat.context.window')">
+        <div class="cw-popover-header">
+          <span class="cw-popover-label">{{ $t('chat.context.window') }}<ContextDistributionStatus :loading="distributionLoading" :refreshing="Boolean(distribution)" /></span>
+          <strong>{{ displayWindow?.used == null ? $t('chat.context.usageUnknown') : formatTokens(displayWindow.used) }} / {{ displayWindow ? formatTokens(displayWindow.total) : $t('chat.context.windowUnknown') }}</strong>
+          <span v-if="percent !== null" class="cw-popover-pct">{{ $t('chat.context.percentUsed', { percent }) }}</span>
+        </div>
+        <ContextDistribution :distribution="distribution" :loading="distributionLoading" :error="distributionError" @resize="updatePosition" />
+      </section>
+      <section v-if="totals" class="cw-session-usage" :aria-label="$t('chat.usage.session')">
+        <strong>{{ $t('chat.usage.session') }}</strong>
+        <dl>
+          <div>
+            <dt>{{ $t('chat.context.metric.input') }}</dt>
+            <dd>{{ totals.promptTokens == null ? '—' : formatTokens(totals.promptTokens) }}</dd>
+          </div>
+          <div>
+            <dt>{{ $t('chat.context.metric.output') }}</dt>
+            <dd>{{ totals.completionTokens == null ? '—' : formatTokens(totals.completionTokens) }}</dd>
+          </div>
+          <div>
+            <dt>{{ $t('chat.context.metric.cacheHit') }}</dt>
+            <dd>{{ formatHitRate(totals.cacheHitRate) }}</dd>
+          </div>
+        </dl>
+      </section>
     </div>
   </teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
+import { formatHitRate } from "../../services/timeline/usage";
 import { t } from "../../composables/useLocale";
 import type { ContextWindowSnapshot } from "../../api";
 import ContextDistribution from "./ContextDistribution.vue";
@@ -96,7 +115,9 @@ const { distribution, loading: distributionLoading, error: distributionError } =
   () => props.contextWindow?.identity, () => visible.value,
 );
 // The pushed snapshot is the sole owner of the total; opening details must not change the ring.
-const displayWindow = computed(() => props.contextWindow);
+const displayWindow = computed(() => props.contextWindow && props.contextWindow.total > 0 ? props.contextWindow : null);
+const totals = computed(() => props.contextWindow?.sessionUsage);
+watch(totals, () => { if (visible.value) updatePosition(); }, { flush: "post" });
 const hasData = computed(() => hasContextData(displayWindow.value));
 const ringStyle = computed(() => buildRingStyle(displayWindow.value));
 const percent = computed(() => {
@@ -104,23 +125,22 @@ const percent = computed(() => {
   if (!snap || snap.used === null || snap.total <= 0) return null;
   return Math.round(Math.max(0, snap.used / snap.total) * 100);
 });
-const usageNote = computed(() => displayWindow.value?.basis === "estimate"
-  ? t("chat.context.estimateBasis")
-  : displayWindow.value?.basis === "usage" ? t("chat.context.usageBasis") : "");
 const accessibleLabel = computed(() => {
   const snap = displayWindow.value;
   const used = snap?.used == null ? t("chat.context.usageUnknown") : formatTokens(snap.used);
   const total = snap ? formatTokens(snap.total) : t("chat.context.windowUnknown");
   return [t("chat.context.window"), `${used} / ${total}`,
     percent.value === null ? "" : t("chat.context.percentUsed", { percent: percent.value }),
-    usageNote.value, snap?.complete === false ? t("chat.context.distributionPartial") : "",
+    snap?.basis === "estimate" ? t("chat.context.estimateBasis") : "",
+    snap?.complete === false ? t("chat.context.distributionPartial") : "",
   ].filter(Boolean).join(" · ");
 });
 
 const popoverStyle = computed(() => ({
   left: `${left.value}px`,
   top: `${top.value}px`,
-  width: `${POPOVER_WIDTH}px`,
+  width: `min(${POPOVER_WIDTH}px, 100vw - ${2 * VIEWPORT_MARGIN}px)`,
+  maxHeight: `calc(100vh - ${2 * VIEWPORT_MARGIN}px)`,
   zIndex: String(props.zIndex ?? 2000),
 }));
 
@@ -139,7 +159,8 @@ function updatePosition(): void {
   // Flip only when the space above is insufficient and the space below is roomier, avoiding frequent jitter.
   const below = height > 0 && spaceAbove < height + GAP + VIEWPORT_MARGIN && spaceBelow > spaceAbove;
   placement.value = below ? "below" : "above";
-  top.value = below ? rect.bottom + GAP : rect.top - GAP - height;
+  const desired = below ? rect.bottom + GAP : rect.top - GAP - height;
+  top.value = Math.max(VIEWPORT_MARGIN, Math.min(desired, window.innerHeight - height - VIEWPORT_MARGIN));
   const centered = rect.left + rect.width / 2 - POPOVER_WIDTH / 2;
   const maxLeft = window.innerWidth - POPOVER_WIDTH - VIEWPORT_MARGIN;
   left.value = Math.max(VIEWPORT_MARGIN, Math.min(centered, Math.max(VIEWPORT_MARGIN, maxLeft)));
@@ -260,10 +281,8 @@ onBeforeUnmount(() => {
 /* Popover: teleported to body, positioned with fixed + JS coordinates. */
 .cw-popover {
   position: fixed;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2-5) var(--space-3);
+  box-sizing: border-box;
+  overflow-y: auto;
   border: 1px solid var(--color-border, #ddd6c9);
   border-radius: var(--radius-medium);
   background: var(--color-bg-primary, #faf8f4);
@@ -280,6 +299,35 @@ onBeforeUnmount(() => {
   opacity: 1;
   transform: translateY(0);
 }
+.cw-window, .cw-session-usage {
+  padding: var(--space-3);
+}
+.cw-window {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+.cw-session-usage {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  font-size: var(--font-size-caption);
+}
+.cw-session-usage dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+.cw-session-usage dl > div:nth-child(2) { text-align: center; }
+.cw-session-usage dl > div:last-child { text-align: right; }
+.cw-session-usage dt { color: var(--color-text-tertiary); }
+.cw-session-usage dd {
+  margin: var(--space-0-5) 0 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
 .cw-popover-header {
   display: flex;
   align-items: baseline;
@@ -291,7 +339,7 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-sm);
   font-weight: 700;
 }
-.cw-popover-pct, .cw-popover-note { font-size: var(--font-size-caption); }
+.cw-popover-pct { font-size: var(--font-size-caption); }
 .cw-popover-label {
   display: inline-flex;
   align-items: center;

@@ -186,7 +186,7 @@ import SubagentEditor from './SubagentEditor.vue'
 import SubagentDetail from './SubagentDetail.vue'
 import { useLocale } from '../../composables/useLocale'
 import { onUserScopeChange, userScopeOwner, userScopeVersion } from '../../utils/userScope'
-import { formatTokenCountInput } from '../../utils/contextSize'
+import { formatTokenCount } from '../../utils/contextSize'
 import { useSubagentModelScope } from './subagentModelScope'
 
 const { t } = useLocale()
@@ -229,7 +229,7 @@ const modelGroups = computed(() => {
     }
     const notes = model.definition?.usage_notes?.trim().replace(/\s+/g, ' ')
     const inputTypes = model.input_types ?? []
-    const contextSize = formatTokenCountInput(model.context_size)
+    const contextSize = formatTokenCount(model.context_size)
     const inputLabel = inputTypes.length
       ? t(inputTypes.some(type => !type.startsWith('text/')) ? 'settings.models.multimodal' : 'settings.models.textOnly')
       : ''

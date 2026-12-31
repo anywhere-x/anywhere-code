@@ -150,6 +150,7 @@ function extractError(data: unknown): { message: string; code: string; retryable
 
 /** Context usage offered by the current agent snapshot; the window may be known while usage is not supplied yet. */
 export interface ContextWindowSnapshot {
+  sessionUsage?: import("../services/timeline/usage").UsageTotalsView | null;
   used: number | null;
   total: number;
   /** Declared by the engine; usage includes estimated additions after calibration. */
@@ -956,7 +957,10 @@ export const sessions = {
   /** Model context (engine `client.context`). */
   contextDetail: (session_id: string, agent_id?: string) =>
     get<ContextDetailData>("/sessions/context_detail", { session_id, ...(agent_id ? { agent_id } : {}) }),
-  /** Token distribution only (no message content); the ordinary consumer for ring/overview. */
+  contextOverview: (session_id: string, agent_id: string) =>
+    get<import("../../../contracts/session-mounts").SessionOverview & { token_distribution: ContextTokenDistributionData | null }>(
+      "/sessions/context_overview", { session_id, agent_id }),
+  /** Token distribution only (no message content); the ordinary consumer for the ring. */
   contextDistribution: (session_id: string, agent_id?: string) =>
     get<{ session_id: string; agent_id: string; rev: number; token_distribution: ContextTokenDistributionData | null }>(
       "/sessions/context_distribution", { session_id, ...(agent_id ? { agent_id } : {}) }),
@@ -1094,6 +1098,7 @@ export interface McpProbeTool {
   title: string;
   description: string;
   input_schema: Record<string, unknown>;
+  output_schema?: Record<string, unknown> | null;
 }
 /** MCP probe result. */
 export interface McpProbeResult {

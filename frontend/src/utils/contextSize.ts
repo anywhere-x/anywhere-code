@@ -35,24 +35,36 @@ export function parseTokenCount(value: unknown): number | null {
 
 /**Scale by K / M and drop a meaningless decimal tail (1000000 → "1M", not "1.0M"). */
 function formatScaled(count: number, divisor: number, suffix: string): string {
-  const scaled = count / divisor;
-  if (Number.isInteger(scaled)) return `${scaled}${suffix}`;
-  return `${scaled.toFixed(1).replace(/\.0$/, "")}${suffix}`;
+  const scaled = Math.round(count / (divisor / 100)) / 100;
+  return `${scaled}${suffix}`;
 }
 
-/**Format the window compactly: `1M` / `200K` / `4096` / `''` (unparseable or empty). */
+/**Format the window compactly: `1M` / `200K` / `4.1K` / `''` (unparseable or empty). */
 export function formatTokenCount(value: number | string | null | undefined): string {
   const count = parseTokenCount(value);
   if (count === null) return "";
-  if (count >= 1_000_000) return formatScaled(count, 1_000_000, "M");
+  // If rounding to hundredths of K would yield 1000K, promote to M.
+  if (count >= 999_995) return formatScaled(count, 1_000_000, "M");
   if (count >= 1_000) return formatScaled(count, 1_000, "K");
   return String(count);
+}
+
+/** Keep fractional speeds below 1K, then use the same K/M scale as token counts. */
+export function formatTokenRate(value: number): string {
+  return value >= 999.95 ? formatTokenCount(value) : value.toFixed(1);
+}
+
+/** The compact strip rounds to whole units. Detail views retain the measured precision. */
+export function formatStripRate(value: number): string {
+  if (value >= 999_500) return Math.round(value / 1_000_000) + "M";
+  if (value >= 999.5) return Math.round(value / 1_000) + "K";
+  return String(Math.round(value));
 }
 
 /** Editing must preserve the exact count; compact labels are only for readouts. */
 export function formatTokenCountInput(value: number | string | null | undefined): string {
   const count = parseTokenCount(value);
   if (count === null) return '';
-  const label = count >= 1_000_000 ? `${count / 1_000_000}M` : count >= 1_000 ? `${count / 1_000}K` : String(count);
+  const label = formatTokenCount(count);
   return parseTokenCount(label) === count ? label : String(count);
 }

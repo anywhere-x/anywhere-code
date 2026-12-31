@@ -1,4 +1,5 @@
 /** Current context usage ring and token formatting; only consumes used/total. */
+import { formatTokenCount } from "../../utils/contextSize";
 import type { ContextWindowSnapshot } from "../../api";
 
 /**
@@ -28,10 +29,7 @@ export function buildRingStyle(
 
 /** Token number formatting: K / M shorthand. */
 export function formatTokens(value: number): string {
-  const token = Math.max(0, Math.round(value || 0));
-  if (token >= 1_000_000) return `${(token / 1_000_000).toFixed(token >= 10_000_000 ? 0 : 1)}M`;
-  if (token >= 1000) return `${Math.round(token / 1000)}K`;
-  return String(token);
+  return formatTokenCount(value) || "0";
 }
 
 /** Whether usable context data exists (total > 0). */

@@ -8,6 +8,7 @@ import App from "./App.vue";
 import { setAppContext, setRenderPinia } from "./view/vueRender";
 import { setModuleRecoveryAppContext } from "./utils/moduleRecoveryDialog";
 import "./styles/common.css";
+import "./utils/focusNavigation";
 import "./styles/theme/light.css";
 import "./styles/theme/dark.css";
 import "./styles/appearance.css";

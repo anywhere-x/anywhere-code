@@ -89,7 +89,9 @@ metadata 独立于 `content`、图片和 `config`。引擎保存并投影到 inb
 | AI 审批 | 引用 `preset = workspace_default`，仅覆盖 `name = ai_review`、`attitude = ai_review`、审批模型 `reviewer` 及准确说明；`presence`、`paths`、`rules` 由引擎默认 preset 展开 |
 | 完全访问 | `permission.preset = full_access`，由引擎完整展开 |
 
-AI 审批的 `permission.reviewer.model` 由产品后端使用本次请求选中的会话模型组装，`timeout_s` 固定为 120 秒；档位直接取该模型公开 `thinking_options` 数组第 0 位，不按名字或价格排序；若模型支持关闭思考，数组第 0 位为 `off`。模型没有档位时沿用该模型的基础 `off` 配置。模型身份、协议、连接、基础参数、档位覆盖及加密凭证都与普通模型下发走同一组装边界；不沿用主模型当前选择的较高档位。后续切换模型后，下一次发送的审批模型同步变为该模型的第0位。
+AI 审批模型在「设置 → 模型」的供应商列表下方统一配置。所有启用 AI 审批的会话共用这一设置。默认跟随各会话的主模型，也可以按模型 ID 固定一个可用模型。切换供应商或会话不会改变固定选择。固定模型被删除或供应商停用后，AI 审批请求会被拒绝，直到用户重新选择或恢复跟随。
+
+后端使用解析出的审批模型组装 `permission.reviewer.model`，`timeout_s` 固定为 120 秒。审批使用该模型公开 `thinking_options` 数组的第 0 项。如果模型支持关闭思考，第 0 项为 `off`。没有档位的模型使用基础 `off` 配置。模型身份、协议、连接和加密凭证与普通模型走同一组装流程。主模型的思考档位独立生效。
 
 历史八个引擎 preset 保留原引用和兼容回显，可继续原样发送，但不再作为产品下拉选项；不把历史档位映射为更宽权限。`/sessions/chat` 的完整权限对象是本轮请求覆盖，不承诺保存为产品会话默认值。客户端继续发送任意自组模式必须持有完整原声明；代理摘要只有 `name` 而没有可恢复的预设或完整原声明时，会话页保持“未选择权限”并要求明确选择，不能自动补 `workspace_default`，也不能从名称反建路径或规则。产品内置 AI 审批在 `preset = workspace_default`、`name = ai_review`、`attitude = ai_review` 的明确回显组合下恢复选择；其他 preset 不因 AI 名称或态度被替换。无 preset 的旧 AI 摘要无法恢复完整路径和规则，沿用“未选择权限”语义阻止普通续发并提示明确重选；只有用户重选 AI 审批才生成新的默认 preset 组合。已有完整发送意图与编辑重发稿按原对象重试，不自动重写其路径。新 AI 选择保留默认工作区与临时目录写边界和五条 `ask` 规则（`git push`、`git commit`、`sudo`、`| sh`、`| bash`）；命中这些规则或需要确认的越界操作进入 AI 审批。真实 SDK → 引擎 `load_config` → `restore_config` → `derived` 集成验证规则不丢失、不重复，子代理保留自己的 preset/name/更窄路径并继承父 AI 态度与审批模型。
 

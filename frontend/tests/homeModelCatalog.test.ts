@@ -46,7 +46,7 @@ test('首页首次打开即加载后端可选目录与思考档位，无需进�
   resources.modelsCache.get = async () => resources.modelsCache.items.value
   const Empty = Vue.defineComponent(() => () => null)
   const Input = Vue.defineComponent({
-    props: ['models', 'thinkingOptions'],
+    props: ['models', 'thinkingOptions', 'thinkingMode'],
     setup(props) { return () => { inputProps = props; return null } },
   })
   const store = {
@@ -138,6 +138,7 @@ test('首页首次打开即加载后端可选目录与思考档位，无需进�
     assert.equal(loads, 1)
     assert.deepEqual(inputProps.models.map((model: AvailableModelItem) => model.id), ['active'])
     assert.deepEqual(inputProps.thinkingOptions, [{ value: '深', label: '深' }])
+    assert.equal(inputProps.thinkingMode, '深')
   } finally {
     app.unmount()
     resources.availableModelsCache.get = getAvailable
@@ -169,7 +170,10 @@ async function mountHomeWithLostResponse(options: {
   const previousProviders = resources.providersCache.items.value
   const getAvailable = resources.availableModelsCache.get
   const getModels = resources.modelsCache.get
-  const catalog = [{ id: 'active', model: 'active-model', thinking_options: [{ value: '深', label: '深' }] }] as AvailableModelItem[]
+  const catalog = [
+    { id: 'active', model: 'active-model', thinking_options: [{ value: '深', label: '深' }] },
+    { id: 'other', model: 'other-model', thinking_options: [{ value: 'low', label: '低' }, { value: 'high', label: '高' }] },
+  ] as AvailableModelItem[]
   resources.availableModelsCache.set([])
   resources.providersCache.set([])
   resources.modelsCache.set([])
@@ -282,6 +286,7 @@ async function mountHomeWithLostResponse(options: {
   return {
     store, errors, info, flush,
     listRefreshes: () => listRefreshes,
+    pickModel: (id: string) => inputProps['onUpdate:modelId'](id),
     send: (text: string) => inputProps.onSend(text),
     /** The composer updates the draft text (v-model:model-text): bumps the home revision synchronously. */
     editDraft: (text: string) => inputProps['onUpdate:modelText'](text),
@@ -407,4 +412,19 @@ test('首页成功与丢回执都只做一次共享列表刷新（命中时 1 �
       assert.equal(home.listRefreshes(), 1, (lost ? 'lost-receipt' : 'accepted') + ' path: exactly one list refresh when the first get already has the session')
     } finally { home.cleanup() }
   }
+})
+
+test('首页切换到不兼容的模型后直接发送，首条请求显式携带新模型的第一档', async () => {
+  const posts: any[] = []
+  const home = await mountHomeWithLostResponse({
+    chat: async (...args) => { posts.push(args); return { status: 'delivered' } },
+    recover: async () => null,
+  })
+  try {
+    home.pickModel('other')
+    await home.send('hello')
+    assert.equal(posts.length, 1)
+    assert.equal(posts[0][2].model_id, 'other')
+    assert.equal(posts[0][2].thinking, 'low')
+  } finally { home.cleanup() }
 })

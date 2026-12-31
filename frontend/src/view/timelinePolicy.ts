@@ -9,6 +9,7 @@ import { hasMessage, t } from "../composables/useLocale";
 import { fileEditTitle, isFileEditTool } from "../utils/fileActionView";
 import { splitPatchEntries } from "./patchEntries";
 import { runFileChangeCards } from "./runFileChanges";
+import { projectUsage, type UsageTotalsView } from "../services/timeline/usage";
 import { withToolProgress } from "./toolProgress";
 
 /** Only product card choices, wording and extra content belong here. */
@@ -66,7 +67,8 @@ export const chatViewPolicy: ChatViewPolicy = {
  * committed entries alone (tests, read-only views): the session projection always passes it, so tool progress is
  * reduced on the one exit every card fact goes through.
  */
-export function projectChat(entries: readonly ConversationEntry[], policy: ChatViewPolicy, live?: LiveDocument): TimelineNode[] {
+export function projectChat(entries: readonly ConversationEntry[], policy: ChatViewPolicy, live?: LiveDocument,
+  usageByKey?: ReadonlyMap<string, UsageTotalsView>): TimelineNode[] {
   // A multi-file patch becomes one item per file before layout, so the ordinary fold rules treat
   // its files as the separate calls they read as. Facts that belong to the whole call — the run's
   // file summary above all — still read the call as it was, once.
@@ -92,9 +94,13 @@ export function projectChat(entries: readonly ConversationEntry[], policy: ChatV
       return { ...node, cardKind: policy.cardKindOf(name, raw), ...(title ? { title } : {}),
         ...(declaredTitle !== undefined ? { declaredTitle } : {}) };
     }
-    if (node.kind === "run" && node.stopReason) {
-      const reason = node.stopReason as { kind: string; text: string };
-      return { ...node, stopReason: { ...reason, label: policy.stopReasonOf(reason.kind, reason.text) ?? reason.text } };
+    if (node.kind === "run") {
+      const reason = node.stopReason as { kind: string; text: string } | undefined;
+      const usage = usageByKey?.get(node.key) ?? projectUsage(node.usage);
+      return { ...node,
+        ...(usage ? { usage } : {}),
+        ...(reason ? { stopReason: { ...reason, label: policy.stopReasonOf(reason.kind, reason.text) ?? reason.text } } : {}),
+      };
     }
     if (node.kind === "notice" && node.transient) {
       return { ...node, title: policy.noticeTitleOf({

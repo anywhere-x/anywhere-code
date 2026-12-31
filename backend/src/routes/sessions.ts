@@ -57,6 +57,8 @@ import {
 import { resolveRequestUserId } from "../middleware/auth";
 import { sendError } from "../i18n/errors";
 import { getClient } from "../services/engine/connection";
+import { sessionMounts } from "../services/session-mounts";
+import type { SessionOverview } from "../../../contracts/session-mounts";
 import { commitEngineSessionBinding, committedNewSessionId, assertEngineConfigurationSharing, currentEngineRequest, capturedMainAgentId, toNextInputConfig } from "../services/engine/request-context";
 import { publicSessionEngineBinding } from "../db/engine-connections";
 import {
@@ -1832,6 +1834,32 @@ router.get("/context_distribution", async (req, res) => {
   } catch (err) {
     errorResponse(res, err);
   }
+});
+
+/** The drawer gets declarations and distribution from a single authorized read.
+ * No history, connection details, probe or global catalogue is needed. */
+router.get("/context_overview", async (req, res) => {
+  const sessionId = String(req.query.session_id || "");
+  if (!assertSessionOwner(req, res, sessionId)) return;
+  try {
+    const owner = resolveRequestUserId(req);
+    const agentId = resolveAgentId(req);
+    const data = await getClient(owner).context(sessionId, agentId);
+    if (!assertSessionOwner(req, res, sessionId)) return;
+    const row = readSessionRow(sessionId, owner);
+    if (!row || data.session_id !== sessionId || data.agent_id !== agentId) {
+      engineFailure("ENGINE_BINDING_MISMATCH", "Context identity mismatch", 409);
+    }
+    const status = "projection_status" in data ? data.projection_status : undefined;
+    const mounts = status === "available" && "mounts" in data ? sessionMounts(data.mounts, data.system_messages) : null;
+    const overview: SessionOverview = {
+      session_id: sessionId, agent_id: agentId, rev: data.rev, main_agent_id: row.agent_id,
+      main_agent_label: (mounts?.is_main ? mounts.agent_label : null) || readProductAgent(row.agent_id, owner)?.name || null,
+      projection_status: mounts ? "available" : status === "no_effective_config" || status === "projection_unavailable" ? status : "unsupported",
+      mounts,
+    };
+    res.set("Cache-Control", "no-store").json({ ...overview, token_distribution: data.wire?.token_distribution ?? null });
+  } catch (err) { errorResponse(res, err); }
 });
 
 router.get("/context_detail", async (req, res) => {

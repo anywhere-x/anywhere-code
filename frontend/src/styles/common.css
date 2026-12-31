@@ -13,6 +13,19 @@
   padding: 0;
 }
 
+/* Pointer actions and automatic focus (including teleported panels) should not
+   inherit native or component-level keyboard outlines. Preserve high-contrast mode. */
+@media (forced-colors: none) {
+  html:not([data-keyboard-nav]) :focus,
+  :focus:not(:focus-visible) {
+    outline: none !important;
+  }
+  html[data-keyboard-nav] :focus-visible {
+    outline: 1px solid color-mix(in srgb, var(--color-text-primary) 55%, transparent) !important;
+    outline-offset: -1px;
+  }
+}
+
 html, body, #app {
   height: 100%;
   width: 100%;

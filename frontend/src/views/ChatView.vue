@@ -141,6 +141,7 @@
             </div>
           </section>
         </template>
+        <RunStatusStrip :metrics="timelineRef?.runningMetrics" />
         <ChatInput
           ref="chatInputRef"
           v-model:model-text="inputText"
@@ -359,6 +360,8 @@
 </template>
 
 <script setup lang="ts">
+import { contextSnapshot } from "../services/timeline/usage";
+import RunStatusStrip from "../components/chat/RunStatusStrip.vue";
 /**
  * Session page (the main conversation).
  *
@@ -371,7 +374,7 @@ import { useRoute, useRouter } from "vue-router";
 import { currentEngineNavigationAttemptVersion } from "../router/engineNavigation";
 import { ElDialog, ElMessage, ElMessageBox } from "element-plus/es/components/index.mjs";
 import { useAppStore } from "../stores/app";
-import { sessions as sessionApi, type ContextWindowSnapshot, type SessionChatOverrides, type SideChatSourceAnchorDTO } from "../api";
+import { sessions as sessionApi, type SessionChatOverrides, type SideChatSourceAnchorDTO } from "../api";
 import { modelsCache, availableModelsCache, sessionsCache } from "../caches/resources";
 import { primaryProjectWorkspaceBinding, retainAvailableWorkspaces } from "../utils/workspaceBinding";
 import {
@@ -584,6 +587,7 @@ async function answerQuestion(blockId: string, content: string, outcome: "resolv
  * **shared session sync source** (the single owner of this identity's engine timeline + SSE).
  */
 type TimelineSourceRef = {
+  runningMetrics?: import("../services/timeline/usage").RunningMetrics | null;
   scrollToBottom?: () => void;
   scrollContainer?: HTMLElement | null;
   beginScrollbarScroll?: () => void;
@@ -731,15 +735,9 @@ watch(
 );
 
 /** Context-window ring: keeps the engine-known window; usage stays null when not supplied. */
-const contextWindowSnapshot = computed<ContextWindowSnapshot | null>(() => {
-  const usage = timeline.agent.value?.contextUsage;
-  if (!usage || usage.window <= 0) return null;
-  return { used: usage.used, total: usage.window, basis: usage.basis, complete: usage.complete,
-    identity: store.currentSessionId && currentAgentId.value ? {
-      sessionId: store.currentSessionId, agentId: currentAgentId.value,
-      revision: timeline.agent.value!.rev,
-    } : undefined };
-});
+const contextWindowSnapshot = computed(() =>
+  contextSnapshot(timeline.agent.value, store.currentSessionId, currentAgentId.value),
+);
 
 /** Task list: engine `AgentSnapshot.todos` (the state vocabulary matches the task panel's four states). */
 const taskList = computed<TaskItem[]>(() =>

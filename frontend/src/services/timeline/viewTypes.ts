@@ -26,6 +26,7 @@ export interface ToolSourceView {
  * `cwd` is this agent's working directory inside that space; `device`/`name` are declared by the effective config and are
  * absent when the config changed or the reference dangles — readers treat that as "unknown" and must not substitute the old config. */
 export interface WorkspaceSpace {
+  root?: string;
   id: string;
   cwd: string;
   device?: string;
@@ -42,6 +43,8 @@ export interface InheritedSubagentView {
 
 /** Agent status snapshot view (`AgentSnapshot`): run state, config echo and usage of the main conversation. */
 export interface AgentStatusView {
+  runUsage?: import("./usage").UsageTotalsView | null;
+  sessionUsage?: import("./usage").UsageTotalsView | null;
   inheritedSubagents: InheritedSubagentView[];
   /** Opaque metadata declared at session creation, independent of message metadata and config. */
   metadata: MessageMetadata | null;
@@ -60,6 +63,9 @@ export interface AgentStatusView {
   stage: { kind: "tool"; callIds: string[] } | null;
   toolSources: ToolSourceView[];
   model: { id: string | null; name: string; provider: string; thinking_level?: string } | null;
+  /** Effective facts, even while a pending configuration is previewed in the composer. */
+  appliedModel?: AgentStatusView["model"];
+  appliedPermission?: AgentPermission | null;
   permission: AgentPermission | null;
   permissionPolicy?: 'inherit' | 'custom' | null;
   /** Workspace view for configuration previews. */

@@ -71,6 +71,9 @@ export async function installObservationFixture(page, openings = []) {
       activeSubscriptions() {
         return [...channels.values()].reduce((count, subscribers) => count + subscribers.size, 0);
       },
+      live(id, data) {
+        for (const controller of channels.get(id) ?? []) controller.enqueue(frame("live", data));
+      },
       update(id, data) {
         const opening = read(id);
         const cursorSequence = Number(opening.observation_cursor.split("-").at(-1)) + 1;

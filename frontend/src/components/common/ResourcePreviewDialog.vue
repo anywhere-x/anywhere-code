@@ -2,6 +2,7 @@
   <el-dialog
     :model-value="visible"
     :title="target?.name"
+    :z-index="zIndex"
     width="var(--size-240)"
     class="settings-resource-dialog"
     append-to-body
@@ -47,6 +48,7 @@ import type { ResourcePreviewTarget } from "./resourcePreview";
 
 defineProps<{
   visible: boolean;
+  zIndex?: number;
   loading?: boolean;
   error?: string;
   target?: ResourcePreviewTarget | null;

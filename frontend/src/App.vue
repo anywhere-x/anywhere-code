@@ -13,7 +13,6 @@ import { sessionsCache, projectsCache } from "./caches/resources";
 import { selectedProjectScopeKey } from "./services/projectScope";
 import { useSessionStatus } from "./composables/useSessionStatus";
 import { refreshBrowserEnabled } from "./caches/browserSettings";
-import { refreshAiReviewModel } from "./caches/aiReviewModel";
 import { router } from "./router";
 import { applyWindowEnvToRoot, windowEnv } from "./utils/windowEnv";
 import BrowserGuestSurfaceHost from "./components/workspace/BrowserGuestSurfaceHost.vue";
@@ -43,7 +42,6 @@ watch(() => auth.user?.userId, async (userId) => {
   void Promise.all([
     sessionsCache.get(true).catch((error) => { if (error?.name !== "AbortError") console.error("加载会话失败:", error); }),
     refreshBrowserEnabled(),
-    refreshAiReviewModel(),
   ]);
 }, { immediate: true });
 

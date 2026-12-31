@@ -3,7 +3,7 @@
  * explicit AI overrides on workspace_default. Historical engine presets remain valid
  * protocol inputs and are not added back to this selectable catalogue.
  *
- * The account's AI approval model is served beside the catalogue: it is chosen in the same picker. */
+ * The model settings page uses the separate AI approval model endpoint. */
 
 import { Router, Request, Response } from "express";
 

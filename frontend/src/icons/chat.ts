@@ -13,6 +13,8 @@ export const chatIcons = {
   "close": "x",
   "loading": "loader",
   "arrow-right": "disclosure_work",
+  "open-detail": "arrow_right",
+  "context-window": "chart_pie",
   "arrow-down": "arrow_down",
   "subagent": "product_subagent",
   "user": "anywhere_user",

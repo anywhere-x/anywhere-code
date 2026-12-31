@@ -66,6 +66,7 @@
           class="sa-scroll-bottom-btn"
           @click="childTimelineRef?.scrollToBottom()"
         />
+        <RunStatusStrip :metrics="currentChildTimeline?.runningMetrics" />
         <SubagentStatusBar
           :key="JSON.stringify([sessionId, childAgentId])"
           :context-window="contextWindow"
@@ -94,6 +95,8 @@
 </template>
 
 <script setup lang="ts">
+import { contextSnapshot } from "../../services/timeline/usage";
+import RunStatusStrip from "./RunStatusStrip.vue";
 /**
  * Subagent details: header (identity + task name) + child session timeline + bottom (todo chips + status bar).
  *
@@ -112,7 +115,7 @@ import ContextPanel from "./ContextPanel.vue";
 import SubagentStatusBar from "./SubagentStatusBar.vue";
 import TaskStepList, { type TaskItem } from "./TaskStepList.vue";
 import ActiveProcessList from "./ActiveProcessList.vue";
-import type { ActiveProcessItem, ContextWindowSnapshot } from "../../api";
+import type { ActiveProcessItem } from "../../api";
 import { ACTIVE_SESSION_PROCESSES_KEY } from "./sessionProcessContext";
 import { availableModelsCache, subagentsCache } from "../../caches/resources";
 import { subagentDefinitionDisplay } from "../../utils/subagentDisplay";
@@ -181,15 +184,9 @@ const agentLabel = computed(() => agentDisplay.value.label || t("chat.subagent.g
 const agentKindClass = computed(() => `is-${props.subagent.agentKind || "custom"}`);
 
 /** Context window ring: keeps the engine-known window and a nullable usage instead of substituting zero for unknown. */
-const contextWindow = computed<ContextWindowSnapshot | null>(() => {
-  const usage = childAgent.value?.contextUsage;
-  if (!usage || usage.window <= 0) return null;
-  return { used: usage.used, total: usage.window, basis: usage.basis, complete: usage.complete,
-    identity: props.sessionId && props.childAgentId ? {
-      sessionId: props.sessionId, agentId: props.childAgentId,
-      revision: childAgent.value!.rev,
-    } : undefined };
-});
+const contextWindow = computed(() =>
+  contextSnapshot(childAgent.value, props.sessionId, props.childAgentId),
+);
 
 /** Same as the main agent: the product identity locates the catalogue entry, and the model id stays read-only text already declared by the engine. */
 const childModel = computed(() => {

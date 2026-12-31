@@ -79,7 +79,7 @@ test("模型保留原始TPS、首token、耗时和调用用量，已知零值不
   assert.equal(metrics.get("总耗时"),"1.4s");
   assert.equal(metrics.get("输入"),"2K");
   assert.equal(metrics.get("输出"),"0");
-  assert.equal(metrics.get("缓存命中"),"50%");
+  assert.equal(metrics.get("缓存命中"),"50.0%");
   assert.equal(assistantMetricGroups({role:"assistant",content:"x",throughput_tps:0})[0].items[0].value,"—");
 });
 

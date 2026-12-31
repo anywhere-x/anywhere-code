@@ -1,10 +1,7 @@
 import { hasMessage, t } from '../composables/useLocale'
 /** Selection and display over saved model names; no global model-name rules. */
 export interface ThinkingOption { value: string; label: string }
-/** Resolve a tier against the tiers a model declares. A declared tier is kept; anything else — a tier this model
- *  does not have, or any tier at all when the model declares none — resolves to no tier. No tier is picked in its
- *  place: the first tier of a model is its lowest one, and a session does not start on a tier nobody chose.
- *  The selector shows that nothing is chosen and the composer asks for one before sending. */
+/** Validate an existing binding without replacing a missing or deleted tier. */
 export function clampThinkingToOptions(
   options: ThinkingOption[],
   candidate: string,
@@ -12,6 +9,11 @@ export function clampThinkingToOptions(
   if (candidate === "") return "";
   if (options.some((option) => option.value === candidate)) return candidate;
   return "";
+}
+
+/** A new model choice keeps a compatible preference or starts at the first declared tier. */
+export function thinkingForModelPick(options: ThinkingOption[], candidate: string): string {
+  return clampThinkingToOptions(options, candidate) || options[0]?.value || "";
 }
 
 /** Translation is only a view of a declared name, never a replacement identity. */

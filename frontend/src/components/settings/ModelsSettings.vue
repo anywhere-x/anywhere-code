@@ -1,37 +1,40 @@
 <template>
   <div class="settings-section">
-    <div v-if="!providerList.length" class="empty-state">
-      <ChatIcon name="model" class="empty-icon" />
-      <p>{{ t('settings.models.emptyHint') }}</p>
-      <el-button :icon="Plus" @click="openCreateProvider">{{ t('settings.create.models') }}</el-button>
-    </div>
-    <div v-else class="model-workspace">
-      <nav class="provider-directory" :aria-label="t('settings.models.providers')">
-        <div class="directory-heading">
-          {{ t('settings.models.providers') }}<span>{{ providerList.length }}</span>
-        </div>
-        <button
-          v-for="provider in providerList"
-          :key="provider.id"
-          type="button"
-          class="provider-entry"
-          :class="{ active: selectedProviderId === provider.id }"
-          :aria-pressed="selectedProviderId === provider.id"
-          :disabled="providerImportBusy"
-          @click="selectedProviderId = provider.id"
-        >
-          <span class="provider-mark"><ChatIcon name="model" /></span>
-          <span class="provider-entry-name">{{ provider.name }}</span>
-          <span
-            class="provider-state"
-            :class="{ enabled: provider.enabled }"
-            :title="provider.enabled ? t('settings.common.enabled') : t('settings.common.disabled')"
+    <div class="model-workspace">
+      <div class="model-sidebar">
+        <nav class="provider-directory" :aria-label="t('settings.models.providers')">
+          <div class="directory-heading">
+            {{ t('settings.models.providers') }}<span>{{ providerList.length }}</span>
+          </div>
+          <button
+            v-for="provider in providerList"
+            :key="provider.id"
+            type="button"
+            class="provider-entry"
+            :class="{ active: selectedProviderId === provider.id }"
+            :aria-pressed="selectedProviderId === provider.id"
+            :disabled="providerImportBusy"
+            @click="selectedProviderId = provider.id"
           >
-            <span class="sr-only">{{ provider.enabled ? t('settings.common.enabled') : t('settings.common.disabled') }}</span>
-          </span>
-        </button>
-      </nav>
-      <section v-if="selectedProvider" class="provider-detail" :aria-label="selectedProvider.name">
+            <span class="provider-mark"><ChatIcon name="model" /></span>
+            <span class="provider-entry-name">{{ provider.name }}</span>
+            <span
+              class="provider-state"
+              :class="{ enabled: provider.enabled }"
+              :title="provider.enabled ? t('settings.common.enabled') : t('settings.common.disabled')"
+            >
+              <span class="sr-only">{{ provider.enabled ? t('settings.common.enabled') : t('settings.common.disabled') }}</span>
+            </span>
+          </button>
+        </nav>
+        <AiReviewModelSetting :models="modelList" :providers="providerList" />
+      </div>
+      <div v-if="!providerList.length" class="empty-state">
+        <ChatIcon name="model" class="empty-icon" />
+        <p>{{ t('settings.models.emptyHint') }}</p>
+        <el-button :icon="Plus" @click="openCreateProvider">{{ t('settings.create.models') }}</el-button>
+      </div>
+      <section v-else-if="selectedProvider" class="provider-detail" :aria-label="selectedProvider.name">
         <header class="provider-heading">
           <div class="provider-identity">
             <span class="provider-mark provider-mark-large"><ChatIcon name="model" /></span>
@@ -346,12 +349,14 @@ import type { ModelCatalogEntry, ModelDefinition } from '../../api'
 import {
   DEFAULT_CONTEXT_SIZE,
   MIN_CONTEXT_SIZE,
+  formatTokenCount,
   formatTokenCountInput,
   parseTokenCount,
 } from '../../utils/contextSize'
 import ChatIcon from '../chat/ChatIcon.vue'
 import CodeEditor from '../common/CodeEditor.vue'
 import ProviderModelsPanel from './ProviderModelsPanel.vue'
+import AiReviewModelSetting from './AiReviewModelSetting.vue'
 import ProviderCreateWizard from './ProviderCreateWizard.vue'
 import type { ProviderConnectionDraft, ProviderCreateWithModelsResult, ProviderModelsImportRequest, ProviderModelsImportResult } from '../../../../contracts/model-definition'
 import { useAppStore } from '../../stores/app'
@@ -787,8 +792,11 @@ async function saveModel() {
   } catch(error) { ElMessage.error(error instanceof Error ? error.message : t('settings.common.saveFailed')) }
   finally { savingModel.value = false }
 }
-function contextText(row: ModelItem) { return formatTokenCountInput(parseTokenCount(row.context_size) ?? DEFAULT_CONTEXT_SIZE) }
-function contextHover(row: ModelItem) { return `${t('settings.models.fieldContextWindow')}: ${contextText(row)}` }
+function contextText(row: ModelItem) { return formatTokenCount(parseTokenCount(row.context_size) ?? DEFAULT_CONTEXT_SIZE) }
+function contextHover(row: ModelItem) {
+  return t('settings.models.contextHover', { detail: t('settings.models.fieldContextWindow'), size: contextText(row),
+    count: parseTokenCount(row.context_size) ?? DEFAULT_CONTEXT_SIZE })
+}
 async function duplicateModel(id: string) {
   try { await modelsApi.duplicate(id); await refreshModelListsAfterWrite() }
   catch(error) { ElMessage.error(error instanceof Error ? error.message : t('settings.common.saveFailed')) }

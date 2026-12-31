@@ -109,20 +109,7 @@
       </section>
     </div>
 
-    <!-- Tool input schema details -->
-    <el-dialog
-      v-model="showSchemaDialog"
-      :title="schemaTool?.title || schemaTool?.name || $t('chat.mcp.toolDetail')"
-      width="var(--size-150)"
-      append-to-body
-      :z-index="dialogZ"
-    >
-      <div v-if="schemaTool" class="schema-dialog-body">
-        <p v-if="schemaTool.title" class="schema-tool-name mono">{{ schemaTool.name }}</p>
-        <p v-if="schemaTool.description" class="schema-desc">{{ schemaTool.description }}</p>
-        <CodeView :code="schemaJson" language="json" />
-      </div>
-    </el-dialog>
+    <ToolSchemaDialog v-if="schemaTool" :tool="schemaTool" :z-index="dialogZ" @close="schemaTool = null" />
   </div>
 </template>
 
@@ -131,6 +118,7 @@ import { displayNameOf } from "./toolcards/registry";
 import { computed, ref, watch } from "vue";
 import { CircleCheck, CircleClose, Connection, Loading, RefreshRight, Tools } from "../../icons/element";
 import { tools as toolsApi, type McpProbeResult, type McpProbeTool, type ToolItem } from "../../api";
+import ToolSchemaDialog from "./ToolSchemaDialog.vue";
 import CodeView from "../common/CodeView.vue";
 import { t } from "../../composables/useLocale";
 
@@ -225,15 +213,9 @@ async function runProbe() {
   }
 }
 
-// === Tool input schema detail popover ===
-const showSchemaDialog = ref(false);
 const schemaTool = ref<McpProbeTool | null>(null);
-const schemaJson = computed(() =>
-  schemaTool.value ? JSON.stringify(schemaTool.value.input_schema, null, 2) : "{}",
-);
 function openToolSchema(tool: McpProbeTool) {
   schemaTool.value = tool;
-  showSchemaDialog.value = true;
 }
 /**Number of tool input parameters (used for the card badge). */
 function paramCount(tool: McpProbeTool): number {
@@ -443,25 +425,6 @@ function firstLine(text: string): string {
   overflow: hidden;
 }
 
-/* Schema detail popover */
-.schema-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2-5);
-}
-.schema-tool-name {
-  margin: 0;
-  font-size: var(--font-size-caption);
-  color: var(--color-text-tertiary, #8a8f98);
-}
-.schema-desc {
-  margin: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary, #60646b);
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.5;
-}
 .mono {
   font-family: var(--font-mono, "SF Mono", Menlo, monospace);
 }

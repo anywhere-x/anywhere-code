@@ -13,7 +13,18 @@ export function useContextDistribution(
   enabled: () => boolean,
   fetcher = readDistribution,
 ) {
-  const distribution = shallowRef<ContextTokenDistribution | null>(null);
+  const { result, ...state } = useContextRead(identity, enabled, fetcher, () => t("composables.contextDistribution.readFailed"));
+  return { distribution: result, ...state };
+}
+
+/** Shared single-flight reader for the ring and the authorized overview. */
+export function useContextRead<T>(
+  identity: () => ContextDistributionIdentity | null | undefined,
+  enabled: () => boolean,
+  fetcher: (identity: ContextDistributionIdentity) => Promise<T | null>,
+  failure: () => string,
+) {
+  const result = shallowRef<T | null>(null);
   const loading = shallowRef(false);
   const error = shallowRef("");
   let disposed = false;
@@ -59,9 +70,9 @@ export function useContextDistribution(
     void (async () => {
       try {
         const next = await fetcher(snapshot);
-        if (canPublish()) distribution.value = next;
+        if (canPublish()) result.value = next;
       } catch {
-        if (canPublish()) error.value = t("composables.contextDistribution.readFailed");
+        if (canPublish()) error.value = failure();
       } finally {
         current.running = undefined;
         request.resolve();
@@ -105,7 +116,7 @@ export function useContextDistribution(
         contexts.set(key, context);
       } else context = undefined;
       if (previous) releaseIdle(previous);
-      distribution.value = null;
+      result.value = null;
       error.value = "";
       loading.value = false;
     }
@@ -129,5 +140,5 @@ export function useContextDistribution(
     loading.value = false;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
   });
-  return { distribution, loading, error, refresh };
+  return { result, loading, error, refresh };
 }

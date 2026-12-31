@@ -27,6 +27,7 @@ export interface ProbeTool {
   title: string;
   description: string;
   input_schema: Record<string, unknown>;
+  output_schema?: Record<string, unknown> | null;
 }
 
 /** Probe result: when healthy=true, tools holds the tool list (possibly empty); on failure the error code and redacted info are filled in. */
@@ -227,6 +228,7 @@ function mapTools(
     title?: string;
     description?: string;
     inputSchema?: Record<string, unknown>;
+    outputSchema?: Record<string, unknown>;
   }>,
 ): ProbeTool[] {
   return tools.map((tool) => ({
@@ -234,6 +236,7 @@ function mapTools(
     title: String(tool.title ?? tool.name ?? ""),
     description: String(tool.description ?? ""),
     input_schema: tool.inputSchema ?? { type: "object", properties: {} },
+    output_schema: tool.outputSchema ?? null,
   }));
 }
 

@@ -1,8 +1,6 @@
 /** The account's AI approval model: the model that reviews actions under the `ai_review` attitude.
  *
- * One account-level preference, chosen in the permission picker next to "AI approval". It is an account setting and
- * not a session selection: the reviewer is one judge for every session of the account, and a per-session reviewer
- * would let one session's choice silently change what approves another's actions.
+ * The model settings page chooses one reviewer across all conversations. Null follows each conversation's model.
  *
  * The thinking tier is not chosen here. The reviewer always runs on the first entry of the model's public tier list
  * (`buildReviewerModelConfig`), by product decision: one less choice, and the cheapest tier the model offers.

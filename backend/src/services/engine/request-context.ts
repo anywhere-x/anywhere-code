@@ -101,8 +101,8 @@ export function committedNewSessionId(requestId: string): string | undefined {
  *   - `source_session_id` (fork markers) names a *different* session of the same connection, so it resolves
  *     through the persisted binding directory — an id with no binding stays verbatim and the frontend
  *     truthfully reports that source as unavailable.
- * Recursion covers every plain key except `metadata`: that is product-authored opaque data the engine echoes
- * back verbatim, and it must survive the round trip unrewritten even if it happens to contain session-shaped keys.
+ * Metadata, inherited references and tool schemas are opaque declarations. Business fields named
+ * session_id or source_session_id inside a JSON Schema are not navigation targets.
  */
 type SourceSessionResolver = (engineSessionId: string) => string | null;
 function translate(value: unknown, engineId: string, productId: string, resolveSource?: SourceSessionResolver): unknown {
@@ -111,7 +111,7 @@ function translate(value: unknown, engineId: string, productId: string, resolveS
     key,
     key === "session_id" && item === engineId ? productId
       : key === "source_session_id" && typeof item === "string" && item ? resolveSource?.(item) ?? item
-      : key === "metadata" || key === "inherited_subagents" ? item
+      : key === "metadata" || key === "inherited_subagents" || key === "input_schema" || key === "output_schema" ? item
       : translate(item, engineId, productId, resolveSource),
   ]));
   return value;

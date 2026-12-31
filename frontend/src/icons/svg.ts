@@ -1,3 +1,4 @@
+import databaseBody from "../assets/icons/avatar/database.svg?raw";
 import product_full_access from "../assets/icons/ui/product-full-access.svg?raw";
 import product_compaction from "../assets/icons/ui/product-compaction.svg?raw";
 import product_send_message from "../assets/icons/ui/product-send-message.svg?raw";
@@ -140,6 +141,7 @@ import zoom_out from "../assets/icons/ui/zoom_out.svg?raw";
 const product_rules = product_rules_raw.replace('viewBox="0 0 1024 1024"', 'viewBox="96 96 832 832"');
 
 export const iconSources = {
+  database: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${databaseBody}</svg>`,
   product_full_access,
   product_compaction,
   product_send_message,
