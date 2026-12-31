@@ -111,15 +111,20 @@ export function isReverseDeviceEndpoint(value: unknown): value is string {
 }
 
 export class EngineCredentialVault {
+  /** The key file is published atomically once and never rewritten; re-reading it re-runs the Windows ACL helper synchronously on every engine request. */
+  private cachedKey: Buffer | undefined;
   constructor(private readonly db: Database.Database, private readonly dataRoot: string) {}
   private key(): Buffer {
-    return loadKey(this.dataRoot, () => Boolean(this.db.prepare(`SELECT 1 FROM engine_credential_vault
+    if (this.cachedKey) return this.cachedKey;
+    const key = loadKey(this.dataRoot, () => Boolean(this.db.prepare(`SELECT 1 FROM engine_credential_vault
       UNION ALL SELECT 1 FROM engine_local_registrations WHERE sealed_json IS NOT NULL
       UNION ALL SELECT 1 FROM engine_reverse_devices
       UNION ALL SELECT 1 FROM devices WHERE type = 'ws' AND headers <> ?
       UNION ALL SELECT 1 FROM devices WHERE type = 'http'
         AND json_extract(CASE WHEN json_valid(headers) THEN headers ELSE '{}' END, '$.purpose') = ?
       LIMIT 1`).get(NO_WS_DEVICE_TOKEN, HTTP_DEVICE_TOKEN_PURPOSE)));
+    this.cachedKey = key;
+    return key;
   }
   sealWsDeviceToken(binding: WsDeviceTokenBinding, token: string): string {
     if (!token.trim()) engineFailure("WS_DEVICE_TOKEN_REQUIRED", "A WebSocket device token is required", 400);
