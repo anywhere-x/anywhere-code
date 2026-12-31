@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 test.use({"locale":"zh-CN"});
 test("permissionPicker", async ({ page }) => {
   const origin = test.info().project.use.baseURL;
-  const calls = [], errors = [];
+  const calls = [], errors = [], reviewerWrites = [];
+  let reviewer = { model_id: null, available: [{ id: "judge-a", model: "judge-a" }, { id: "judge-b", model: "judge-b" }] };
   page.on("pageerror", error => errors.push(error.message));
   page.on("requestfailed", request => console.error("fixture request failed", request.url(), request.failure()?.errorText));
   page.on("response", response => { if (response.status() >= 400) console.error("fixture response", response.status(), response.url()); });
@@ -13,6 +14,17 @@ test("permissionPicker", async ({ page }) => {
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith("/api/")) return route.continue();
     calls.push(path);
+    if (path === "/api/permission/ai-review-model") {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        reviewerWrites.push(body);
+        if (body.model_id !== null && !reviewer.available.some(model => model.id === body.model_id)) {
+          return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Model not found", code: "MODEL_NOT_FOUND", retryable: false }) });
+        }
+        reviewer = { ...reviewer, model_id: body.model_id };
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(reviewer) });
+    }
     if (path === "/api/permission/presets") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ presets: [
       { name: "workspace_default", label: "默认权限", description: "工作区内直接执行，出界需确认", tags: ["workspace"] },
       { name: "ai_review", label: "AI审批", description: "通过 AI 自动帮你完成审批", tags: ["workspace"] },
@@ -29,6 +41,7 @@ test("permissionPicker", async ({ page }) => {
     const { default: Picker } = await import("/src/components/chat/PermissionSelect.vue");
     const { permissionForGroup, permissionSelectionId } = await import("/src/utils/permissionGroup.ts");
     (await import("/src/utils/userScope.ts")).adoptUserScope("permission-fixture");
+    await (await import("/src/caches/aiReviewModel.ts")).refreshAiReviewModel();
     const selection = ref("workspace_default"), disabled = ref(false);
     const app = createApp({ setup: () => () => h(Picker, { modelValue: selection.value, disabled: disabled.value, "onUpdate:modelValue": value => selection.value = value }) });
     app.component("el-popover", ElPopover); app.component("el-icon", ElIcon);
@@ -45,6 +58,27 @@ test("permissionPicker", async ({ page }) => {
   for (const tag of ["工作区", "可问用户", "沙箱隔离", "全盘访问", "跳过安全检查"]) {
     assert.equal(await listbox.getByText(tag, { exact: true }).count(), 0, "permission options show only their title and description");
   }
+  // The AI approval option carries the account's approval model under its description, and nothing else changed.
+  const reviewerToggle = listbox.getByRole("button", { name: "审批模型", exact: true });
+  await reviewerToggle.waitFor();
+  assert.match(await listbox.innerText(), /审批模型：跟随会话模型/);
+  assert.equal(await listbox.getByRole("listbox", { name: "审批模型", exact: true }).count(), 0, "the model list is closed until asked for");
+  // The outer listbox still offers exactly three options; the reviewer row is not a fourth permission.
+  assert.equal(await listbox.getByRole("option").count(), 3);
+  await reviewerToggle.click();
+  const reviewerList = listbox.getByRole("listbox", { name: "审批模型", exact: true });
+  await reviewerList.waitFor();
+  assert.deepEqual(await reviewerList.getByRole("option").locator("strong").allTextContents(), ["跟随会话模型", "judge-a", "judge-b"]);
+  assert.equal(await reviewerList.getByRole("option", { selected: true }).locator("strong").innerText(), "跟随会话模型");
+  // Only a model is chosen: the picker offers no thinking tier anywhere.
+  assert.equal(await reviewerList.getByText(/思考|档位|强度/).count(), 0);
+  await reviewerList.getByRole("option", { name: "judge-b", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".permission-reviewer-value")?.textContent?.trim() === "judge-b");
+  assert.deepEqual(reviewerWrites, [{ model_id: "judge-b" }]);
+  assert.equal(await reviewerList.getByRole("option", { selected: true }).locator("strong").innerText(), "judge-b");
+  assert.match(await listbox.innerText(), /审批模型：judge-b/);
+  await reviewerToggle.click();
+  await reviewerList.waitFor({ state: "hidden" });
   await listbox.getByRole("option", { name: /AI审批/ }).click();
   await listbox.waitFor({ state: "hidden" });
   const aiTrigger = page.getByRole("button", { name: "AI审批", exact: true });
@@ -111,9 +145,13 @@ test("permissionPicker", async ({ page }) => {
   const englishList = page.getByRole("listbox");
   await englishList.waitFor();
   assert.deepEqual(await englishList.getByRole("option").locator("strong").allTextContents(), ["Default permissions", "AI approval", "Full access"]);
+  assert.equal(await englishList.getByRole("button", { name: "Approval model", exact: true }).count(), 1, "only AI approval carries the model row");
+  assert.match(await englishList.innerText(), /Approval model: judge-b/);
+  // Each option keeps its description; AI approval alone adds one more line naming the approval model in force.
   assert.deepEqual(await englishList.getByRole("option").locator("small").allTextContents(), [
     "Covers all configured project or session roots on the target device. Writes outside the allowed scope require approval.",
     "AI automatically handles approvals for you",
+    "Approval model: judge-b",
     "Read, write and run across the disk. High risk.",
   ]);
   await page.evaluate(async () => (await import("/src/composables/useLocale.ts")).setLocale("zh-CN"));
@@ -128,6 +166,24 @@ test("permissionPicker", async ({ page }) => {
   await page.getByRole("button", { name: "团队中文权限", exact: true }).waitFor();
   await page.evaluate(async () => (await import("/src/composables/useLocale.ts")).setLocale("zh-CN"));
   await page.getByRole("button", { name: "团队中文权限", exact: true }).waitFor();
+  // A saved model that can no longer be selected stays visible as unavailable instead of quietly showing the default.
+  reviewer = { model_id: "judge-gone", available: reviewer.available };
+  await page.evaluate(async () => {
+    (await import("/src/caches/aiReviewModel.ts")).refreshAiReviewModel();
+    window.__permissionFixture.selection.value = "ai_review";
+  });
+  await page.getByRole("button", { name: "AI审批", exact: true }).click();
+  await listbox.waitFor();
+  assert.match(await listbox.innerText(), /审批模型：所选模型已不可用/);
+  await listbox.getByRole("button", { name: "审批模型", exact: true }).click();
+  const staleList = listbox.getByRole("listbox", { name: "审批模型", exact: true });
+  await staleList.waitFor();
+  assert.match(await staleList.innerText(), /judge-gone/);
+  assert.match(await staleList.innerText(), /已不可用/);
+  await staleList.getByRole("option", { name: "跟随会话模型" }).click();
+  await page.waitForFunction(() => document.querySelector(".permission-reviewer-value")?.textContent?.trim() === "跟随会话模型");
+  assert.deepEqual(reviewerWrites.at(-1), { model_id: null });
+  assert.match(await listbox.innerText(), /审批模型：跟随会话模型/);
   assert.ok(calls.includes("/api/permission/presets"));
   assert.ok(!calls.some(path => path.includes("accepted-rules")));
   assert.deepEqual(errors, []);

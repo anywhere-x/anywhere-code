@@ -983,6 +983,28 @@ export const settings = {
   update: (data: Record<string, unknown>) => post("/settings", data),
 };
 
+/** The account's AI approval model. `model_id: null` is the default: the session's selected model reviews.
+ *  `available` lists the models the account may choose; a saved id missing from it can no longer be used. */
+export interface AiReviewModelPreference {
+  model_id: string | null;
+  available: Array<{ id: string; model: string }>;
+}
+export const aiReviewModel = {
+  get: (signal?: AbortSignal) => get<AiReviewModelPreference>("/permission/ai-review-model", undefined, signal),
+  save: async (preference: { model_id: string | null }, signal?: AbortSignal): Promise<AiReviewModelPreference> => {
+    const response = await authedFetch(`${BASE}/permission/ai-review-model`, {
+      method: "PUT",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(preference),
+    });
+    const data = await response.json().catch(() => ({}));
+    assertResponseScope(response);
+    if (!response.ok) raiseApiError(response, data);
+    return data as AiReviewModelPreference;
+  },
+};
+
 // ===== Product-side resource management (independent CRUD for models/tools/skills) =====
 
 /** Model API protocol. */
