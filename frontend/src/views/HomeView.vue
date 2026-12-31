@@ -176,7 +176,7 @@ import { storedImagesToRequest } from "../types/userImages";
 import { sessionsCache } from "../caches/resources";
 import { refreshSessionStatus } from "../composables/useSessionStatus";
 import { imageLimitHint, usePendingUserImages } from "../composables/usePendingUserImages";
-import { annotationFromInput } from "../utils/browserAnnotations";
+import { annotationFromInput, annotationToken } from "../utils/browserAnnotations";
 import { availableModelsCache } from "../caches/resources";
 import { newSessionWorkspaceSelection } from "../utils/workspaceSelection";
 import { retainAvailableWorkspaces } from "../utils/workspaceBinding";
@@ -298,12 +298,18 @@ homeBus.on<BrowserAnnotationInput>(SESSION_BUS_EVENTS.browserAnnotationCreated, 
     annotationFromInput(payload);
     addPendingAnnotation(payload);
     added = true;
-    if (!chatInputRef.value.insertAnnotation(payload.id)) throw new Error(t("chat.annotation.missing"));
+    const token = annotationToken({ id: payload.id, descriptor: payload.descriptor, comment: payload.comment });
+    if (!chatInputRef.value.insertAnnotation(token)) throw new Error(t("chat.annotation.missing"));
     homeBus.emit(SESSION_BUS_EVENTS.browserAnnotationResult, { id: payload.id, accepted: true });
   } catch (error) {
     if (added) removePendingImage(payload.imageId);
     const message = error instanceof Error ? error.message : String(error);
     homeBus.emit(SESSION_BUS_EVENTS.browserAnnotationResult, { id: payload?.id ?? "", accepted: false, error: message });
+  }
+});
+homeBus.on<{ deviceId: string; filename: string; path: string; payload: string }>(SESSION_BUS_EVENTS.contentRefPicked, payload => {
+  if (payload?.path && payload.payload) {
+    chatInputRef.value?.insertContent(payload.deviceId, payload.filename, payload.path, payload.payload);
   }
 });
 const homeDockBrowserReady = isDesktopEnv && browserEnabled.value;

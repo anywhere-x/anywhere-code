@@ -1648,19 +1648,6 @@ if (isDesktop.value) {
       chatInputRef.value?.insertElement(payload.descriptor);
     }
   });
-  sessionBus.on<ConversationAnnotationInput>(SESSION_BUS_EVENTS.conversationAnnotationCreated, payload => {
-    let added = false;
-    try {
-      const sid = store.currentSessionId;
-      if (!sendViewAlive || !sid || !chatInputRef.value || restoringComposer) throw new Error(t("chat.annotation.missing"));
-      if (payload.target.text.length > ANNOTATION_TEXT_LIMIT) throw new Error(t("chat.annotation.tooLong", { limit: ANNOTATION_TEXT_LIMIT }));
-      const token = encodeAnnotationToken({ kind: "conversation", text: payload.target.text, comment: payload.comment, agentId: payload.target.agentId });
-      if (!chatInputRef.value.insertAnnotation(token)) throw new Error(t("chat.annotation.missing"));
-    } catch (error) {
-      void added;
-      ElMessage.error(error instanceof Error ? error.message : String(error));
-    }
-  });
   watch(inputText, (val, old) => {
     const oldElements = extractAtomicTokens(old ?? "").filter(token => token.kind === "element");
     if (!oldElements.length) return;
@@ -1676,6 +1663,17 @@ if (isDesktop.value) {
     }
   });
 }
+sessionBus.on<ConversationAnnotationInput>(SESSION_BUS_EVENTS.conversationAnnotationCreated, payload => {
+  try {
+    const sid = store.currentSessionId;
+    if (!sendViewAlive || !sid || !chatInputRef.value || restoringComposer) throw new Error(t("chat.annotation.missing"));
+    if (payload.target.text.length > ANNOTATION_TEXT_LIMIT) throw new Error(t("chat.annotation.tooLong", { limit: ANNOTATION_TEXT_LIMIT }));
+    const token = encodeAnnotationToken({ kind: "conversation", text: payload.target.text, comment: payload.comment, agentId: payload.target.agentId });
+    if (!chatInputRef.value.insertAnnotation(token)) throw new Error(t("chat.annotation.missing"));
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error));
+  }
+});
 sessionBus.on(SESSION_BUS_EVENTS.contentRefPicked, (payload: {
   deviceId: string; filename: string; path: string; payload: string;
 }) => {
