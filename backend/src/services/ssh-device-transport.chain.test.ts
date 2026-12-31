@@ -63,7 +63,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, X509Certificate } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -93,7 +93,10 @@ const hasProc = existsSync("/proc/self");
 function opensslVerifiesIp(): boolean {
   const directory = mkdtempSync(path.join(tmpdir(), "openssl-fact-"));
   try {
-    execFileSync("/usr/bin/openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+    // Test option support with a certificate that actually covers the requested IP.
+    writeFileSync(path.join(directory, "req.cnf"),
+      "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=IP:127.0.0.1\n");
+    execFileSync("/usr/bin/openssl", ["req", "-config", "req.cnf", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
       "-keyout", "k.pem", "-out", "c.pem", "-subj", "/CN=anywhere-fact", "-days", "1"], { cwd: directory, stdio: "ignore" });
     const result = spawnSync("/usr/bin/openssl", ["verify", "-CAfile", "c.pem", "-verify_ip", "127.0.0.1", "c.pem"], { cwd: directory, encoding: "utf8" });
     return result.status === 0;

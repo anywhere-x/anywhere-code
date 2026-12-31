@@ -81,5 +81,10 @@ function embeddedPid(baseUrl: string): string {
 /** The executables of the direct children of a process, as the process table names them. */
 function childrenOf(pid: number): string[] {
   const out = execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" });
-  return out.split("\n").map(line => line.trim().split(/\s+/)).filter(cols => cols.length === 3 && Number(cols[1]) === pid).map(cols => cols[2]!);
+  return out.split("\n").flatMap(line => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    if (!match || Number(match[2]) !== pid) return [];
+    // Linux comm contains only a short process name. Check the actual executable.
+    return [process.platform === "linux" ? fs.realpathSync(`/proc/${match[1]}/exe`) : match[3]!];
+  });
 }

@@ -123,11 +123,14 @@ jobs:
       - name: Build and verify Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          BUILD_RUNNER: ${{ runner.environment }}
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          . ./.github/scripts/windows-runner.ps1
           npm --prefix desktop run package:win
       - name: Build and verify Linux deb and AppImage
         if: runner.os == 'Linux'
