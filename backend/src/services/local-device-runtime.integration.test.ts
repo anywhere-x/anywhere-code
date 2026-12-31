@@ -102,14 +102,8 @@ it('queries each workspace through the Rust Local Device under the product host 
     for (let i = 0; i < changed; i++) fs.writeFileSync(path.join(workspace, `fixture-${i}.txt`), 'fixture\n');
 
     const response = await request(app).get('/api/git/status').query({ device_id: 'local', path: workspace });
-    if (process.platform === 'win32') {
-      // The Windows Local Device host policy disallows unsandboxed commands.
-      expect(response.status).toBe(403);
-      expect(response.body).toMatchObject({ code: 'PERMISSION_DENIED' });
-    } else {
-      expect(response.status).toBe(200);
-      expect(response.body).toMatchObject({ device_id: 'local', path: workspace, state: 'repo', repo_root: workspace, branch, changed });
-    }
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ device_id: 'local', path: workspace, state: 'repo', repo_root: workspace.split(path.sep).join('/'), branch, changed });
   }
 }, 30_000);
 
@@ -175,22 +169,19 @@ it('checks resolved targets inside the product scope without making a working ro
 }, 30_000);
 
 if (process.platform === 'win32') {
-  it('serves ordinary and write-restricted Windows PTYs through the trusted desktop', async () => {
+  it('serves ordinary and write-restricted Windows PTYs under the whole-host scope', async () => {
     const windowsRoot = path.parse(fixture.root).root;
     const host = { ...scope([windowsRoot], [windowsRoot]), allow_unsandboxed: true };
     const device = () => localProductDevice(fixture.root, context);
     const terminal = { cwd: fixture.root, cols: 80, rows: 24 };
     configureProductLocalRuntimeScope(host);
-    await expect((await device()).terminalOpen(undefined, terminal)).rejects.toMatchObject(denied);
-    await closeLocalTerminalRuntime();
-    configureProductLocalRuntimeScope(host, { allowWindowsDesktopTerminal: true });
     const runtime = await device();
     const opened = await runtime.terminalOpen(undefined, terminal);
     try {
       expect(opened.state).toBe('running');
       await expect(runtime.terminalStatus(opened.terminal_id)).resolves.toMatchObject({ state: 'running' });
     } finally { await runtime.terminalClose(opened.terminal_id); }
-    await expect(runtime.exec('Write-Output not-run', { apply_sandbox: false })).rejects.toMatchObject(denied);
+    await expect(runtime.exec('Write-Output not-run', { apply_sandbox: false })).resolves.toMatchObject({ exit_code: 0 });
     const ready = await runtime.localCapabilities();
     expect(ready.sandbox).toBe('none');
     const allowed = path.join(fixture.root, 'pty-allowed');
@@ -211,8 +202,17 @@ if (process.platform === 'win32') {
       expect(fs.existsSync(path.join(fixture.root, 'pty-denied.txt'))).toBe(false);
     } finally { await runtime.terminalClose(restricted.terminal_id); }
     await closeLocalTerminalRuntime();
-    configureProductLocalRuntimeScope({ ...host, deny_roots: [path.join(fixture.root, 'denied')] }, { allowWindowsDesktopTerminal: true });
+    configureProductLocalRuntimeScope({ ...host, deny_roots: [path.join(fixture.root, 'denied')] });
     await expect((await device()).terminalOpen(undefined, terminal)).rejects.toMatchObject(denied);
+  }, 30_000);
+
+  it('keeps a subdirectory scope restrictive even when unsandboxed execution is allowed', async () => {
+    const workspace = path.join(fixture.root, 'scoped-workspace');
+    fs.mkdirSync(workspace);
+    configureProductLocalRuntimeScope({ ...scope([workspace], [workspace]), allow_unsandboxed: true });
+    const device = await localProductDevice(workspace, context);
+    await expect(device.exec('Write-Output not-run', { apply_sandbox: false })).rejects.toMatchObject(denied);
+    await expect(device.terminalOpen(undefined, { cwd: workspace, cols: 80, rows: 24 })).rejects.toMatchObject(denied);
   }, 30_000);
 
   it('enforces the native Windows write sandbox through the product Local runtime', async () => {

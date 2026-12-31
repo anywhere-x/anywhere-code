@@ -175,11 +175,6 @@ if (process.env.NODE_ENV === "production") {
  */
 const dbPath = path.join(productDataRoot, "product.db");
 
-// The Windows desktop shell is the only host that injects the loopback token and starts this backend on
-// 127.0.0.1 with authentication off; its retained builtin terminal is warmed for that shape alone.
-const windowsDesktopTerminal = process.platform === "win32" && HOST_BIND === "127.0.0.1"
-  && desktopLoopbackToken !== undefined && !productConfig.auth.authEnabled;
-
 async function bootstrap(): Promise<void> {
   // Snapshot trusted installation facts before our own writes. Directory creation
   // alone is not history, and a failed first launch may already have a product DB.
@@ -224,7 +219,7 @@ async function bootstrap(): Promise<void> {
     write_roots: [localRoot],
     deny_roots: [],
     allow_unsandboxed: true,
-  }, { allowWindowsDesktopTerminal: windowsDesktopTerminal });
+  });
   // Name the local Device executable once, before any connector asks for it synchronously. A Device
   // that is missing is reported where it is used; the rest of the product does not depend on it.
   await measureStartupPhase("local_device_executable", () => preparedLocalDeviceExecutable());
@@ -330,7 +325,7 @@ bootstrap()
       console.log(`Product backend started: http://${host}:${PORT}`);
       console.log(`Database: ${dbPath}`);
       reportBackendReadiness("completed");
-      if (windowsDesktopTerminal) {
+      if (process.platform === "win32") {
         // One retained builtin controller, and never on the readiness path.
         // A real open races with this warm-up through the same binding promise.
         setTimeout(() => {

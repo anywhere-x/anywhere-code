@@ -48,7 +48,6 @@ export class LocalDeviceScope {
     private readonly roots: Record<Access, readonly string[]>,
     private readonly deniedRoots: readonly string[],
     private readonly allowUnsandboxed: boolean,
-    private readonly allowWindowsDesktopTerminal: boolean,
   ) {}
 
   static validate(scope: OwnerScope): void {
@@ -60,7 +59,7 @@ export class LocalDeviceScope {
     }
   }
 
-  static async bind(scope: OwnerScope, device: LocalDevice, allowWindowsDesktopTerminal = false): Promise<LocalDeviceScope> {
+  static async bind(scope: OwnerScope, device: LocalDevice): Promise<LocalDeviceScope> {
     const declarations = new Map<string, Promise<Awaited<ReturnType<LocalDevice['files']['stat']>>>>();
     const stat = (root: string) => {
       let lookup = declarations.get(root);
@@ -85,7 +84,7 @@ export class LocalDeviceScope {
       localDeviceFailure('INVALID_ARGUMENT', 'A denied Local Device root requires an absolute native path', 400);
     }
     return new LocalDeviceScope(new Set(scope.operations), { read, write }, [...new Set(denials.flat())],
-      scope.allow_unsandboxed, allowWindowsDesktopTerminal);
+      scope.allow_unsandboxed);
   }
 
   joinEntry(parent: string, name: string): string {
@@ -96,6 +95,21 @@ export class LocalDeviceScope {
     return this.roots[access].length > 0;
   }
 
+  /**
+   * True when `target` lies on a volume the scope authorizes in full for `access`, with no denied
+   * roots. This is the platform-neutral meaning of a full-volume scope: POSIX grants `/`, Windows
+   * grants the volume root (for example `C:\\`) for that volume only; other volumes remain outside
+   * the scope. A Windows volume root is a valid authorization root even though it can never be a
+   * sandbox write root; that limitation belongs to the sandboxed-request path, not to authorization.
+   */
+  coversHost(access: Access, target: string): boolean {
+    if (this.deniedRoots.length) return false;
+    if (!windows) return this.roots[access].includes('/');
+    const volume = path.parse(target).root;
+    return !!volume && this.roots[access].some(root => path.parse(root).root === root && contains(root, target));
+  }
+
+  /** Sandbox path expansion only: POSIX `/` leaves nothing for the sandbox to narrow. */
   isUnrestricted(access: Access): boolean {
     return !windows && this.roots[access].includes('/') && this.deniedRoots.length === 0;
   }
@@ -159,21 +173,21 @@ export class LocalDeviceScope {
     return selected;
   }
 
-  async command(device: LocalDevice, options: DeviceExecOptions = {}, use: 'exec' | 'terminal' = 'exec'): Promise<DeviceExecOptions> {
+  async command(device: LocalDevice, options: DeviceExecOptions = {}): Promise<DeviceExecOptions> {
     const policy = normalizeDevicePolicy(options);
-    if (!policy.apply_sandbox || policy.outside_sandbox) {
-      // A trusted loopback Windows desktop explicitly permits its user's
-      // native interactive terminal. A bare process is not a drive sandbox.
-      // The same exception never reaches exec, or a request for a sandbox.
-      const bareDesktopTerminal = windows && use === 'terminal' && this.allowWindowsDesktopTerminal
-        && !policy.apply_sandbox && !policy.outside_sandbox;
-      if (!this.allowUnsandboxed || this.deniedRoots.length || (!bareDesktopTerminal && !this.isUnrestricted('write'))) {
+    const unsandboxed = !policy.apply_sandbox || policy.outside_sandbox;
+    if (unsandboxed) {
+      // Unsandboxed execution is in scope only when the host scope grants the whole host
+      // (the volume holding the device root on Windows, `/` on POSIX), allows unsandboxed
+      // execution and denies nothing. Exec and terminal follow the same rule on every platform;
+      // the launch channel is not part of authorization.
+      if (!this.allowUnsandboxed || !this.coversHost('write', device.root)) {
         return localDeviceFailure('PERMISSION_DENIED', 'Unsandboxed execution is outside the Local Device host scope', 403);
       }
-      if (this.isUnrestricted('read')) return options;
     }
     const cwd = options.cwd === undefined ? device.root
       : windows ? absoluteArgument(device.root, options.cwd) : path.resolve(device.root, options.cwd);
+    if (unsandboxed && this.isUnrestricted('read')) return options;
     const approvedCwd = await this.target(device, 'read', cwd, device.root);
     if (!policy.apply_sandbox) return { ...options, cwd: approvedCwd };
     if (policy.outside_sandbox || (this.isUnrestricted('write') && !this.deniedRoots.length)) {
