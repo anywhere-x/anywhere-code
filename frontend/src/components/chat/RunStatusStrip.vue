@@ -1,14 +1,17 @@
 <template>
+  <div v-if="running" class="activity">
+    <svg class="mark" width="22" height="16" viewBox="-20 -14 40 28" fill="none" aria-hidden="true">
+      <g stroke="currentColor" stroke-linejoin="miter" stroke-miterlimit="3" stroke-width="3.25">
+        <path ref="stroke" d="M-10 10L0 -9L10 10" />
+        <path ref="cross" d="M-7 4H7" />
+        <path ref="tips" fill="currentColor" stroke="none" />
+      </g>
+    </svg>
+    <span class="motto" v-scan="true">{{ $t("home.brandSubtitle") }}</span>
+  </div>
+  <slot />
   <div class="run-status-strip" role="group" :aria-label="$t('chat.usage.status')">
-    <div class="runline">
-      <svg class="mark" width="22" height="16" viewBox="-20 -14 40 28" fill="none" aria-hidden="true">
-        <g stroke="currentColor" stroke-linejoin="miter" stroke-miterlimit="3" stroke-width="3.25">
-          <path ref="stroke" d="M-10 10L0 -9L10 10" />
-          <path ref="cross" d="M-7 4H7" />
-          <path ref="tips" fill="currentColor" stroke="none" />
-        </g>
-      </svg>
-      <span class="motto" v-scan="running">{{ $t("home.brandSubtitle") }}</span>
+    <div class="metrics">
       <span class="stat cache" role="group" :aria-label="$t('chat.usage.sessionCache')">
         <svg viewBox="0 0 24 24" aria-hidden="true" v-html="database" />
         <span class="caption">{{ $t('chat.context.metric.cacheHit') }}</span>
@@ -36,12 +39,8 @@ const stroke = ref<SVGPathElement>();
 const cross = ref<SVGPathElement>();
 const tips = ref<SVGPathElement>();
 
-watch([running, stroke, cross, tips], ([active, body, bar, ends], _, onCleanup) => {
+watch([stroke, cross, tips], ([body, bar, ends], _, onCleanup) => {
   if (!body || !bar || !ends) return;
-  if (!active) {
-    drawMark(2, body, bar, ends);
-    return;
-  }
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let frame = 0;
   const start = performance.now();
@@ -64,29 +63,37 @@ watch([running, stroke, cross, tips], ([active, body, bar, ends], _, onCleanup) 
 </script>
 
 <style scoped>
-.run-status-strip { container-type: inline-size; width: 100%; max-width: var(--composer-max); margin-inline: auto; }
-.runline, .stat { display: flex; align-items: center; }
-.runline {
-  color: var(--color-text-secondary);
-  padding: 0 var(--space-5) var(--space-2-5);
+.activity, .run-status-strip {
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--run-strip-max, var(--composer-max));
+  margin-inline: auto;
+}
+.activity, .metrics, .stat { display: flex; align-items: center; white-space: nowrap; }
+.activity {
   gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  color: var(--color-text-secondary);
   font-size: 13px;
+}
+.mark { flex: none; margin-left: var(--space-4); }
+.motto { margin-right: var(--space-5); letter-spacing: .025em; overflow: hidden; text-overflow: ellipsis; }
+.metrics {
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-5);
+  padding-left: var(--space-4);
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-.mark, .stat { flex: none; }
-.motto { letter-spacing: .025em; overflow: hidden; text-overflow: ellipsis; }
-.stat { gap: 5px; font-size: 12px; color: var(--color-text-tertiary); }
-.stat svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; fill: none; }
-.cache { margin-left: auto; }
-/* The speed group grows as needed. Spare space goes between groups, never inside an icon/value pair. */
-.speed { gap: 4px; justify-content: flex-end; min-inline-size: calc(22px + 5.5em); }
-.value { font-size: 13px; color: var(--color-text-secondary); }
-@container (max-width: 400px) {
+.stat { gap: var(--space-1); }
+.stat svg { width: 11px; height: 11px; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+@container (max-width: 280px) {
+  .mark { margin-left: var(--space-2); }
   .caption { display: none; }
-  .runline { padding-inline: var(--space-2-5); gap: 5px; }
-}
-@container (max-width: 300px) {
-  .runline, .stat, .value { font-size: 11px; gap: 3px; }
+  .metrics { padding-inline: var(--space-2); gap: var(--space-1); }
 }
 </style>

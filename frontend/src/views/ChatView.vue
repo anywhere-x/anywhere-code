@@ -141,47 +141,48 @@
             </div>
           </section>
         </template>
-        <RunStatusStrip :metrics="timelineRef?.runningMetrics" />
-        <ChatInput
-          ref="chatInputRef"
-          v-model:model-text="inputText"
-          :images="pendingImagePreviews"
-          :annotation-images="pendingImages"
-          :show-debug="true"
-          :show-attach="true"
-          :show-permission-select="true"
-          :show-model-select="true"
-          :show-thinking-select="true"
-          :models="modelList"
-          :selected-model-id="selectedModelId"
-          :running="agentStatus === 'running'"
-          :disabled="false"
-          :context-window="contextWindowSnapshot"
-          :permission-mode="permissionMode"
-          :thinking-mode="thinkingMode"
-          :thinking-options="thinkingOptions"
-          :thinking-ghost="thinkingGhost"
-          :current-workspace="store.currentWorkspace"
-          :current-device-id="store.currentDeviceId ?? undefined"
-          :current-session-id="store.currentSessionId ?? undefined"
-          :clear-on-send="false"
-          :send-on-enter="handleSend"
-          :placeholder="t('chat.input.placeholder')"
-          :draft-tabs="composerDraftTabs"
-          :active-draft-id="composerActiveDraftId"
-          @send="handleSend"
-          @open-debug="contextPanelOpen = true"
-          @interrupt="handleInterrupt"
-          @attach="onAttach"
-          @paste-images="onPasteImages"
-          @remove-image="removePendingImage"
-          @select-draft="selectComposerDraft"
-          @close-draft="closeComposerDraft"
-          @new-draft="newComposerDraft"
-          @update:permission="onPermissionChange"
-          @update:thinking="onThinkingChange"
-          @update:model-id="onModelSwitch"
-        />
+        <RunStatusStrip :metrics="timelineRef?.runningMetrics">
+          <ChatInput
+            ref="chatInputRef"
+            v-model:model-text="inputText"
+            :images="pendingImagePreviews"
+            :annotation-images="pendingImages"
+            :show-debug="true"
+            :show-attach="true"
+            :show-permission-select="true"
+            :show-model-select="true"
+            :show-thinking-select="true"
+            :models="modelList"
+            :selected-model-id="selectedModelId"
+            :running="agentStatus === 'running'"
+            :disabled="false"
+            :context-window="contextWindowSnapshot"
+            :permission-mode="permissionMode"
+            :thinking-mode="thinkingMode"
+            :thinking-options="thinkingOptions"
+            :thinking-ghost="thinkingGhost"
+            :current-workspace="store.currentWorkspace"
+            :current-device-id="store.currentDeviceId ?? undefined"
+            :current-session-id="store.currentSessionId ?? undefined"
+            :clear-on-send="false"
+            :send-on-enter="handleSend"
+            :placeholder="t('chat.input.placeholder')"
+            :draft-tabs="composerDraftTabs"
+            :active-draft-id="composerActiveDraftId"
+            @send="handleSend"
+            @open-debug="contextPanelOpen = true"
+            @interrupt="handleInterrupt"
+            @attach="onAttach"
+            @paste-images="onPasteImages"
+            @remove-image="removePendingImage"
+            @select-draft="selectComposerDraft"
+            @close-draft="closeComposerDraft"
+            @new-draft="newComposerDraft"
+            @update:permission="onPermissionChange"
+            @update:thinking="onThinkingChange"
+            @update:model-id="onModelSwitch"
+          />
+        </RunStatusStrip>
         <ElDialog
           v-model="showFilePicker"
           :title="t('chat.deviceBar.chooseFile')"
@@ -2548,7 +2549,7 @@ onMounted(async () => {
   max-height: 60%;
   isolation: isolate;
   width: 100%;
-  padding: var(--space-3) var(--space-5) var(--space-1-5) 36px;
+  padding: var(--space-3) var(--space-5) 0 36px;
   box-sizing: border-box;
   background: var(--color-bg-primary);
 }

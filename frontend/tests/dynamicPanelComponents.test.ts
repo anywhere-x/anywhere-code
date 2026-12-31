@@ -452,7 +452,7 @@ function subagentComponents() {
   const detail = compile("../src/components/chat/SubagentDetailPanel.vue", {
     "../../services/timeline/usage": { contextSnapshot },
     "./RunStatusStrip.vue": Vue.defineComponent({
-      props: ["metrics"], setup: props => () => Vue.h("span", { "data-metrics": props.metrics }),
+      props: ["metrics"], setup: (props, { slots }) => () => [slots.default?.(), Vue.h("span", { "data-metrics": props.metrics })],
     }), "./ChatSkeletonTimeline.vue": timeline, "../common/AgentAvatar.vue": avatar, "./SubagentStatusBar.vue": statusBar,
     "./ChatIcon.vue": empty, "./ScrollToBottomButton.vue": empty, "./ContextPanel.vue": empty,
     "./TaskStepList.vue": empty, "./ActiveProcessList.vue": empty,

@@ -66,19 +66,20 @@
           class="sa-scroll-bottom-btn"
           @click="childTimelineRef?.scrollToBottom()"
         />
-        <RunStatusStrip :metrics="currentChildTimeline?.runningMetrics" />
-        <SubagentStatusBar
-          :key="JSON.stringify([sessionId, childAgentId])"
-          :context-window="contextWindow"
-          :model-name="modelName"
-          :thinking-label="thinkingLabel"
-          :permission="permission"
-          :permission-policy="childAgent?.permissionPolicy ?? null"
-          :stoppable="childStoppable"
-          :stop-pending="stopPending"
-          @open-debug="contextOpen = true"
-          @stop="requestStop"
-        />
+        <RunStatusStrip :metrics="currentChildTimeline?.runningMetrics">
+          <SubagentStatusBar
+            :key="JSON.stringify([sessionId, childAgentId])"
+            :context-window="contextWindow"
+            :model-name="modelName"
+            :thinking-label="thinkingLabel"
+            :permission="permission"
+            :permission-policy="childAgent?.permissionPolicy ?? null"
+            :stoppable="childStoppable"
+            :stop-pending="stopPending"
+            @open-debug="contextOpen = true"
+            @stop="requestStop"
+          />
+        </RunStatusStrip>
       </div>
     </div>
     <ContextPanel
@@ -271,7 +272,7 @@ function requestStop(): void {
 }
 /* body is a flex column container: the skeleton timeline's root fills it and takes over scrolling.
    body itself must not use overflow-y:auto — that would create double scrolling with the timeline. */
-.sa-detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) var(--space-3) var(--space-1-5); }
+.sa-detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) var(--space-3) 0; }
 /* The nested skeleton timeline's flex:1 takes effect inside body and drives its internal follow-scrolling. */
 .sa-detail-body :deep(> .timeline-shell > .skeleton-timeline) {
   flex: 1;
@@ -289,7 +290,7 @@ function requestStop(): void {
   max-height: 45%;
   overflow-y: auto;
 }
-.sa-detail-status-footer { position: relative; min-width: 0; max-height: none; overflow: visible; }
+.sa-detail-status-footer { gap: 0; --run-strip-max: var(--size-215); position: relative; min-width: 0; max-height: none; overflow: visible; }
 .sa-scroll-bottom-btn { bottom: calc(100% + var(--space-3)); z-index: 2; }
 /* Use the same centered width as the status bar, including in wide detail panels. */
 .sa-detail-footer-chips {

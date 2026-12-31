@@ -321,7 +321,7 @@ npm --prefix frontend run test:browser -- tests/browserAnnotations.spec.mjs test
 
 `browserAnnotations` 只使用合成截图与 API，验证真实输入框 Tag、评论／框选图 hover、关联图不重复进 gallery、编辑恢复、删除和缺图拒发。`browserAnnotationImage` 覆盖右侧评论组件的高 DPI Canvas 画框。
 
-浏览器测试 `npm --prefix frontend run test:browser -- tests/runUsage.spec.mjs` 检查输入框上方的常驻状态条在两轮之间保留当前代理的会话累计缓存命中率和最近一次调用速度。测试还覆盖实时速度更新、完成、打断或报错后最右侧按钮的本轮用量卡片，以及上下文窗口浮层中的独立会话累计值。
+浏览器测试 `npm --prefix frontend run test:browser -- tests/runUsage.spec.mjs` 检查输入框上方仅在运行时显示动画和文案，下方的小号指标在两轮之间保留当前代理的会话累计缓存命中率和最近一次调用速度。测试还覆盖实时速度更新、完成、打断或报错后最右侧按钮的本轮用量卡片，以及上下文窗口浮层中的独立会话累计值。
 
 同一测试打开总览，核对代理身份、工作区清单、权限策略表、MCP 传输类型和状态、输入与输出 Schema，以及只读技能预览。真实引擎测试 `sessions.subagent-product-path.engine.test.ts` 将子代理清单与实际模型请求对照，并检查产品专用工具只挂载到主代理。
 

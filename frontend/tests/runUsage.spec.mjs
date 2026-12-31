@@ -74,13 +74,17 @@ for (const outcome of ["completed", "interrupted", "failed"]) {
     }, { id, agent_id });
     await expect(bar).toContainText("20 Tok/s");
     await expect(hitRate).toContainText("50.0%");
-    await expect(bar.getByText("心之所向，无远弗届")).toBeVisible();
+    const motto = page.getByText("心之所向，无远弗届", { exact: true });
+    await expect(motto).toBeVisible();
     await expect(more).toHaveCount(0);
     const composer = page.locator('.cm-content[contenteditable="true"]').first();
     const [barBox, composerBox] = await Promise.all([bar.boundingBox(), composer.boundingBox()]);
-    expect(barBox.y + barBox.height).toBeLessThan(composerBox.y);
+    const mottoBox = await motto.boundingBox();
+    expect(mottoBox.y + mottoBox.height).toBeLessThan(composerBox.y);
+    expect(barBox.y).toBeGreaterThan(composerBox.y + composerBox.height);
+    expect(await hitRate.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeLessThan(13);
     if (outcome === "completed") {
-      await bar.screenshot({ animations: "disabled", path: test.info().outputPath("running.png") });
+      await page.screenshot({ animations: "disabled", path: test.info().outputPath("running.png") });
     }
     const finished = observationOpening(id, agent_id, { agent: { ...agent, run_usage: null, last_call: { first_token_ms: 4900, duration_ms: 5000, completion_tokens: 100, tokens_per_s: 20 }, rev: 2 } });
     const terminal = { ...run, outcome, usage, rev: 3, ended_at: run.started_at + 1,
@@ -92,7 +96,8 @@ for (const outcome of ["completed", "interrupted", "failed"]) {
     await expect(bar).not.toContainText("上次");
     await expect(bar.getByRole("group", { name: "每秒生成的 token 数" })).toContainText("20 Tok/s");
     await expect(hitRate).toContainText("50.0%");
-    await expect(bar.getByText("心之所向，无远弗届")).toBeVisible();
+    await expect(motto).toHaveCount(0);
+    expect((await bar.boundingBox()).y).toBe(barBox.y);
     await expect(more).toBeVisible();
     await expect(more).not.toHaveAttribute("title");
     await expect(card).toHaveCount(0);
@@ -210,14 +215,12 @@ test("idle strip starts empty and keeps the previous call through the next run",
   const cache = strip.getByRole("group", { name: "本会话累计缓存命中率" });
   await expect(cache).toContainText("—");
   await expect(strip).toContainText("— Tok/s");
+  await expect(page.getByText("心之所向，无远弗届", { exact: true })).toHaveCount(0);
   const update = fields => page.evaluate(({ id, fields }) => window.__observationFixture.agent(id, fields), { id, fields });
   const speed = strip.getByRole("group", { name: "每秒生成的 token 数" });
-  const positions = () => Promise.all([cache, speed, speed.getByText("Tok/s", { exact: true })].map(async locator => {
-    const { x, width } = await locator.boundingBox();
-    return x + width;
-  }));
+  const left = async () => (await cache.boundingBox()).x;
   await page.evaluate(() => document.fonts.ready);
-  const initial = await positions();
+  const initial = await left();
   await update({
     status: "idle", last_call: { tokens_per_s: 32.1 },
     session_usage: { prompt_tokens: 200, completion_tokens: 10, cached_tokens: 100, cache_hit_rate: 0.5 },
@@ -233,14 +236,18 @@ test("idle strip starts empty and keeps the previous call through the next run",
   });
   await expect(cache).toContainText("60.0%");
   await expect(strip).toContainText("49 Tok/s");
-  expect(await positions()).toEqual(initial);
+  expect(await left()).toEqual(initial);
   for (const width of [1100, 410]) {
     await page.setViewportSize({ width, height: 740 });
     // Finish responsive layout transitions before measuring the numeric updates.
     await strip.screenshot({ animations: "disabled" });
-    const before = await positions();
+    const before = await left();
     const bounds = await strip.boundingBox();
+    expect(bounds.height).toBeLessThanOrEqual(21);
+    expect((await cache.boundingBox()).x - bounds.x).toBeLessThanOrEqual(21);
+    expect(await cache.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(10);
     if (width === 410) expect(bounds.width).toBeLessThanOrEqual(400);
+    let compact;
     for (const [rate, hits, label, value] of [
       [1.1, 0, "0.0%", "1"],
       [999.9, 1000, "100.0%", "1K"],
@@ -255,7 +262,17 @@ test("idle strip starts empty and keeps the previous call through the next run",
       });
       await expect(cache).toContainText(label);
       await expect(speed).toContainText(value + " Tok/s");
-      expect(await positions()).toEqual(before);
+      expect(await left()).toEqual(before);
+      const [cacheBox, speedBox, numberBox] = await Promise.all([
+        cache.boundingBox(), speed.boundingBox(), speed.getByText(value, { exact: true }).boundingBox(),
+      ]);
+      expect(speedBox.x - cacheBox.x - cacheBox.width).toBeCloseTo(12);
+      expect(numberBox.x - speedBox.x).toBeCloseTo(15);
+      if (value === "1") compact = { cache: cacheBox.width, speed: speedBox.width };
+      if (value === "1K") {
+        expect(cacheBox.width).toBeGreaterThan(compact.cache);
+        expect(speedBox.width).toBeGreaterThan(compact.speed);
+      }
       if (rate === 144.7) {
         await strip.screenshot({ animations: "disabled", path: test.info().outputPath("strip-" + width + ".png") });
       }
@@ -264,6 +281,29 @@ test("idle strip starts empty and keeps the previous call through the next run",
       }
     }
   }
+  expect(errors).toEqual([]);
+  await closeFixturePage(page);
+});
+
+test("main and side chat align their compact metrics below the composer", async ({ page }) => {
+  await page.setViewportSize({ width: 1460, height: 740 });
+  const id = "aligned-composers", agent_id = "agent_default@fixture-current-account";
+  const session = { id, agent_id, title: id, group_name: null, project_path: null, pinned: 0, archived: 0, created_at: "", updated_at: "" };
+  const agent = { last_call: { tokens_per_s: 85 }, session_usage: { prompt_tokens: 1000, completion_tokens: 12, cached_tokens: 834, cache_hit_rate: 0.834 } };
+  const errors = await openChat(page, test.info().project.use.baseURL, [session], observationOpening(id, agent_id, { agent }));
+  const toggle = page.getByRole("button", { name: /^(展开侧栏|收起侧栏)$/ });
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  const side = page.getByRole("button", { name: "侧聊", exact: true });
+  if (!await side.isVisible()) await page.getByRole("button", { name: "新建标签页", exact: true }).click();
+  await side.click();
+  const groups = page.getByRole("group", { name: "运行状态" });
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toContainText("85 Tok/s");
+  await expect(groups.last()).toContainText("— Tok/s");
+  await page.screenshot({ animations: "disabled", path: test.info().outputPath("main-side.png") });
+  const [mainBar, sideBar] = await Promise.all([groups.first().boundingBox(), groups.last().boundingBox()]);
+  expect(Math.abs(mainBar.y - sideBar.y)).toBeLessThanOrEqual(1);
+  expect(mainBar.height).toBe(sideBar.height);
   expect(errors).toEqual([]);
   await closeFixturePage(page);
 });

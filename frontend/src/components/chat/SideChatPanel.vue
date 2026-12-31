@@ -78,48 +78,49 @@
             </template>
           </div>
         </template>
-        <RunStatusStrip :metrics="timelineRef?.runningMetrics" />
-        <ChatInput
-          ref="inputRef"
-          v-model:model-text="inputText"
-          :images="imagePreviews"
-          :annotation-images="pendingImages.images.value"
-          :show-debug="true"
-          :context-window="contextWindowSnapshot"
-          :clear-on-send="false"
-          :send-on-enter="send"
-          :send-scope="instanceId"
-          :disabled="composerDisabled"
-          :running="agent?.status === 'running'"
-          :show-attach="true"
-          :show-model-select="true"
-          :show-thinking-select="true"
-          :show-permission-select="true"
-          :models="availableModelsCache.items.value"
-          :selected-model-id="selectedModelId"
-          :thinking-mode="thinkingMode"
-          :thinking-options="thinkingOptions"
-          :permission-mode="permissionMode"
-          :current-workspace="workspace?.path || ''"
-          :current-device-id="workspace?.deviceId || ''"
-          :current-session-id="binding?.sessionId"
-          :draft-tabs="composerDrafts.tabs.value"
-          :active-draft-id="composerDrafts.activeId.value"
-          :draft-id-prefix="`side-chat-${instanceId}`"
-          :placeholder="t('chat.sideChat.placeholder')"
-          @select-draft="selectComposerDraft"
-          @close-draft="closeComposerDraft"
-          @new-draft="newComposerDraft"
-          @send="send"
-          @open-debug="contextOpen = true"
-          @interrupt="interrupt"
-          @attach="imagePicker?.click()"
-          @paste-images="addImages"
-          @remove-image="pendingImages.remove"
-          @update:model-id="selectModel"
-          @update:thinking="selectThinking"
-          @update:permission="selectPermission"
-        />
+        <RunStatusStrip :metrics="timelineRef?.runningMetrics">
+          <ChatInput
+            ref="inputRef"
+            v-model:model-text="inputText"
+            :images="imagePreviews"
+            :annotation-images="pendingImages.images.value"
+            :show-debug="true"
+            :context-window="contextWindowSnapshot"
+            :clear-on-send="false"
+            :send-on-enter="send"
+            :send-scope="instanceId"
+            :disabled="composerDisabled"
+            :running="agent?.status === 'running'"
+            :show-attach="true"
+            :show-model-select="true"
+            :show-thinking-select="true"
+            :show-permission-select="true"
+            :models="availableModelsCache.items.value"
+            :selected-model-id="selectedModelId"
+            :thinking-mode="thinkingMode"
+            :thinking-options="thinkingOptions"
+            :permission-mode="permissionMode"
+            :current-workspace="workspace?.path || ''"
+            :current-device-id="workspace?.deviceId || ''"
+            :current-session-id="binding?.sessionId"
+            :draft-tabs="composerDrafts.tabs.value"
+            :active-draft-id="composerDrafts.activeId.value"
+            :draft-id-prefix="`side-chat-${instanceId}`"
+            :placeholder="t('chat.sideChat.placeholder')"
+            @select-draft="selectComposerDraft"
+            @close-draft="closeComposerDraft"
+            @new-draft="newComposerDraft"
+            @send="send"
+            @open-debug="contextOpen = true"
+            @interrupt="interrupt"
+            @attach="imagePicker?.click()"
+            @paste-images="addImages"
+            @remove-image="pendingImages.remove"
+            @update:model-id="selectModel"
+            @update:thinking="selectThinking"
+            @update:permission="selectPermission"
+          />
+        </RunStatusStrip>
         <input ref="imagePicker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden @change="pickImages" />
       </div>
     </div>
@@ -760,7 +761,7 @@ defineExpose({ beforeClose });
 .side-chat-welcome { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-height: 0; padding: var(--space-6); text-align: center; color: var(--color-text-secondary); }
 .side-chat-welcome strong { font-size: var(--font-size-md); color: var(--color-text-primary); }
 .side-chat-welcome p { max-width: 30em; margin: var(--space-2) 0 0; line-height: 1.6; font-size: var(--font-size-sm); }
-.side-chat-input { position: relative; flex-shrink: 0; padding: var(--space-3) var(--space-5) var(--space-3); }
+.side-chat-input { position: relative; flex-shrink: 0; padding: var(--space-3) var(--space-5) 0; }
 /* Same 12px gap above the composer area's top edge as the main chat and the subagent detail. */
 .side-chat-input > :deep(.scroll-bottom-btn) { bottom: calc(100% + var(--space-3)); }
 .side-chat-notice { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }

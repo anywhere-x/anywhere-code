@@ -233,7 +233,7 @@ async function mount(options: {
     "./activeSubagentProjection": active, "./dispatchCardView": facts,
     "../../services/timeline/usage": { contextSnapshot },
     "./RunStatusStrip.vue": Vue.defineComponent({
-      props: ["metrics"], setup: props => () => Vue.h("span", { "data-metrics": props.metrics }),
+      props: ["metrics"], setup: (props, { slots }) => () => [slots.default?.(), Vue.h("span", { "data-metrics": props.metrics })],
     }), "./ChatIcon.vue": stub, "./ChatInput.vue": inputComponent, "./ChatSkeletonTimeline.vue": timeline,
     "./ContextPanel.vue": stub,
     "./DeviceWorkspaceBar.vue": retiredEntry("切换当前目录"), "./WorkspaceGitBadge.vue": retiredEntry("Git"),
