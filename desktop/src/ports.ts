@@ -4,9 +4,9 @@ export async function isPortFree(port: number): Promise<boolean> {
   // Dual probe (127.0.0.1 + any): the orchestrated backend binds 127, but the port may
   // also be held by another process bound to any (e.g. a dev backend on ::) — either bind
   // failing counts as in use, so an address-family mismatch cannot cause a misjudgement.
-  return Promise.all([tryBind(port, "127.0.0.1"), tryBind(port)]).then(
-    ([loopback, anyAddr]) => loopback && anyAddr,
-  );
+  // Close the first listener before probing the wildcard address. On Linux a
+  // dual-stack wildcard socket would otherwise collide with our own probe.
+  return (await tryBind(port, "127.0.0.1")) && (await tryBind(port));
 }
 
 /** Random high free port for the managed engine and product backend.

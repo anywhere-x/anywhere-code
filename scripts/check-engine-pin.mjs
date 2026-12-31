@@ -36,6 +36,19 @@ for (const dir of packages) {
       const where = `${dir}: ${name}`;
       if (!/^\d+\.\d+\.\d+$/.test(spec)) failures.push(`${where} must pin an exact version (found ${JSON.stringify(spec)})`);
       if (!entry) { failures.push(`${where} is not in ${dir}/package-lock.json`); continue; }
+      if (name === "@anywhere-x/engine" || name === "@anywhere-x/device") {
+        for (const os of ["darwin", "linux", "win32"]) {
+          for (const cpu of ["arm64", "x64"]) {
+            const platform = `${name}-${os}-${cpu}`;
+            const native = lock.packages["node_modules/" + platform];
+            if (entry.optionalDependencies?.[platform] !== spec || native?.version !== spec ||
+                native.os?.[0] !== os || native.cpu?.[0] !== cpu || native.link ||
+                !/^https:\/\//.test(native.resolved ?? "") || !native.integrity?.startsWith("sha512-")) {
+              failures.push(`${dir}: missing or inconsistent platform lock for ${platform}@${spec}`);
+            }
+          }
+        }
+      }
       if (entry.link) failures.push(`${where} is a link in the lock file; it must come from the registry`);
       if (entry.version !== spec) failures.push(`${where} is locked at ${entry.version} but package.json declares ${spec}`);
       if (!/^https?:\/\//.test(entry.resolved ?? "")) failures.push(`${where} must be resolved from an http(s) registry (found ${JSON.stringify(entry.resolved)})`);

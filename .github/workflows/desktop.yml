@@ -52,12 +52,36 @@ jobs:
             expectedProtocol: (await readEngineSource(process.cwd())).protocol,
           });
           JS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ssh-device
           path: release/rust-device-runtime/
           if-no-files-found: error
           retention-days: 7
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install locked dependencies
+        run: |
+          for project in backend frontend desktop; do
+            npm ci --prefix "$project" --no-audit --no-fund
+          done
+      - name: Build, lint and test the product
+        run: |
+          npm run check:i18n
+          for project in backend frontend desktop; do
+            npm --prefix "$project" run build
+            if [[ "$project" != desktop ]]; then npm --prefix "$project" run lint; fi
+            npm --prefix "$project" test
+          done
 
   package:
     needs: prepare
@@ -83,7 +107,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           architecture: ${{ matrix.arch }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ssh-device
           path: release/rust-device-runtime
@@ -119,7 +143,7 @@ jobs:
             windows) cp release/win-*/Anywhere-*-Setup.exe installers/ ;;
             linux) cp release/Anywhere-*/Anywhere-*.{deb,AppImage} installers/ ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.target }}-${{ matrix.arch }}
           path: installers/
@@ -128,14 +152,14 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: package
+    needs: [test, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: installers-*
           merge-multiple: true
@@ -149,7 +173,7 @@ jobs:
           for file in "${expected[@]}"; do test -s "$file"; done
           sha256sum "${expected[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: checksums
           path: installers/SHA256SUMS.txt
@@ -163,12 +187,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: installers-*
           merge-multiple: true
           path: installers
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: checksums
           path: installers
