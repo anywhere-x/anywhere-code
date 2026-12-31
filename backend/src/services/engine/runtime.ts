@@ -66,8 +66,8 @@ export interface EmbeddedEngineStart {
 
 export async function startEmbeddedEngine(start: EmbeddedEngineStart): Promise<string> {
   const { profile, onAddress } = start;
-  if (engine) return engine.baseUrl;
   if (replacement) return replacement;
+  if (engine) return engine.baseUrl;
   // A start from stopped is a new life, not the next attempt of an old fault: the count of restarts
   // begins again, so that what /api/health reports is about the engine that is running now.
   if (status.state === "stopped") { status.state = "starting"; status.restarts = 0; }
@@ -101,7 +101,6 @@ async function startAndSupervise(launch: EngineLaunch): Promise<string> {
   const started = await launchEngine(launch);
   const own = ++generation;
   engine = started;
-  status.state = "healthy";
   console.log(`[engine-runtime] engine started: ${started.baseUrl} (pid: ${started.pid}; data: ${launch.dataDir})`);
   // The engine picks a free port each time, so a replacement is reached at a new address. The
   // product's own record of the engine is settled before the engine is called healthy: a caller
@@ -124,6 +123,8 @@ async function startAndSupervise(launch: EngineLaunch): Promise<string> {
     if (generation === own) generation = own - 1;
     throw error;
   }
+  if (generation !== own) throw new Error("The engine was stopped while its address was being registered");
+  status.state = "healthy";
   // The engine may have exited between its readiness line and now: observe reports that at once,
   // and it is then the one that says the engine is degraded.
   observe(started, own, () => startAndSupervise(launch));

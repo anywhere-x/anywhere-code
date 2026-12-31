@@ -5,6 +5,7 @@ test.use({"locale":"zh-CN"});
 test("permissionPicker", async ({ page }) => {
   const origin = test.info().project.use.baseURL;
   const calls = [], errors = [], reviewerWrites = [];
+  let failNextReviewerRead = false;
   let reviewer = { model_id: null, available: [{ id: "judge-a", model: "judge-a" }, { id: "judge-b", model: "judge-b" }] };
   page.on("pageerror", error => errors.push(error.message));
   page.on("requestfailed", request => console.error("fixture request failed", request.url(), request.failure()?.errorText));
@@ -15,6 +16,10 @@ test("permissionPicker", async ({ page }) => {
     if (!path.startsWith("/api/")) return route.continue();
     calls.push(path);
     if (path === "/api/permission/ai-review-model") {
+      if (route.request().method() === "GET" && failNextReviewerRead) {
+        failNextReviewerRead = false;
+        return route.fulfill({ status: 503, json: { error: "Unavailable", code: "INTERNAL_ERROR" } });
+      }
       if (route.request().method() === "PUT") {
         const body = route.request().postDataJSON();
         reviewerWrites.push(body);
@@ -169,7 +174,7 @@ test("permissionPicker", async ({ page }) => {
   // A saved model that can no longer be selected stays visible as unavailable instead of quietly showing the default.
   reviewer = { model_id: "judge-gone", available: reviewer.available };
   await page.evaluate(async () => {
-    (await import("/src/caches/aiReviewModel.ts")).refreshAiReviewModel();
+    await (await import("/src/caches/aiReviewModel.ts")).refreshAiReviewModel();
     window.__permissionFixture.selection.value = "ai_review";
   });
   await page.getByRole("button", { name: "AI审批", exact: true }).click();
@@ -184,6 +189,15 @@ test("permissionPicker", async ({ page }) => {
   await page.waitForFunction(() => document.querySelector(".permission-reviewer-value")?.textContent?.trim() === "跟随会话模型");
   assert.deepEqual(reviewerWrites.at(-1), { model_id: null });
   assert.match(await listbox.innerText(), /审批模型：跟随会话模型/);
+  // Opening the list again retries a failed read even when the last good catalogue is cached.
+  await reviewerToggle.click();
+  failNextReviewerRead = true;
+  await reviewerToggle.click();
+  await reviewerList.getByText("审批模型暂时无法读取").waitFor({ timeout: 5000 });
+  await reviewerToggle.click();
+  await reviewerToggle.click();
+  await reviewerList.getByRole("option", { name: "judge-a", exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(reviewerWrites, [{ model_id: "judge-b" }, { model_id: null }]);
   assert.ok(calls.includes("/api/permission/presets"));
   assert.ok(!calls.some(path => path.includes("accepted-rules")));
   assert.deepEqual(errors, []);

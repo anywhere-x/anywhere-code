@@ -81,6 +81,7 @@ export async function checkMarkdownWorkspace(browser, origin, unknownToolContext
     if (url.pathname === "/api/sessions/status") { statusPolls++; return json({ items: [idleSessionStatus({ id: "markdown-source", agent_id: "main" })], server_time: new Date().toISOString() }); }
     if (url.pathname === "/api/sessions/accepted-rules") return json({ rules: [] });
     if (url.pathname === "/api/sessions/mark-read") return json({ success: true });
+    if (request.method() === "GET" && url.pathname === "/api/permission/ai-review-model") return json({ model_id: null, available: [] });
     if (url.pathname === "/api/permission/presets") return json({ presets: [] });
     if (url.pathname === "/api/settings") return json({});
     if (["/api/providers", "/api/tools", "/api/skills"].includes(url.pathname)) return json({ items: [] });

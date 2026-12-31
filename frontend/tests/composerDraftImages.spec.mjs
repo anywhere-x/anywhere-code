@@ -33,6 +33,7 @@ async function openChat(page, origin, sessions) {
     if (url.pathname === "/api/auth/me") return json({ authEnabled: false, user });
     if (url.pathname === "/api/engine-connections") return json({ connections: [connection] });
     if (url.pathname === "/api/sessions/status") return json({ items: [], server_time: new Date().toISOString() });
+    if (request.method() === "GET" && url.pathname === "/api/permission/ai-review-model") return json({ model_id: null, available: [] });
     if (url.pathname === "/api/permission/presets") return json({ presets: [] });
     if (url.pathname === "/api/devices") return json({ items: [], default_device_id: null });
     if (url.pathname === "/api/devices/status") return json({ devices: [], engine_reachable: true });
@@ -113,7 +114,9 @@ for (const kind of ["pasted", "browser-annotation"]) {
       return state?.drafts[0].images.length === count && state.drafts[0].images.every(image => Boolean(image.data));
     }, { sessionId, count }, { timeout: 10000 });
     const navigate = async sessionId => {
-      await page.evaluate(sessionId => document.querySelector("#app").__vue_app__.config.globalProperties.$router.push({ name: "chat", params: { sessionId } }), sessionId);
+      // Navigate through the public hash route, without returning a pending Vue
+      // router promise from the page while the current view is unmounting.
+      await page.goto(`${origin}/#/chat/${sessionId}`);
       await page.waitForURL(url => url.hash === `#/chat/${sessionId}`);
       await editor.waitFor();
     };

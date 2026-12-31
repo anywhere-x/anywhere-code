@@ -101,7 +101,10 @@ const reviewerUnavailable = computed(() => aiReviewModelUnavailable.value);
 const reviewerLine = computed(() => aiReviewModelUnavailable.value
   ? t("chat.permission.reviewerLoadFailed")
   : t("chat.permission.reviewerLine", { model: reviewerStale.value ? t("chat.permission.reviewerStale") : reviewerLabel.value }));
-function ensureReviewerLoaded(): void { if (!aiReviewModelUnavailable.value || !aiReviewModel.value.available.length) void refreshAiReviewModel(); }
+function ensureReviewerLoaded(): void {
+  // A previous failure can leave an old catalogue in memory. Reopen always retries.
+  void refreshAiReviewModel();
+}
 async function pickReviewer(modelId: string | null): Promise<void> {
   if (props.disabled || reviewerSaving.value) return;
   reviewerSaving.value = true;

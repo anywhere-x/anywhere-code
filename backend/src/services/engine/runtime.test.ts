@@ -215,12 +215,16 @@ it('removes the launch configuration again after a replacement', async () => {
   state.stop.mockResolvedValue(undefined);
   state.start.mockImplementation(async () => { writeConfig(); return state.start.mock.calls.length === 1 ? first : second; });
   const { embeddedEngineStatus } = await import('./runtime');
-  await startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false }, onAddress: followAddress });
+  const whileBinding: string[] = [];
+  await startEmbeddedEngine({ profile: { initializeNewProfile: true, hasHistoricalData: false },
+    onAddress: async () => { whileBinding.push(embeddedEngineStatus().state); } });
   expect(fs.existsSync(configPath)).toBe(false);
 
   first.child.emit('exit', null, 'SIGKILL');
   await vi.waitFor(() => expect(embeddedEngineStatus()).toMatchObject({ state: 'healthy', pid: second.pid }), { timeout: 5_000 });
   expect(fs.existsSync(configPath)).toBe(false);
+  // Until the new address is registered, the published endpoint can still be the old one.
+  expect(whileBinding).toEqual(['starting', 'degraded']);
 });
 
 // The engine is already serving when the file is removed: a file that cannot be removed is a second
