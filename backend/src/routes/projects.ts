@@ -14,6 +14,7 @@ import {
   updateWorkspace,
 } from "../services/projects-service";
 import { enginePrincipalForRequest } from "./engine-connections";
+import { warmProjectSandbox } from "../services/sandbox-prewarm";
 
 export function createProjectsRouter() {
   const router = Router();
@@ -56,7 +57,10 @@ export function createProjectsRouter() {
 
   router.post("/", owned((req, db, owner) => {
     const { title, workspaces = [] } = req.body as Parameters<typeof createProject>[2];
-    return createProject(db, owner, { title, workspaces });
+    const project = createProject(db, owner, { title, workspaces });
+    // Runs after the transaction commits; the warm-up itself never blocks or fails project creation.
+    setImmediate(() => warmProjectSandbox(owner, project.workspaces));
+    return project;
   }));
   router.patch("/:id", owned((req, db, owner) => updateProject(db, owner, pathId(req, "id"), req.body)));
   router.delete("/:id", owned((req, db, owner) => deleteProject(db, owner, pathId(req, "id"))));
