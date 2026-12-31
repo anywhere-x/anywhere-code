@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { remoteScriptEscape } from "./remote-device-scripts/common.sh";
 import { remoteScriptCommand } from "./remote-device-management";
 import { RemoteScriptMissingError, remoteScript, remoteScriptNames } from "./remote-device-scripts-registry";
 
@@ -29,6 +30,13 @@ describe.skipIf(skipOnWindows)("the table of scripts the product sends", () => {
       // A script is a whole program, not a stub: it begins as every script must, fail-fast and private.
       expect(text.startsWith("set -eu\n"), name).toBe(true);
       expect(text.length, name).toBeGreaterThan(200);
+    }
+  });
+
+  it("preserves PEM lines ending in x and the exact number of trailing newlines", () => {
+    for (const input of ["", "x", "abx\ncx", "abx\ncx\n", "abx\ncx\n\n", 'a"b\tc\\dx']) {
+      const quoted = execFileSync("/bin/sh", ["-c", remoteScriptEscape + "\njson_quote"], { input, encoding: "utf8" });
+      expect(JSON.parse(quoted)).toBe(input);
     }
   });
 

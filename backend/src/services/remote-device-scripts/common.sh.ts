@@ -331,14 +331,9 @@ export const remoteScriptEscape = String.raw`json_escape() {
   # The x keeps the command substitution from eating a final newline: a text that ended in one
   # still has it, right before the x.
   anywhere_raw=$(cat; printf x) || return 1
-  anywhere_tail=
-  case "$anywhere_raw" in *"
-x") anywhere_tail='\n' ;; esac
-  # A text that ended in a newline already carries it before the x; one that did not gets a line end
-  # for sed to work on, and it is removed again with the x.
-  if [ -n "$anywhere_tail" ]; then printf '%s' "$anywhere_raw"; else printf '%s\n' "$anywhere_raw"; fi | sed 's/x$//' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/	/\\t/g' \
+  # Only the last line carries our sentinel. Earlier lines may end in a literal x.
+  printf '%s\n' "$anywhere_raw" | sed '$s/x$//' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/	/\\t/g' \
     | awk 'BEGIN { ORS = "" } NR > 1 { printf "\\n" } { printf "%s", $0 }'
-  printf '%s' "$anywhere_tail"
 }
 json_quote() { printf '"'; json_escape; printf '"'; }
 has_json_string() {
