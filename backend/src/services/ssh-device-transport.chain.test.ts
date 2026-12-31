@@ -308,7 +308,10 @@ async function startHost(): Promise<Host> {
   scratches.push(scratch);
   const home = path.join(scratch, "home"), tools = path.join(scratch, "tools"), project = path.join(home, "project");
   for (const directory of [home, tools, project]) await mkdir(directory, { recursive: true, mode: 0o700 });
-  for (const [name, body] of Object.entries(standIns(home))) await writeFile(path.join(tools, name), body, { mode: 0o700 });
+  // GNU stat already implements -c on Linux. The macOS adapter calls BSD stat -f.
+  if (process.platform === "darwin") {
+    for (const [name, body] of Object.entries(standIns(home))) await writeFile(path.join(tools, name), body, { mode: 0o700 });
+  }
   const log = path.join(scratch, "device-requests.jsonl");
   await writeFile(log, "");
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" },

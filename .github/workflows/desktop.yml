@@ -60,6 +60,10 @@ jobs:
           retention-days: 7
 
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend, frontend, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -77,11 +81,10 @@ jobs:
       - name: Build, lint and test the product
         run: |
           npm run check:i18n
-          for project in backend frontend desktop; do
-            npm --prefix "$project" run build
-            if [[ "$project" != desktop ]]; then npm --prefix "$project" run lint; fi
-            npm --prefix "$project" test
-          done
+          project="${{ matrix.project }}"
+          npm --prefix "$project" run build
+          if [[ "$project" != desktop ]]; then npm --prefix "$project" run lint; fi
+          npm --prefix "$project" test
 
   package:
     needs: prepare
@@ -131,6 +134,8 @@ jobs:
           Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           . ./.github/scripts/windows-runner.ps1
+          # The package self-check uses Windows PowerShell 5.1, not the runner's pwsh modules.
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           npm --prefix desktop run package:win
       - name: Build and verify Linux deb and AppImage
         if: runner.os == 'Linux'
