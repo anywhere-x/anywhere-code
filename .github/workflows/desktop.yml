@@ -125,6 +125,9 @@ jobs:
           for project in desktop backend frontend; do
             npm ci --prefix "$project" --ignore-scripts --no-audit --no-fund
           done
+      - name: Exercise native macOS package preflight
+        if: runner.os == 'macOS'
+        run: npm --prefix desktop run test:package
       - name: Build and verify macOS disk image
         if: runner.os == 'macOS'
         run: node desktop/scripts/package-mac.mjs --rust-device-runtime-dir release/rust-device-runtime

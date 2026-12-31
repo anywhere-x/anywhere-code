@@ -544,7 +544,7 @@ async function assertInstalled(current: Chain): Promise<void> {
   const tls = await readFile(path.join(state, "tls.pem"), "utf8");
   const leaf = new X509Certificate(tls.match(/-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n/)![0]);
   expect(leaf.checkIssued(ca) && leaf.verify(ca.publicKey)).toBe(true);
-  expect(leaf.checkIP("127.0.0.1")).toBe(true);
+  expect(leaf.checkIP("127.0.0.1")).toBe("127.0.0.1");
 }
 
 /**

@@ -325,7 +325,7 @@ test('readEngineSource reports a platform package that is not installed, by name
 });
 
 for (const [label, edit, expected] of [
-  ['a package.json that names another platform', { pkg: { os: ['linux'], cpu: ['x64'] } }, /的包声明与目标 .* 不符/],
+  ['a package.json that names another platform', { pkg: { os: [process.platform === 'linux' ? 'darwin' : 'linux'], cpu: [process.arch] } }, /的包声明与目标 .* 不符/],
   ['a manifest that describes another architecture', { manifest: { arch: process.arch === 'arm64' ? 'x64' : 'arm64' } }, /的清单与目标 .* 不符/],
   ['a manifest of another schema', { manifest: { schema_version: 2 } }, /的清单与目标 .* 不符/],
   ['an executable that no longer matches its digest', { bytes: Buffer.from('tampered executable bytes') }, /与清单 sha256 不一致/],
@@ -467,7 +467,8 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     assert.equal(foreign.status, 1, foreign.stdout);
     assert.match(foreign.stderr, /does not match the engine/);
 
-    if (entry === 'package-mac.mjs') {
+    const nonMacHost = entry === 'package-mac.mjs' && process.platform !== 'darwin';
+    if (entry === 'package-mac.mjs' && !nonMacHost) {
       // A release first checks that the @anywhere-x dependencies are exact, locked and registry-resolved. When that
       // check fails the release stops at once: nothing is staged, installed or built.
       const pinBefore = await pinCount();
@@ -486,7 +487,11 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
     const releaseWithoutRust = run('--out', output);
     assert.equal(releaseWithoutRust.status, 1, releaseWithoutRust.stdout);
     assert.doesNotMatch(releaseWithoutRust.stdout, /→ npm |→ codesign|→ tsc/);
-    if (entry === 'package-mac.mjs') {
+    if (nonMacHost) {
+      assert.match(releaseWithoutRust.stderr, /仅支持在 macOS 上运行/);
+      assert.match(run('--check-app').stderr, /仅支持在 macOS 上运行/);
+      assert.equal(await pinCount(), 0, 'non-Mac packaging stops before preflight');
+    } else if (entry === 'package-mac.mjs') {
       // A macOS release without a package builds the Linux Device from the installed linux platform package;
       // that package is not installed on this macOS host, so the release is refused and says why.
       assert.match(releaseWithoutRust.stderr, /未安装 @anywhere-x\/device-linux-x64 平台包|--rust-device-runtime-dir/);
@@ -504,10 +509,10 @@ for (const entry of ['package-mac.mjs', 'package-windows.mjs']) {
       assert.equal(await pinCount(), beforePreview, 'a local --acceptance-preview install does not run the dependency check');
     }
     await assert.rejects(fs.access(output), { code: 'ENOENT' });
-    // An explicit package that is unavailable is refused first, on every host.
+    // The native macOS build guard precedes release preflight on other hosts.
     const preflight = run(explicit, path.join(directory, 'no-such-rust-package'));
     assert.equal(preflight.status, 1, preflight.stdout);
-    assert.match(preflight.stderr, /发布包必须携带配对的 Rust Linux x64 Device.*no-such-rust-package 不可用/);
+    assert.match(preflight.stderr, nonMacHost ? /仅支持在 macOS 上运行/ : /发布包必须携带配对的 Rust Linux x64 Device.*no-such-rust-package 不可用/);
     assert.doesNotMatch(preflight.stdout, /→ npm |→ codesign/);
 
     await fs.mkdir(path.dirname(defaultRustDirectory), { recursive: true });

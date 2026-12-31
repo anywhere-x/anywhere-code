@@ -32,6 +32,14 @@ describe.skipIf(skipOnWindows)("the table of scripts the product sends", () => {
     }
   });
 
+  it("fits each quoted exec into an SSH packet including the root and digests", () => {
+    const root = Buffer.from("/" + "a".repeat(1023)).toString("base64");
+    for (const name of remoteScriptNames) {
+      const command = remoteScriptCommand({ name, args: [root, "a".repeat(64), "b".repeat(64)], timeoutMs: 1, acceptRootRisk: true });
+      expect(Buffer.byteLength(command), name).toBeLessThan(34_800);
+    }
+  });
+
   it("refuses a script that is not there by name, rather than sending something else in its place", () => {
     expect(() => remoteScript("no-such-script" as never)).toThrow(RemoteScriptMissingError);
     expect(() => remoteScript("no-such-script" as never)).toThrow(/"no-such-script"/);
