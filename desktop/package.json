@@ -1,6 +1,6 @@
 {
   "name": "anywhere-code-desktop",
-  "version": "0.2.0",
+  "version": "0.3.2",
   "license": "MIT",
   "private": true,
   "description": "Anywhere 桌面应用。Electron 主进程启动 Rust 引擎和产品后端。",
@@ -20,6 +20,7 @@
     "test:workbench-layout": "node test/run-browser-app.cjs workbench-layout.electron.cjs",
     "test:terminal-surface": "node test/run-browser-app.cjs terminal-surface.electron.cjs",
     "test:app": "npm run build && npm run test:titlebar && node test/run-browser-app.cjs && node test/run-browser-app.cjs navigation-redirect.electron.cjs && node test/run-browser-scope.cjs && node test/run-storage-edit.cjs",
+    "package:linux": "node scripts/package-linux.mjs",
     "package:win": "node scripts/package-windows.mjs"
   },
   "devDependencies": {

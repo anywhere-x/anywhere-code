@@ -179,7 +179,7 @@ try{
   const executable=path.join(final,'Anywhere.exe');
   run(executable,[path.join(desktop,'scripts/check-windows-bundle.cjs'),final],root,{ELECTRON_RUN_AS_NODE:'1'});
   const {build,Platform,Arch}=require('electron-builder');
-  await build({projectDir:appDir,prepackaged:final,targets:Platform.WINDOWS.createTarget('nsis',Arch.x64),config:{
+  await build({publish:'never',projectDir:appDir,prepackaged:final,targets:Platform.WINDOWS.createTarget('nsis',Arch.x64),config:{
     appId:'com.anywhere.code',productName:'Anywhere',electronVersion,npmRebuild:false,compression:'normal',
     directories:{output:destination},win:{icon:path.join(root,'frontend/public/branding/app-icon.ico'),signAndEditExecutable:false,artifactName:'Anywhere-'+manifest.version+'-windows-x64'+(preview?'-acceptance':'')+'-Setup.exe'},
     nsis:{installerIcon:path.join(root,'frontend/public/branding/app-icon.ico'),uninstallerIcon:path.join(root,'frontend/public/branding/app-icon.ico'),oneClick:false,perMachine:false,allowToChangeInstallationDirectory:true,createDesktopShortcut:true,runAfterFinish:false,deleteAppDataOnUninstall:false},
