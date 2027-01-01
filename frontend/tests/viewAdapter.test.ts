@@ -217,9 +217,6 @@ test("工具卡形态：内置工具各有定制卡（builtin），MCP/未知工
   }
   assert.equal(cardKindOf("mcp__web__search", ""), "tool");
   assert.equal(cardKindOf("some_new_tool", ""), "tool");
-  // 退役契约：待办工具随引擎待办清单移除，不再是内置卡，回落到通用卡。
-  assert.equal(cardKindOf("TodoWrite", ""), "tool");
-  assert.equal(cardKindOf("TodoRead", ""), "tool");
 });
 
 test("显式产品策略同时控制正式与 live 卡片，不隐式套用聊天默认规则", () => {

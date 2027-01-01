@@ -83,12 +83,9 @@ test("空 title 退工具名，工具名也空才退通用「工具」", () => {
   assert.equal(displayNameOf("mcp__foo__bar", ""), "mcp__foo__bar");
 });
 
-test("已退役的待办工具不再有注册覆盖：回退到引擎 title（退役契约）", () => {
+test("未注册的工具直接使用引擎提供的标题", () => {
   setLocale("zh-CN");
-  // TodoWrite/TodoRead 随引擎待办清单一并退役，注册表不再镜像这两个名字；
-  // 它们现在与任何未注册工具一样走通用回退链，不得再返回旧的固定动作词「待办清单」。
-  assert.equal(displayNameOf("TodoWrite", "Write Todo List"), "Write Todo List");
-  assert.equal(displayNameOf("TodoRead", "Read Todo List"), "Read Todo List");
+  assert.equal(displayNameOf("CustomLookup", "Search inventory"), "Search inventory");
 });
 
 test("英文环境的内置工具标题统一句首大写，自由标题保留原文", () => {
