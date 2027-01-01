@@ -1,6 +1,6 @@
 {
   "name": "anywhere-code-desktop",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "license": "MIT",
   "private": true,
   "description": "Anywhere 桌面应用。Electron 主进程启动 Rust 引擎和产品后端。",
@@ -36,9 +36,9 @@
   "dependencies": {
     "@anywhere-code/browser-credential": "file:../shared/browser-credential",
     "@anywhere-code/local-engine-identity": "file:../shared/local-engine-identity",
-    "@anywhere-x/device": "0.3.3",
-    "@anywhere-x/device-protocol": "0.3.3",
-    "@anywhere-x/engine": "0.3.3",
+    "@anywhere-x/device": "0.3.4",
+    "@anywhere-x/device-protocol": "0.3.4",
+    "@anywhere-x/engine": "0.3.4",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@types/js-yaml": "^4.0.9",
     "acorn": "8.18.0",
