@@ -741,7 +741,7 @@ const contextWindowSnapshot = computed(() =>
   contextSnapshot(timeline.agent.value, store.currentSessionId, currentAgentId.value),
 );
 
-/** Task list: engine `AgentSnapshot.todos` (the state vocabulary matches the task panel's four states). */
+/** The task panel remains empty for snapshots without a stored task list. */
 const taskList = computed<TaskItem[]>(() =>
   (timeline.agent.value?.todos ?? []).map((todo: TodoView): TaskItem => ({
     id: todo.id,

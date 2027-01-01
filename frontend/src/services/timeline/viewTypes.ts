@@ -6,7 +6,7 @@
 import type { AgentPermission, MessageMetadata } from "@anywhere-x/engine-sdk";
 import type { SubagentTodoItem } from "../../api";
 
-/** One todo list entry (taken from `AgentSnapshot.todos`, sourced from the tool's TodoWrite state). */
+/** One row of a TodoWrite list preserved in a historical snapshot. */
 export interface TodoView {
   id: string;
   content: string;

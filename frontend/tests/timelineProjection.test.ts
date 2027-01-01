@@ -51,6 +51,7 @@ test("会话观察投影使用主代理版本，保留排队和待答复身份",
   const view = projectSessionObservation(opened.state);
   assert.equal(view.agent?.rev, 19);
   assert.equal(view.agent?.runId, "r2");
+  assert.deepEqual(view.agent?.todos, [], "当前会话快照没有待办字段，面板应为空");
   assert.equal(view.agent?.suspended, true);
   assert.equal(view.agent?.step, null);
   assert.equal(view.agent?.model?.id, "model-id");
@@ -351,7 +352,7 @@ test("子代理快照：起止时刻按引擎的秒口径换成毫秒 ISO，缺�
 });
 
 test("子代理待办：引擎的 {content,status} 翻成卡片的 {subject,state}", () => {
-  // 两份快照的 todos 同形（SV-10）：引擎发 {id, content, status}，与主代理任务面板
+  // 历史快照的 todos 同形，使用 {id, content, status}，与主代理任务面板
   // 吃的是同一份。卡片消费方要 {id, subject, state}——翻译在这一层做完。
   // 曾经这里直接读 subject/state，读到 undefined，整行被丢掉，于是右侧列表与
   // 派遣卡上的待办摘要恒为空。

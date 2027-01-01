@@ -115,7 +115,7 @@ function projectWorkspace(value: unknown): AgentStatusView["workspace"] {
 
 type SessionAgentRead = ObservationAgent &
   Pick<Partial<AgentSnapshot>, "metadata" | "last_title" | "last_outcome" | "suspended" | "step"
-    | "pending_config" | "last_call" | "todos" | "permission_policy">;
+    | "pending_config" | "last_call" | "permission_policy">;
 
 function projectModel(value: unknown): AgentStatusView["model"] {
   const model = asObject(value);
@@ -210,11 +210,12 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
         tokensPerS: asNumber(lastCall.tokens_per_s),
       }
       : null,
-    todos: todoViews(snapshot.todos),
+    // Older snapshots can carry TodoWrite rows. Current snapshots omit the field.
+    todos: todoViews("todos" in snapshot ? snapshot.todos : undefined),
   };
 }
 
-/** Subagent todo vocabulary (the closed values of engine `SubagentTodoItem.state`). */
+/** States accepted from older subagent task lists. */
 const SUBAGENT_TODO_STATES = new Set([
   "pending",
   "in_progress",
@@ -224,21 +225,7 @@ const SUBAGENT_TODO_STATES = new Set([
   "abandoned",
 ]);
 
-/**
- * Subagent todo row projection: translates **the engine's shape** into the shape the card consumes.
- *
- * The two shapes must be aligned here so downstream code does not have to guess:
- * - engine (the `todos` of both the `agent` and `subagents` snapshots share one shape, SV-10):
- *   `{id, content, status}` — the very shape the main agent's task panel consumes;
- * - card (`ActiveSubagentItem.todos` → `runningActivityLine`): `{id, subject, state}`.
- *
- * This code once read `row.subject` / `row.state` directly while the engine sends `content` / `status`,
- * so every row was dropped as "state not in vocabulary" and `todos` was always empty — the todo summary in the subagent list
- * and on the dispatch card therefore did not show at all (not missing data: it read keys that do not exist).
- *
- * An invalid row (unknown state, no id) is always dropped → empty array, and the consumer treats that as "no list created";
- * no placeholder rows are added and no state is guessed.
- */
+/** Translate stored {id, content, status} rows into the card's {id, subject, state}. */
 function subagentTodoViews(value: unknown): SubagentTodoView[] {
   return asArray(value).flatMap((raw) => {
     const row = asObject(raw);
