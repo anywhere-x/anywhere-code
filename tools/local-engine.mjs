@@ -5,7 +5,7 @@
  * The product starts its engine and its local device from the platform packages under
  * `backend/node_modules/@anywhere-x/` (`services/engine/executable.ts`). That is the release
  * path and it does not change. This script only replaces the two executables inside those
- * packages — and the digest each package's manifest records for its executable — with a pair
+ * packages — and the version and digest recorded for each executable — with a pair
  * built from the sibling `../anywhere-harness` checkout, so a development start runs the engine
  * currently being developed without a publish. The product's own launch logic is untouched: it
  * still resolves the program from the installed package, and cannot tell that the file changed.
@@ -65,6 +65,7 @@ export function resolveLocations(root, harnessRoot, cacheRoot = path.join(homedi
   const packages = path.join(root, "backend", "node_modules", "@anywhere-x");
   return {
     build,
+    workspaceManifest: path.join(harnessRoot, "packages", "engine", "Cargo.toml"),
     backup: path.join(packages, BACKUP_DIRECTORY),
     packages: PROGRAMS.map(program => ({
       ...program,
@@ -92,9 +93,19 @@ function assertPair(sources) {
   );
 }
 
-function writeManifest(entry) {
+// Both binaries inherit the Cargo workspace version. The npm package hosting
+// the local override may be older and keeps its original package.json.
+function localVersion(file) {
+  const section = readFileSync(file, "utf8").split(/^\s*\[workspace\.package\]\s*$/m)[1]?.split(/^\s*\[/m, 1)[0];
+  const version = section?.match(/^\s*version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?)"\s*(?:#.*)?$/m)?.[1];
+  if (!version) throw new Error(`Missing or invalid workspace.package version in ${file}`);
+  return version;
+}
+
+function writeManifest(entry, version) {
   const file = manifestPath(entry);
   const manifest = JSON.parse(readFileSync(file, "utf8"));
+  manifest[entry.manifestKey].version = version;
   manifest[entry.manifestKey].sha256 = sha256(executablePath(entry));
   writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
 }
@@ -115,6 +126,7 @@ export function installLocalBuild(locations) {
       throw new Error(`${path.basename(entry.package)} is not installed under backend/node_modules/@anywhere-x; run npm install in backend first`);
     }
   }
+  const version = localVersion(locations.workspaceManifest);
   mkdirSync(locations.backup, { recursive: true });
   const installed = [];
   for (const entry of locations.packages) {
@@ -126,7 +138,7 @@ export function installLocalBuild(locations) {
       copyFileSync(manifestPath(entry), manifestBackup);
     }
     replace(entry.source, executablePath(entry));
-    writeManifest(entry);
+    writeManifest(entry, version);
     installed.push({ name: entry.name, builtAt: builtAt(entry.source), sha256: sha256(executablePath(entry)) });
   }
   writeFileSync(path.join(locations.backup, "local-build.json"), JSON.stringify({ harness_build: locations.build, installed }, null, 2) + "\n");
