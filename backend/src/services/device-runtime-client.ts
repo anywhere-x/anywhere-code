@@ -258,6 +258,12 @@ async function readTerminalDevice(selection: ProductDeviceSelection, row: Readon
     }
     throw error;
   }
+  if (device instanceof ProductLocalDevice) {
+    if (device.hasReplacedTerminalRuntime(stableDeviceId, runtimeInstanceId)) {
+      return failure('TERMINAL_NOT_FOUND', 'The original Local terminal Runtime ended; its exit status is unavailable', 404);
+    }
+    return failure('RUNTIME_INSTANCE_MISMATCH', 'Local terminal Runtime identity changed during discovery');
+  }
   // Ask the currently authorized Device for an explicit original-instance fact before retiring metadata.
   let original: Awaited<ReturnType<Device['terminalRuntimeStatus']>>;
   try {

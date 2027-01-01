@@ -27,7 +27,8 @@
             </span>
           </button>
         </nav>
-        <AiReviewModelSetting :models="modelList" :providers="providerList" />
+        <ModelPreferenceSetting purpose="review" :models="modelList" :providers="providerList" />
+        <ModelPreferenceSetting purpose="title" :models="modelList" :providers="providerList" />
       </div>
       <div v-if="!providerList.length" class="empty-state">
         <ChatIcon name="model" class="empty-icon" />
@@ -356,7 +357,7 @@ import {
 import ChatIcon from '../chat/ChatIcon.vue'
 import CodeEditor from '../common/CodeEditor.vue'
 import ProviderModelsPanel from './ProviderModelsPanel.vue'
-import AiReviewModelSetting from './AiReviewModelSetting.vue'
+import ModelPreferenceSetting from './ModelPreferenceSetting.vue'
 import ProviderCreateWizard from './ProviderCreateWizard.vue'
 import type { ProviderConnectionDraft, ProviderCreateWithModelsResult, ProviderModelsImportRequest, ProviderModelsImportResult } from '../../../../contracts/model-definition'
 import { useAppStore } from '../../stores/app'

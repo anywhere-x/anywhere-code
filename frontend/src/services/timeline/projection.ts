@@ -26,30 +26,9 @@ import type {
   PendingView,
   ApprovalRequestView,
   SubagentView,
-  SubagentTodoView,
-  TodoView,
   ToolSourceView,
   WorkspaceSpace,
 } from "./viewTypes";
-
-function todoViews(value: unknown): TodoView[] {
-  const todos: TodoView[] = [];
-  for (const entry of asArray(value)) {
-    const item = asObject(entry);
-    if (!item) continue;
-    const id = asString(item.id);
-    if (!id) continue;
-    const status = asString(item.status);
-    todos.push({
-      id,
-      content: asString(item.content) ?? "",
-      status: status === "in_progress" || status === "completed" || status === "cancelled"
-        ? status
-        : "pending",
-    });
-  }
-  return todos;
-}
 
 function toolSourceViews(value: unknown): ToolSourceView[] {
   const sources: ToolSourceView[] = [];
@@ -115,7 +94,7 @@ function projectWorkspace(value: unknown): AgentStatusView["workspace"] {
 
 type SessionAgentRead = ObservationAgent &
   Pick<Partial<AgentSnapshot>, "metadata" | "last_title" | "last_outcome" | "suspended" | "step"
-    | "pending_config" | "last_call" | "todos" | "permission_policy">;
+    | "pending_config" | "last_call" | "permission_policy">;
 
 function projectModel(value: unknown): AgentStatusView["model"] {
   const model = asObject(value);
@@ -210,47 +189,7 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
         tokensPerS: asNumber(lastCall.tokens_per_s),
       }
       : null,
-    todos: todoViews(snapshot.todos),
   };
-}
-
-/** Subagent todo vocabulary (the closed values of engine `SubagentTodoItem.state`). */
-const SUBAGENT_TODO_STATES = new Set([
-  "pending",
-  "in_progress",
-  "completed",
-  "cancelled",
-  "failed",
-  "abandoned",
-]);
-
-/**
- * Subagent todo row projection: translates **the engine's shape** into the shape the card consumes.
- *
- * The two shapes must be aligned here so downstream code does not have to guess:
- * - engine (the `todos` of both the `agent` and `subagents` snapshots share one shape, SV-10):
- *   `{id, content, status}` — the very shape the main agent's task panel consumes;
- * - card (`ActiveSubagentItem.todos` → `runningActivityLine`): `{id, subject, state}`.
- *
- * This code once read `row.subject` / `row.state` directly while the engine sends `content` / `status`,
- * so every row was dropped as "state not in vocabulary" and `todos` was always empty — the todo summary in the subagent list
- * and on the dispatch card therefore did not show at all (not missing data: it read keys that do not exist).
- *
- * An invalid row (unknown state, no id) is always dropped → empty array, and the consumer treats that as "no list created";
- * no placeholder rows are added and no state is guessed.
- */
-function subagentTodoViews(value: unknown): SubagentTodoView[] {
-  return asArray(value).flatMap((raw) => {
-    const row = asObject(raw);
-    if (!row) return [];
-    const state = asString(row.status);
-    if (!state || !SUBAGENT_TODO_STATES.has(state)) return [];
-    return [{
-      id: asString(row.id) ?? "",
-      subject: asString(row.content) ?? "",
-      state: state as SubagentTodoView["state"],
-    }];
-  });
 }
 
 /**
@@ -309,7 +248,6 @@ export function projectSubagentRows(
       lastReason: asText(row.last_reason) ?? "",
       // Directory suspension flags describe execution. Only answerable requests owned by this child need a user.
       awaitsProduct: awaitingUser.has(agent.agent_id),
-      todos: subagentTodoViews(row.todos),
       resultPreview: asString(row.result_preview) ?? "",
     });
   }

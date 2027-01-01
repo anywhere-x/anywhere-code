@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundMessage, ContextEntriesResponse, PermissionInput } from "@anywhere-x/engine-sdk";
+import { ownerDefaultAgentId } from "../services/agent-service";
 import { SCHEMA_SQL } from "../db/schema";
 
 const state = vi.hoisted(() => ({
@@ -196,6 +197,62 @@ const sideBody = (requestId = "side-create") => ({ connection_id: sideConnection
   side_chat_source: { session_id: "source-owned" }, side_chat_captured: captured(), request_id: requestId, title: "Side Chat", workspaces: [] });
 
 describe("independent Side Chat through real authorization middleware and SDK facade", () => {
+  it.each(["responses", "anthropic", "offline"])("uses the chosen title model for main chat (%s)", async format => {
+    const { app, a } = setup();
+    state.db.prepare("UPDATE agents SET id=? WHERE id='agent_default'").run(ownerDefaultAgentId(owner));
+    state.db.prepare("INSERT INTO providers(id,owner_user_id,name,provider_type,api_key,base_url,enabled,created_at,updated_at) VALUES('extra',?,'Title',?,'title-key','https://title.test/v1',1,'','')")
+      .run(owner, format === "anthropic" ? "anthropic" : "openai");
+    state.db.prepare("INSERT INTO models(id,owner_user_id,provider_id,model,api_format,created_at,updated_at,definition) VALUES('title',?,'extra','title-only',?,'','',?)")
+      .run(owner, format === "responses" ? "responses" : "chat", JSON.stringify({ thinking: { supports_off: false, levels: [{ name: "low" }] } }));
+    state.db.prepare("INSERT INTO settings VALUES (?, 'session_title_model', ?, '')").run(owner, JSON.stringify({ model_id: "title" }));
+    const auth = fetch;
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (async (input, init) => {
+      if (init?.method !== "POST") return auth(input, init);
+      calls.push(String(input), JSON.parse(String(init.body)).model);
+      if (format === "offline") throw new Error("offline");
+      return Response.json(format === "responses"
+        ? { output: [{ type: "message", content: [{ type: "output_text", text: "Fix build" }] }] }
+        : { content: [{ type: "text", text: "Fix build" }] });
+    }) satisfies typeof fetch);
+    const title = "How to fix this build?";
+    const created = await request(app).post("/api/sessions/create").send({
+      connection_id: a.connection_id, window_id: "window", selection_revision: "1", request_id: "main-create",
+      title, model_id: "model", generate_title: true, workspaces, active_workspace_id: "workspace",
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    const endpoint = format === "responses" ? "responses" : format === "anthropic" ? "messages" : "chat/completions";
+    expect(calls).toEqual([`https://title.test/v1/${endpoint}`, "title-only"]);
+    const info = await request(app).get("/api/sessions/metadata").query({ id: created.body.id }).expect(200);
+    expect(info.body.item.title).toBe(format === "offline" ? title : "Fix build");
+  });
+
+  it.each([false, true])("generates a side title once without blocking creation (manual rename %s)", async rename => {
+    const { app } = setup();
+    const auth = fetch;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (async (input, init) => {
+      if (init?.method !== "POST") return auth(input, init);
+      calls.push(String(init.body));
+      return pending;
+    }) satisfies typeof fetch);
+    const body = { ...sideBody(), title: "How to fix this build?", generate_title: true, model_id: "model" };
+    const { body: { id } } = await request(app).post("/api/sessions/create").send(body).expect(200);
+    const metadata = async () => (await request(app).get("/api/sessions/metadata").query({ id }).expect(200)).body;
+    expect((await metadata()).title_pending).toBe(true);
+    await request(app).post("/api/sessions/create").send(body).expect(200);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0])).toMatchObject({ model: "fixture-model", messages: [
+      { role: "system" }, { role: "user", content: body.title },
+    ] });
+    if (rename) await request(app).post("/api/sessions/update").send({ id, title: "Manual" }).expect(200);
+    finish(Response.json({ choices: [{ message: { content: "Fix build" } }] }));
+    await vi.waitFor(async () => expect((await metadata()).title_pending).toBeUndefined());
+    expect((await metadata()).item.title).toBe(rename ? "Manual" : "Fix build");
+  });
+
   it("copies a secret-free main-agent background server-side at the first message, closes tools and records exact committed source coordinates", async () => {
     const { app } = setup();
     const sourceAnswer = state.entries.at(-1)!;

@@ -29,9 +29,7 @@ export async function pendingDirectory(principal: TrustedEnginePrincipal, reques
     if (status?.result !== "ok" || status.lifecycle !== "active") { unavailable++; return []; }
     if (!status.summary.attention.length || !sessionDirectory(owner, 0, { id: row.session_id, projectId }).items.length) return [];
     return [{ session_id: row.session_id, title: row.title,
-      requests: status.summary.attention.map(({ agent_id, block_id, kind }) => ({
-        agent_id, role: agent_id === status.main_agent_id ? "main" : "subagent", block_id, kind,
-      })),
+      requests: status.summary.attention.map(({ block_id, kind }) => ({ block_id, kind })),
     }];
   });
   return { items, ...(page.next_offset !== null ? { next_offset: page.next_offset } : {}), ...(unavailable ? { unavailable } : {}) };
@@ -44,10 +42,9 @@ export async function pendingDetails(client: AnywhereClient, sessionId: string) 
   const { snapshot } = await client.readSessionTimeline(sessionId, { limit: 1 });
   const items = [];
   for (const item of snapshot.pending_blocks) {
-    const { block_id, agent_id, deadline } = item;
-    if (!nonblank(block_id) || !nonblank(agent_id)) engineFailure("ENGINE_PROTOCOL", "Invalid pending identity", 502);
-    const identity = { agent_id, block_id, ...(deadline != null ? { deadline } : {}),
-      role: agent_id === snapshot.main_agent_id ? "main" : "subagent" };
+    const { block_id, deadline } = item;
+    if (!nonblank(block_id)) engineFailure("ENGINE_PROTOCOL", "Invalid pending identity", 502);
+    const identity = { block_id, ...(deadline != null ? { deadline } : {}) };
     if (item.kind === "approval") {
       if (!item.request || typeof item.request !== "object") engineFailure("ENGINE_PROTOCOL", "Missing approval action", 502);
       items.push({ ...identity, kind: "approval" as const, request: item.request });
@@ -95,9 +92,9 @@ function questionAnswer(panel: ProductQuestion, raw: unknown): ProductQuestionAn
 export async function respondToPending(client: AnywhereClient, sessionId: string, name: "answer_question" | "resolve_approval",
   args: Record<string, unknown>, assertCurrent: () => Promise<void>) {
   const items = await pendingDetails(client, sessionId);
-  const item = items.find(row => row.agent_id === args.agent_id && row.block_id === args.block_id);
+  const item = items.find(row => row.block_id === args.block_id);
   if (!item) {
-    engineFailure("BLOCK_NOT_FOUND", "This agent has no pending request with that block_id. List the session's pending requests again; an answered or cancelled request cannot be answered twice.", 400);
+    engineFailure("BLOCK_NOT_FOUND", "This session has no pending request with that block_id. List the session's pending requests again; an answered or cancelled request cannot be answered twice.", 400);
   }
   let response: RespondToSessionBlockRequest["response"];
   if (name === "resolve_approval" && item.kind === "approval") {
@@ -115,5 +112,5 @@ export async function respondToPending(client: AnywhereClient, sessionId: string
     + `${item.kind === "approval" ? "resolve_approval" : "answer_question"} instead.`, 400);
   await assertCurrent();
   const receipt = await client.respondToSessionBlock({ session_id: sessionId, block_id: item.block_id, response });
-  return { product_session_id: sessionId, agent_id: item.agent_id, kind: item.kind, ...receipt };
+  return { product_session_id: sessionId, kind: item.kind, block_id: item.block_id, status: receipt.status };
 }

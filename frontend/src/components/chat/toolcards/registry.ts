@@ -3,7 +3,7 @@
  *
  * Previously "which tool uses which card" was scattered across three places: `timelinePolicy.cardKindOf` (which component
  * to mount), `toolCallView`'s icon/summary/display-name/status-prefix tables, and `ToolCallItem.vue`'s template branches
- * (the dispatch/send/report/todo/wait customizations crammed into one file). This table unifies the decisions:
+ * (the dispatch/send/report/wait customizations crammed into one file). This table unifies the decisions:
  *
  * - `cardKindOf` consults `cardOf(name)`;
  * - icon/summary/display name/status prefix consult `rowSpecOf(name)`;
@@ -13,8 +13,7 @@
  * The list is defined by the engine's 21 built-in tools (TL-02, `role_tools("main")`): twelve core
  * (Read/Write/Edit/apply_patch/List/Glob/Grep/Bash/SwitchWorkspace/ChangeDirectory/CopyFile/WaitMailbox/Skill), two background process
  * tools (ShellTaskList/ShellTaskKill), and seven orchestration tools (DispatchSubagent/SendSubagentMessage/StopSubagent/
- * ListSubagents/SubagentStatus/WaitMailbox/SendParentMessage). The todo tools (TodoWrite/TodoRead) were retired with the
- * engine's todo list; they are no longer mirrored here.
+ * ListSubagents/SubagentStatus/WaitMailbox/SendParentMessage).
  *
  * When the engine adds a tool this table must be updated too — otherwise the new tool falls back to the generic MCP card
  * (still readable, but with no customization).
@@ -96,14 +95,12 @@ export const TOOL_ROW_SPECS: Readonly<Record<string, ToolRowSpec>> = {
   "anywhere.list_engines": { icon: "engine", selfDescribed: true },
   "anywhere.list_models": { icon: "search", selfDescribed: true },
   "anywhere.list_projects": { icon: "folder", selfDescribed: true },
-  "anywhere.list_session_subagents": { icon: "agent-inbox", selfDescribed: true },
   "anywhere.list_sessions": { icon: "search", selfDescribed: true },
   "anywhere.search_sessions": { icon: "search", inlineDetail: (a) => stringField(a, "query"), selfDescribed: true },
   "anywhere.read_session": { icon: "read-file", selfDescribed: true },
   "anywhere.create_session": { icon: "send-message", selfDescribed: true },
   "anywhere.send_message": { icon: "send-message", selfDescribed: true },
   "anywhere.interrupt_session": { icon: "stop", selfDescribed: true },
-  "anywhere.interrupt_subagent": { icon: "stop", selfDescribed: true },
   "anywhere.list_pending_requests": { icon: "task-pending", selfDescribed: true },
   "anywhere.resolve_approval": { icon: "approval", selfDescribed: true },
   "anywhere.answer_question": { icon: "question", selfDescribed: true },

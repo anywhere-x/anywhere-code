@@ -37,27 +37,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Secondary activity copy: a single line with the ellipsis on its own box; when the item changes
-   the whole line slides up and out while the new sentence slides in from below. The clipping box
-   is locked to one line-height so swapping sentences never grows the row. */
-.sa-act-clip {
-  display: block;
-  min-width: 0;
-  height: var(--size-4-5);
-  overflow: hidden;
-}
-.sa-act-track {
-  display: block;
-  position: relative;
-  height: var(--size-4-5);
-}
-/* .is-scan sets display:inline-block, which defeats the width constraint, so it is explicitly
-   reset to block — the shine overlay (::after) then renders at the same box width and with the
-   same text-overflow, so both ellipses land in the same place without ghosting.
-   The width must hug the text (fit-content): the shine's bright band is a percentage of the box
-   width, so a full-width box widens the band along with the row — invisible on a narrow panel, but
-   on a wide card it turns into "the whole row lights up". Overlong text is truncated by max-width
-   and the ellipsis stays inside the box. */
 .sa-run-activity {
   display: block;
   width: fit-content;
@@ -70,41 +49,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Item-swap animation: the old and new sentences at the same position play "old moves up, new
-   pushes in from below". Both run at once (0.24s each) and the leaving sentence is absolutely
-   positioned inside the box, taking no part in layout. */.sa-act-enter-active,
-.sa-act-leave-active {
-  transition:
-    transform 0.24s cubic-bezier(0.33, 1, 0.68, 1),
-    opacity 0.24s cubic-bezier(0.33, 1, 0.68, 1);
-}
-.sa-act-enter-from {
-  opacity: 0;
-  transform: translateY(100%);
-}
-.sa-act-leave-active {
-  position: absolute;
-  inset: 0;
-}
-.sa-act-leave-to {
-  opacity: 0;
-  transform: translateY(-100%);
-}
-.sa-act-move { transition: none; }
-
-/* Secondary line as a whole: the dispatch card reads this row as "the current todo entry" — a
-   leading status dot plus the todo copy. Without a todo list the dot is absent and only
-   "working..." remains, the same shape as before. */
-.sa-run-todo {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-25);
-  min-width: 0;
-}
-.sa-run-todo > .sa-act-clip { flex: 1 1 auto; }
-/* The status dot uses the same icon as the list, scaled to 11px to align with 12px body text. */
-.sa-run-todo-icon { flex: none; opacity: 0.85; }
-
 /* Identity tag (semantic name): coloured by agent_kind. */
 .sa-agent-kind {
   flex-shrink: 0;

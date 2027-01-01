@@ -733,16 +733,16 @@ test("side stop waits for an engine-declared Run identity", async () => {
 
 test("side strip keeps its own session hit rate and last speed after completion", async () => {
   const mounted = await mount({ bound: true, agent: {
-    status: "running", runId: "side-run", lastCall: { tokensPerS: 18.3 },
+    status: "running", runId: "side-run", lastCall: { firstTokenMs: 250, tokensPerS: 18.3 },
     runUsage: { cacheHitRate: 0.25 }, sessionUsage: { cacheHitRate: 0.67 },
   } });
   try {
     const strip = () => find(mounted.root, node => node.props["data-metrics"])?.props["data-metrics"];
-    const metrics = { tps: 18.3, cacheHitRate: 0.67, running: true };
+    const metrics = { tps: 18.3, firstTokenMs: 250, totalTokens: null, cacheHitRate: 0.67 };
     assert.deepEqual(strip(), metrics);
     mounted.timelines[0].agent.value = { ...mounted.timelines[0].agent.value, status: "idle", runId: null, runUsage: null };
     await flush();
-    assert.deepEqual(strip(), { ...metrics, running: false });
+    assert.deepEqual(strip(), metrics);
   } finally { mounted.dispose(); }
 });
 

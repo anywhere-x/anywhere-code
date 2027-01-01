@@ -377,7 +377,7 @@ const running: ActiveSubagentItem = {
   dispatch_id: "dispatch", child_agent_id: "child", tool_call_id: "call", task: "running task",
   mode: "async", state: "running", agent_label: "Agent", agent_name: "worker", agent_kind: "custom",
   created_at: null, started_at: null, first_round_started_at: null, first_round_finished_at: null,
-  awaits_product: false, todos: [],
+  awaits_product: false,
 };
 const childTarget: subagentView.SubagentTarget = { childAgentId: "child", toolCallId: "call" };
 function finishedSubagent(overrides: Partial<subagentView.FinishedSubagentItem> = {}): subagentView.FinishedSubagentItem {
@@ -393,7 +393,7 @@ function childAgent(overrides: Partial<AgentStatusView> = {}): AgentStatusView {
     inheritedSubagents: [], metadata: null, rev: 1, status: "running", runId: "child-run", configRequestId: null,
     pendingConfigRequestId: null, lastTitle: "child own title", lastOutcome: null, suspended: false, step: 1,
     stage: null, toolSources: [], model: null, permission: null, workspace: null, appliedWorkspace: overrides.workspace ?? null,
-    contextUsage: null, lastCall: null, todos: [], ...overrides,
+    contextUsage: null, lastCall: null, ...overrides,
   };
 }
 function childPending(overrides: Partial<PendingView> = {}): PendingView {
@@ -455,7 +455,7 @@ function subagentComponents() {
       props: ["metrics"], setup: (props, { slots }) => () => [slots.default?.(), Vue.h("span", { "data-metrics": props.metrics })],
     }), "./ChatSkeletonTimeline.vue": timeline, "../common/AgentAvatar.vue": avatar, "./SubagentStatusBar.vue": statusBar,
     "./ChatIcon.vue": empty, "./ScrollToBottomButton.vue": empty, "./ContextPanel.vue": empty,
-    "./TaskStepList.vue": empty, "./ActiveProcessList.vue": empty,
+    "./ActiveProcessList.vue": empty,
     "./sessionProcessContext": sessionProcessContext, "../../caches/resources": resources,
     "../../utils/subagentDisplay": subagentDisplay, "./subagentView": subagentView,
     "../../utils/modelConfig": modelConfig,
@@ -555,11 +555,11 @@ test("子代理状态条常驻，结束后保留自身最近速度和会话累�
   assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(stopControl(panel.root).props.disabled, false);
   const strip = () => all(panel.root, node => !!node.props["data-metrics"]);
-  const metrics = { running: true, tps: 373.1, cacheHitRate: 0.6 };
+  const metrics = { tps: 373.1, firstTokenMs: null, totalTokens: 1400, cacheHitRate: 0.6 };
   assert.deepEqual(strip()[0].props["data-metrics"], metrics);
   snapshot.agent.value = childAgent({ ...snapshot.agent.value, status: "idle", runId: null, runUsage: null });
   await flush();
-  assert.deepEqual(strip()[0].props["data-metrics"], { ...metrics, running: false });
+  assert.deepEqual(strip()[0].props["data-metrics"], metrics);
   assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(all(panel.root, node => node.props["aria-label"] === "共享输入状态栏").length, 0);
   assertRetiredChildWorkspaceEntries(panel.root);

@@ -109,12 +109,6 @@
           />
           <!-- Subagent entry: appears only while a dispatch is active; opens the "Subagents" tab in the right panel. -->
           <SubagentEntryChip :subagents="activeSubagents" @open="focusSubagentPanel()" />
-          <TaskStepList
-            floating
-            :tasks="taskList"
-            :open="openPanel === 'tasks'"
-            @update:open="(v) => (openPanel = v ? 'tasks' : null)"
-          />
           <ActiveProcessList
             :processes="activeProcesses"
             @open="openProcessesPanel"
@@ -413,8 +407,6 @@ import SplitPane from "../components/common/SplitPane.vue";
 import type { PaneConfig } from "../components/common/splitPaneSize";
 import FilePicker from "../components/common/FilePicker.vue";
 import UserImageGallery from "../components/chat/UserImageGallery.vue";
-import TaskStepList, { type TaskItem } from "../components/chat/TaskStepList.vue";
-import type { TaskState } from "../components/chat/TaskStateIcon.vue";
 import { extractAtomicTokens, parseEditorContent } from "../utils/editorParser";
 import { splitElementDescriptorSource } from "../utils/elementDescriptor";
 import { useComposerDrafts, mergeComposerDraftState, type ComposerDraft } from "../composables/useComposerDrafts";
@@ -427,6 +419,7 @@ import { loadComposerDraftState, saveComposerDraftState, appendWithdrawnDraft, a
 import { useModelSelection } from "../composables/useModelSelection";
 import { imageLimitHint, usePendingUserImages } from "../composables/usePendingUserImages";
 import { toGalleryItems, storedImagesToRequest, type StoredUserImage, type ImageGalleryItem } from "../types/userImages";
+import { useSideChatTabs, sideChatTabs } from "../composables/sideChatTabs";
 import { refreshSessionStatus, setViewedCompletion } from "../composables/useSessionStatus";
 import { saveDraft, loadDraft, clearDraft, captureDraftScope } from "../utils/useDraftCache";
 import { isKnownPermissionGroupId, normalizePermissionGroupId, permissionForGroup, permissionSelectionId } from "../utils/permissionGroup";
@@ -443,7 +436,7 @@ import { ACTIVE_SESSION_PROCESSES_KEY } from "../components/chat/sessionProcessC
 import { toSubagentInfo, finishedToSubagentInfo, type SubagentFocusRequest } from "../components/chat/subagentView";
 /** The engine's conventional id for a session's main agent (the agent snapshot does not carry its own id). */
 import type { ActiveProcessItem } from "../api";
-import type { InheritedSubagentView, AgentStatusView, TodoView, SubagentView, PendingView, InboxView, TimelineReadError } from "../services/timeline/viewTypes";
+import type { InheritedSubagentView, AgentStatusView, SubagentView, PendingView, InboxView, TimelineReadError } from "../services/timeline/viewTypes";
 import { activeEngineSession, currentEngine, deviceHostState, onEngineSelectionChange, routeEngineSession, sessionEngineNamespace } from "../services/engineSelection";
 import { engineNamespaceKey } from "../utils/engineConnections";
 import { useLocale } from "../composables/useLocale";
@@ -740,15 +733,6 @@ const contextWindowSnapshot = computed(() =>
   contextSnapshot(timeline.agent.value, store.currentSessionId, currentAgentId.value),
 );
 
-/** Task list: engine `AgentSnapshot.todos` (the state vocabulary matches the task panel's four states). */
-const taskList = computed<TaskItem[]>(() =>
-  (timeline.agent.value?.todos ?? []).map((todo: TodoView): TaskItem => ({
-    id: todo.id,
-    subject: todo.content,
-    state: todo.status satisfies TaskState,
-  })),
-);
-
 const readErrorText = computed(() => {
   const error = timeline.readError.value;
   return error ? `${error.code} · ${error.message}` : "";
@@ -1002,9 +986,6 @@ const inputAreaEl = ref<HTMLElement | null>(null);
 
 /** First-screen timeline in flight: while true the message area is covered (removed as soon as the data is complete). */
 const bindingLoading = ref(true);
-/** Only task details expand inline; background processes have their own right-side tab. */
-const openPanel = ref<"tasks" | null>(null);
-
 // One session-wide registry includes processes from every agent, even unopened subagent details.
 // The observer stays subscribed for the whole session so a background start
 // appears in the composer chip within milliseconds of its commit, without
@@ -1561,7 +1542,9 @@ const dockCreateOptions = computed(() => [
   { id: "terminal", title: t("chat.dockTerminal"), icon: "terminal" },
   ...(isDesktop.value && browserEnabled.value ? [{ id: "browser", title: t("chat.dockBrowser"), icon: "browser" }] : []),
 ]);
+useSideChatTabs(workbench.panels, refreshSessionStatus);
 const dockPanels = computed(() => workbench.panels.value.map(panel => {
+  const side = panel.kind === "side-chat" && panel.sessionId ? sideChatTabs.get(panel.sessionId) : undefined;
   const option = dockCreateOptions.value.find(item => item.id === panel.kind);
   const fallback = panel.kind === "new" ? t("chat.dockNewTabTitle")
     : panel.kind === "files" ? t("chat.dockFileViewer") : option?.title || panel.kind;
@@ -1570,7 +1553,7 @@ const dockPanels = computed(() => workbench.panels.value.map(panel => {
     : undefined;
   const stable = panel.kind === "terminal" || panel.kind === "processes"
     || ((panel.kind === "files" || panel.kind === "side-chat") && closingDockPanels.has(dockInstanceId(panel.id)));
-  return { ...panel, title: panel.customTitle || (panel.kind !== "files" && panel.title) || fallback || panel.kind,
+  return { ...panel, running: side?.summary?.working, title: panel.customTitle || side?.title || (panel.kind !== "files" && panel.title) || fallback || panel.kind,
     icon: panel.kind === "new" ? "new" : option?.icon || "browser",
     ...(panel.kind === "browser" ? { iconUrl: browserTab?.favicon ?? null } : {}), stable };
 }));
@@ -2575,11 +2558,6 @@ onMounted(async () => {
 }
 .composer-panels:empty {
   display: none;
-}
-.composer-panels > :deep(.task-step-list) {
-  flex: 0 0 auto;
-  min-width: 0;
-  max-width: 100%;
 }
 .edit-resend-progress {
   display: flex;

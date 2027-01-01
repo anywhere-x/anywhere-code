@@ -29,7 +29,6 @@ function row(overrides: Partial<SubagentView> = {}): SubagentView {
     firstRoundFinishedAt: null,
     lastReason: "",
     awaitsProduct: false,
-    todos: [],
     ...overrides,
   };
 }
@@ -146,7 +145,6 @@ test("仅把未终态的派遣放进活跃清单", () => {
     first_round_started_at: null,
     first_round_finished_at: null,
     awaits_product: false,
-    todos: [],
   }]);
 });
 
@@ -210,14 +208,11 @@ test("dispatched（已派遣、子代理尚未登记）复用既有 created 词�
   assert.equal(idleNoOutcome?.state, "created");
 });
 
-test("待办清单透传；label 缺席退 name，两者都缺席退「通用」", () => {
+test("label 缺席退 name，两者都缺席退「通用」", () => {
   const [item, bare] = projectActiveSubagents([
-    row({
-      todos: [{ id: "1", subject: "读代码", state: "in_progress" }],
-    }),
+    row({}),
     row({ agentId: "child_bare", name: null, label: null }),
   ]);
-  assert.deepEqual(item?.todos, [{ id: "1", subject: "读代码", state: "in_progress" }]);
   assert.equal(item?.agent_name, "explorer");
   assert.equal(bare?.agent_label, "通用");
   assert.equal(bare?.agent_name, "");
@@ -355,7 +350,6 @@ test("waiting_* 机制状态不再映射 paused：机器等待按运行中呈现
     first_round_started_at: null,
     first_round_finished_at: null,
     awaits_product: true,
-    todos: [],
   });
   assert.equal(info.status, "running");
   assert.equal(info.childAgentId, "child_02");

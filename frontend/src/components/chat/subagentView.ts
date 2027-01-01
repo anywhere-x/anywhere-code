@@ -7,7 +7,7 @@
  * observation entries; it holds no reactive state and is all pure functions/types, so it is easy to unit test.
  */
 
-import type { ActiveSubagentItem, SubagentTodoItem } from "../../api";
+import type { ActiveSubagentItem } from "../../api";
 import type { AgentStatusView, PendingView } from "../../services/timeline/viewTypes";
 import { pendingNeedsUser } from "../../services/timeline/projection";
 import { t } from "../../composables/useLocale";
@@ -109,26 +109,6 @@ export function previewLine(raw: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/**Activity copy of an in-progress row (bottom of the list row): picks "what is being done right now" from the
- * todos.
- *
- * Selection order: the current in-progress item -> the last completed item -> the first todo item. Returns null
- * when there are no todos (the caller falls back to ``runningWorkingText()``, "working now...").
- * Only one item is picked — a list row is a one-line summary and the full list is in the details panel.
- */
-export function runningActivityLine(
-  todos: SubagentTodoItem[],
-): { text: string; state: SubagentTodoItem["state"] } | null {
-  if (!todos.length) return null;
-  const current = todos.find((item) => item.state === "in_progress");
-  if (current) return { text: current.subject, state: current.state };
-  const done = [...todos].reverse().find((item) => item.state === "completed");
-  if (done) return { text: done.subject, state: done.state };
-  const first = todos[0];
-  return first ? { text: first.subject, state: first.state } : null;
-}
-
-/**Fallback copy for an in-progress row without todos: the subagent is running, it just wrote no todo list. */
 export function runningWorkingText(): string {
   return t("chat.subagent.runningWorking");
 }

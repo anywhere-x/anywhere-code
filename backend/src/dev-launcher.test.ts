@@ -491,11 +491,13 @@ describe("development launcher delegates application startup without initializin
     const program = (text: string) => `#!/bin/sh\n# ${text}\nexit 0\n`;
     const executable = (name: string) => path.join(packageDirectory(name), "bin", name);
     const installed = (name: string) => fs.readFileSync(executable(name), "utf8");
-    const manifest = (name: string) => JSON.parse(fs.readFileSync(path.join(packageDirectory(name), "manifest.json"), "utf8")) as Record<string, { sha256?: string }>;
+    const manifest = (name: string) => JSON.parse(fs.readFileSync(path.join(packageDirectory(name), "manifest.json"), "utf8")) as Record<string, { sha256?: string; version?: string }>;
 
     /** A published pair in the platform packages, beside a harness build cache holding `built`. */
     function pair(built: string[]) {
       harness = path.join(directory, "anywhere-harness");
+      fs.mkdirSync(path.join(harness, "packages", "engine"), { recursive: true });
+      fs.writeFileSync(path.join(harness, "packages", "engine", "Cargo.toml"), '[workspace.package]\nversion = "0.3.3"\n');
       for (const [name, { entry, file }] of Object.entries(packages)) {
         const pkg = path.join(scope(), `${entry}-${suffix}`);
         fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
@@ -537,7 +539,9 @@ describe("development launcher delegates application startup without initializin
       expect(result.stdout).toMatch(/^\[engine\] local build \(from the sibling harness \(built engine \d\d:\d\d:\d\d, device \d\d:\d\d:\d\d\)\)$/m);
       for (const name of ["anywhere-engine", "anywhere-device"]) {
         expect(installed(name)).toMatch(new RegExp(`^#!/bin/sh\n# local ${name}\n`));
-        expect(manifest(name)[name === "anywhere-engine" ? "engine" : "device"]!.sha256).toBe(createHash("sha256").update(fs.readFileSync(executable(name))).digest("hex"));
+        const binary = manifest(name)[name === "anywhere-engine" ? "engine" : "device"]!;
+        expect(binary.version).toBe("0.3.3");
+        expect(binary.sha256).toBe(createHash("sha256").update(fs.readFileSync(executable(name))).digest("hex"));
       }
       expect(fs.readFileSync(path.join(scope(), ".local-engine-backup", "anywhere-engine"), "utf8")).toMatch(/published anywhere-engine/);
     });
@@ -584,6 +588,7 @@ describe("development launcher delegates application startup without initializin
       didNotStart(restored);
       expect(installed("anywhere-engine")).toMatch(/published anywhere-engine/);
       expect(manifest("anywhere-engine").engine!.sha256).toBe("published-digest");
+      expect(manifest("anywhere-engine").engine!.version).toBe("0.2.0");
       const again = launch(["--engine=restore"]);
       expect(again.status, again.stderr).toBe(0);
       expect(again.stdout).toContain("nothing to restore");

@@ -1,7 +1,7 @@
 /** Model-facing APP toolbox contract, independent of the server's routing logic.
  *  The input has two fields: `command` selects the command and `command_args` holds its own fields. */
 const approvalCommands = new Set([
-  "create_session", "send_message", "resolve_approval", "answer_question", "rename_session", "interrupt_session", "interrupt_subagent",
+  "create_session", "resolve_approval", "answer_question", "rename_session", "interrupt_session",
 ]);
 
 function toolFor(command: string) {

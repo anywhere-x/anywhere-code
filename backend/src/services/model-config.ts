@@ -416,8 +416,7 @@ export function listModelInCatalogue(
 }
 
 /** The AI reviewer's model (RV-01/RV-04): it runs on the first tier of the model's public tier list, on purpose.
- *  A reviewer's judgement is single and bounded, so it is given the cheapest tier the model offers. This is the one
- *  place a tier is chosen without the caller naming it, and it is chosen here, by name, for this caller alone. */
+ *  A reviewer's judgement is single and bounded, so it is given the cheapest tier the model offers. */
 export function buildReviewerModelConfig(
   modelId: string,
   db: ReturnType<typeof getDb>,
@@ -439,9 +438,14 @@ export function buildModelConfigFromModelId(
   return buildModelConfigWithMode(modelId, db, owner, { tier: "named", thinking })
 }
 
+/** Title generation prefers off, including for models without a thinking picker. */
+export function buildTitleModelConfig(modelId: string, db: ReturnType<typeof getDb>, owner: string) {
+  return buildModelConfigWithMode(modelId, db, owner, { tier: "title" })
+}
+
 /** How a model's tier is settled: none (the model is listed, not run), a tier the caller named, or the first tier
  *  of the public list — the AI reviewer's choice alone (RV-01/RV-04). */
-type BuildMode = { tier: "none" } | { tier: "named"; thinking: string } | { tier: "first" }
+type BuildMode = { tier: "title" } | { tier: "none" } | { tier: "named"; thinking: string } | { tier: "first" }
 
 function buildModelConfigWithMode(
   modelId: string,
@@ -462,6 +466,7 @@ function buildModelConfigWithMode(
   // in place of a missing choice. A run names its tier or does not start.
   const options = modelSelectionMetadata(row).thinking_options
   const tier = mode.tier === "none" ? null
+    : mode.tier === "title" ? (def.thinking.supports_off ? "off" : def.thinking.levels[0].name)
     : mode.tier === "first" ? reviewerTier(row.model, options)
     : requireThinkingTier(mode.thinking, row.model, options)
   // A listed model is not run, so it has no wire of its own: every field it carries is one every tier shares.

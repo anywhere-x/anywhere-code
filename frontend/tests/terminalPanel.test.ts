@@ -327,6 +327,24 @@ test("flat identity survives remount, session/instance switches and backend meta
   } finally { f.dispose(); }
 });
 
+test("reloading after a Local restart clears stale bindings and allows closing without touching another shell", async () => {
+  const f = fixture();
+  try {
+    await f.add("a"); await f.create("a");
+    await f.add("b"); await f.create("b");
+    f.records.delete("t1");
+    f.calls.length = 0;
+    await f.reload();
+    assert.ok(text(f.section("a")).includes("工作目录 A"));
+    assert.equal(await f.handles.get("a")!.beforeClose(), true);
+    assert.equal(f.calls.some(call => call.body?.terminal_id === "t1" || call.path.endsWith("/close")), false);
+    assert.deepEqual([...f.records.keys()], ["t2"]);
+    f.calls.length = 0;
+    await f.reload();
+    assert.equal(f.calls.filter(call => call.path.endsWith("/list")).length, 1);
+  } finally { f.dispose(); }
+});
+
 test("failed close preserves its PTY and returns false; retry and exact missing terminals permit closing", async () => {
   const f = fixture();
   try {

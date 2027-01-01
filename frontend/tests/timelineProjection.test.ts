@@ -228,7 +228,7 @@ test('真实dispatch_run快照→目录→卡片：续发与冷加载不改变�
   assert.equal(dispatchCardStatus(null), null)
 })
 
-test("代理快照：运行态/挂起/用量/上次调用/待办逐项归一", () => {
+test("代理快照：运行态/挂起/用量/上次调用逐项归一", () => {
   const view = projectAgent({
     rev: 9,
     status: "running",
@@ -251,7 +251,6 @@ test("代理快照：运行态/挂起/用量/上次调用/待办逐项归一", (
       completion_tokens: 321,
       tokens_per_s: 160.5,
     },
-    todos: [{ id: "t1", content: "改配置", status: "in_progress" }],
   });
   assert.ok(view);
   if (!view) return;
@@ -276,7 +275,6 @@ test("代理快照：运行态/挂起/用量/上次调用/待办逐项归一", (
   ] as const) assert.equal(projectAgent({ last_call } as never)?.lastCall?.thoughtMs, expected);
   assert.equal(projectAgent({ last_call: null } as never)?.lastCall, null);
   assert.equal(view.lastCall?.tokensPerS, 160.5);
-  assert.equal(view.todos[0]?.status, "in_progress");
   assert.equal(projectAgent(undefined), null);
 });
 
@@ -348,40 +346,6 @@ test("子代理快照：起止时刻按引擎的秒口径换成毫秒 ISO，缺�
   assert.equal(legacy?.firstRoundFinishedAt, null);
   assert.equal(legacy?.lastReason, "");
   assert.equal(legacy?.awaitsProduct, false);
-});
-
-test("子代理待办：引擎的 {content,status} 翻成卡片的 {subject,state}", () => {
-  // 两份快照的 todos 同形（SV-10）：引擎发 {id, content, status}，与主代理任务面板
-  // 吃的是同一份。卡片消费方要 {id, subject, state}——翻译在这一层做完。
-  // 曾经这里直接读 subject/state，读到 undefined，整行被丢掉，于是右侧列表与
-  // 派遣卡上的待办摘要恒为空。
-  const [view] = projectSubagentRows([{
-      agent_id: "child-1",
-      status: "running",
-      run_id: null,
-      last_title: null,
-      last_outcome: null,
-      suspended: false,
-      todos: [
-        { id: "t1", content: "读配置", status: "completed" },
-        { id: "t2", content: "改启动参数", status: "in_progress" },
-      ],
-    } as never]);
-  assert.deepEqual(view?.todos, [
-    { id: "t1", subject: "读配置", state: "completed" },
-    { id: "t2", subject: "改启动参数", state: "in_progress" },
-  ]);
-  // 状态不在词表内的行照旧丢弃，不猜。
-  const [dropped] = projectSubagentRows([{
-      agent_id: "child-2",
-      status: "running",
-      run_id: null,
-      last_title: null,
-      last_outcome: null,
-      suspended: false,
-      todos: [{ id: "t1", content: "x", status: "unknown_state" }],
-    } as never]);
-  assert.deepEqual(dropped?.todos, []);
 });
 
 test("会话观察集合：字段改名、缺席为空而不补默认值", () => {

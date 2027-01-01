@@ -193,6 +193,9 @@ export function createSideChat(options: {
         ...config,
         side_chat_source: { session_id: options.sourceSessionId },
         side_chat_captured: captured,
+        model_id: captured.model_id,
+        generate_title: !!currentOperation?.intent.snapshot.sourceText.trim(),
+        title: currentOperation?.intent.snapshot.sourceText.trim() || config.title,
       };
       const result = await options.deps.create(withSide);
       assertScope();

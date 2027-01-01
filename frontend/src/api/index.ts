@@ -396,6 +396,7 @@ export interface SessionConfig extends Partial<CreateProductEngineSessionSelecti
   /** The Side Chat panel's current selections, consumed once by its first-message creation. */
   side_chat_captured?: SideChatCapturedChoices;
   title?: string;
+  generate_title?: boolean;
   group_name?: string;
   project_path?: string;
   project_id?: string;
@@ -604,17 +605,6 @@ export interface ActiveSubagentItem {
    * **engine-internal waiting counts as false**. The "waiting for input" pill reads only this —
    * the engine's internal `waiting_*` machine states also include machine-side waits. */
   awaits_product: boolean;
-  /** This subagent's todo list (delivered by the engine with the activity slice; an empty array
-   * when there is nothing to do). List rows use it to show "what it is doing now" — the item
-   * selection rule lives in runningActivityLine. */
-  todos: SubagentTodoItem[];
-}
-
-/** Condensed subagent todo entry (list-display shape: the id/subject/state trio). */
-export interface SubagentTodoItem {
-  id: string;
-  subject: string;
-  state: "pending" | "in_progress" | "completed" | "cancelled" | "failed" | "abandoned";
 }
 
 /** System prompt section (the Context Detail section cards): the structured assembly product of
@@ -987,16 +977,14 @@ export const settings = {
   update: (data: Record<string, unknown>) => post("/settings", data),
 };
 
-/** The account's AI approval model. `model_id: null` is the default: the session's selected model reviews.
- *  `available` lists the models the account may choose; a saved id missing from it can no longer be used. */
-export interface AiReviewModelPreference {
+export interface ModelPreference {
   model_id: string | null;
   available: Array<{ id: string; model: string }>;
 }
-export const aiReviewModel = {
-  get: (signal?: AbortSignal) => get<AiReviewModelPreference>("/permission/ai-review-model", undefined, signal),
-  save: async (preference: { model_id: string | null }, signal?: AbortSignal): Promise<AiReviewModelPreference> => {
-    const response = await authedFetch(`${BASE}/permission/ai-review-model`, {
+const modelPreference = (path: string) => ({
+  get: (signal?: AbortSignal) => get<ModelPreference>(path, undefined, signal),
+  save: async (preference: { model_id: string | null }, signal?: AbortSignal): Promise<ModelPreference> => {
+    const response = await authedFetch(`${BASE}${path}`, {
       method: "PUT",
       signal,
       headers: { "Content-Type": "application/json" },
@@ -1005,9 +993,11 @@ export const aiReviewModel = {
     const data = await response.json().catch(() => ({}));
     assertResponseScope(response);
     if (!response.ok) raiseApiError(response, data);
-    return data as AiReviewModelPreference;
+    return data as ModelPreference;
   },
-};
+});
+export const aiReviewModel = modelPreference("/permission/ai-review-model");
+export const sessionTitleModel = modelPreference("/models/session-title-model");
 
 // ===== Product-side resource management (independent CRUD for models/tools/skills) =====
 

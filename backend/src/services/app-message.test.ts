@@ -8,8 +8,11 @@ describe("APP cross-session message envelope", () => {
     const text = "\n  <sample>中文 🪴 ]]> & literal\n";
     const xml = wrapAppMessage(text, source);
     expect(xml).toContain("<product_session_id>ps_a&amp;b</product_session_id>");
-    expect(xml).toContain("<agent_id>agent:&lt;one&gt;</agent_id>");
-    expect(unwrapAppMessage(xml)).toEqual({ text, source });
+    expect(xml).not.toContain("<agent_id>");
+    const visible = { text, source: { kind: source.kind, session_id: source.session_id } };
+    expect(unwrapAppMessage(xml)).toEqual(visible);
+    const prior = xml.replace("<message>", "<agent_id>agent:&lt;one&gt;</agent_id>\n<message>");
+    expect(unwrapAppMessage(prior)).toEqual(visible);
   });
 
   it("keeps quoted XML and partial envelopes as ordinary message text", () => {

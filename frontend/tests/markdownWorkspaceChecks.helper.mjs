@@ -15,8 +15,8 @@ export async function checkMarkdownWorkspace(browser, origin, unknownToolContext
   const model = { id: "fixture-model-id", model: "fixture-model", provider_id: "fixture-provider", provider_type: "openai", provider_enabled: 1, enabled: 1, api_format: "chat", thinking_options: [{ value: "off", label: "不思考" }], input_types: ["text"], capabilities: { tool_calling: true, structured_output: false, reasoning: false } };
   const spaces = [{ id: "workspace-project-a", cwd: "/fixture/a", device: "local", name: "本机空间" }, { id: "workspace-project-b", cwd: "/fixture/b", device: "remote", name: "远端空间" }];
   const agent = { rev: 1, status: "idle", run_id: null, last_title: null, last_outcome: null, suspended: false, step: 0, stage: null, tool_sources: [], config_request_id: null,
-    model: { id: model.id, name: "fixture-model", provider: "openai-chat", thinking_level: "off" }, permission: { preset: "workspace_default", presence: "attended", attitude: "cautious" },
-    workspace: { id: "workspace-project-a", cwd: "/fixture/a", list: spaces }, context_usage: null, last_call: null, todos: [] };
+    model: { id: model.id, name: "fixture-model", provider: "openai-chat", thinking_level: "off" }, permission: { name: null, preset: "workspace_default", presence: "attended", attitude: "cautious" },
+    workspace: { id: "workspace-project-a", cwd: "/fixture/a", list: spaces }, context_usage: null, last_call: null };
   if (unknownToolContext) agent.workspace = null;
   const entry = (key, kind, payload, seq, run = null) => ({ entry_key: key, kind, payload, seq, idx: 0, last_seq: seq, run_id: run, step: null, rev: 1 });
   const input = entry("input", "input.received", { request_id: "markdown-input", messages: [{ role: "user", content: "正文文件设备测试" }] }, 1, "markdown-run");
@@ -82,6 +82,7 @@ export async function checkMarkdownWorkspace(browser, origin, unknownToolContext
     if (url.pathname === "/api/sessions/accepted-rules") return json({ rules: [] });
     if (url.pathname === "/api/sessions/mark-read") return json({ success: true });
     if (request.method() === "GET" && url.pathname === "/api/permission/ai-review-model") return json({ model_id: null, available: [] });
+    if (request.method() === "GET" && url.pathname === "/api/models/session-title-model") return json({ model_id: null, available: [] });
     if (url.pathname === "/api/permission/presets") return json({ presets: [] });
     if (url.pathname === "/api/settings") return json({});
     if (["/api/providers", "/api/tools", "/api/skills"].includes(url.pathname)) return json({ items: [] });

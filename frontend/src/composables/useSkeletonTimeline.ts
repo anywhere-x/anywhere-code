@@ -22,7 +22,7 @@ export interface TimelineSource {
   /** Page-level state: loading / failure reason (engine errors pass through as-is, no invented copy). */
   loading: Ref<boolean>;
   error: Ref<string | null>;
-  /** This identity's ((session, agent)) own engine snapshot: run state / model / permission / usage / todo.
+  /** This identity's ((session, agent)) own engine snapshot: run state / model / permission / usage.
    * The subagent detail reads it to render the status bar — the parent session's config must not
    * impersonate a subagent's. */
   agent: Ref<AgentStatusView | null>;

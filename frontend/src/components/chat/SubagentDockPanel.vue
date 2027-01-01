@@ -47,19 +47,7 @@
                   :title="$t('chat.subagent.runningForTitle', { elapsed: runningElapsed(item), start: runningStartTitle(item) })"
                 >{{ $t('chat.subagent.runningFor', { elapsed: runningElapsed(item) }) }}</span>
               </span>
-              <!-- Secondary activity copy: when the todo item switches, the old sentence slides up and out and the new one
-                   slides in from below (the same translation language as the exploration group slots). Text only — the
-                   state is expressed by the shine, and no status icon is drawn any more. -->
-              <span class="sa-act-clip">
-                <TransitionGroup tag="span" class="sa-act-track" name="sa-act">
-                  <span
-                    :key="runningActivity(item)"
-                    class="sa-run-activity"
-                    :title="runningActivity(item)"
-                    v-scan="isWorking(item)"
-                  >{{ runningActivity(item) }}</span>
-                </TransitionGroup>
-              </span>
+              <span class="sa-run-activity" v-scan="isWorking(item)">{{ runningWorkingText() }}</span>
             </button>
             <!-- Stop sits flush right on the first line (the same line as "elapsed"), not centred across both lines. -->
             <button
@@ -169,7 +157,6 @@ import SubagentDetailPanel from "./SubagentDetailPanel.vue";
 import {
   runningWorkingText,
   previewLine,
-  runningActivityLine,
   finishedStatusLabel,
   finishedItemTime,
   resolveSubagentTarget,
@@ -247,14 +234,6 @@ watch(selected, current => {
 /**Per-second heartbeat while the panel is visible: the running "elapsed" and each row's relative instant advance with
  * it (the clock stops when hidden instead of idling in the background). */
 const now = useNowTick(() => props.active);
-
-/**Activity copy of an in-progress row: the current todo item (in progress -> last completed -> first item), or the
- * "working now..." fallback when there is no todo (the subagent is running but wrote no list).
- * Text only — the todo state is expressed by the activity row's shine, and no status icon is drawn twice. */
-function runningActivity(item: ActiveSubagentItem): string {
-  const line = runningActivityLine(item.todos ?? []);
-  return line ? line.text : runningWorkingText();
-}
 
 /**Stops the working shine while a product answer is awaited; an internal engine wait is not this marker. */
 function isWorking(item: ActiveSubagentItem): boolean {

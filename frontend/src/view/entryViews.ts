@@ -20,7 +20,7 @@ import { hasMessage, t } from "../composables/useLocale";
 /** Current user message: body and attachment references (attachments are in the engine's flat shape; triage happens in the render layer). */
 export interface UserMessageView {
   text: TextSource;
-  source?: AnywhereMessageSource;
+  source?: Pick<AnywhereMessageSource, "kind" | "session_id">;
   htmlReply?: HtmlAction;
   attachments: Array<Record<string, unknown>>;
 }

@@ -5,7 +5,7 @@ import { chatViewPolicy } from "../src/view/timelinePolicy";
 import { toFileView } from "../src/view/contentAdapter";
 import { setLocale } from "../src/composables/useLocale";
 import { projectWithLive } from "./fixtures/chatProjection";
-import { TimelineSync } from "../src/composables/timelineSync";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
 
 /**
@@ -119,10 +119,10 @@ for (const [name, title, nodeTitle, rowTitle] of [
   test(`${name}: 声明标题在流式、落库及终态路径都按当前语言翻译`, () => {
     setLocale("zh-CN");
     const store = new ConversationStore(`localized-${name}`);
-    const sync = new TimelineSync(store, chatViewPolicy);
-    sync.setLive({ rev: 1, items: { live: { key: "live", kind: "tool_call", call_id: "live", name, title, arguments: "", run_id: "r", step: 1 } } });
+    const sync = new TimelineReplay(store, chatViewPolicy);
+    sync.preview({ rev: 1, items: { live: { key: "live", kind: "tool_call", call_id: "live", name, title, arguments: "", run_id: "r", step: 1 } } });
     const kinds = ["model.call.tool_call", "tool.dispatched", "tool.ended"];
-    sync.docs({ timeline: kinds.map((kind, index) => ({
+    sync.commit({ timeline: kinds.map((kind, index) => ({
       entry_key: kind, kind, rev: 1, seq: index + 1, idx: 0, last_seq: index + 1, run_id: "r", step: index + 2,
       payload: { name, call_id: kind, title, ...(index === 2 ? { outcome: "completed" } : {}) },
     })) }, { kind: "summary" });
@@ -169,24 +169,24 @@ test("MCP 实时卡和历史卡使用调用自己的显示标题，缺失时显�
 });
 
 test("会话待办和改名工具有中英文标题", () => {
-  const tools = ["list_pending_requests", "resolve_approval", "answer_question", "rename_session", "list_session_subagents"];
+  const tools = ["list_pending_requests", "resolve_approval", "answer_question", "rename_session", "interrupt_session"];
   try {
     setLocale("zh-CN");
-    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["查看会话待办", "处理会话审批", "回答会话提问", "重命名会话", "查看会话子智能体"]);
+    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["查看会话待办", "处理会话审批", "回答会话提问", "重命名会话", "打断会话"]);
     setLocale("en");
-    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["List pending requests", "Decide approval", "Answer question", "Rename session", "List session subagents"]);
+    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["List pending requests", "Decide approval", "Answer question", "Rename session", "Interrupt session"]);
   } finally { setLocale("zh-CN"); }
 });
 
 test('apply_patch: every draft, failure and confirmed result is one category; its rows keep the concrete action', () => {
   const store = new ConversationStore('patch-titles');
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   const call = { kind: 'tool_call', name: 'apply_patch', title: 'Apply Patch', run_id: 'r', step: 2 };
-  sync.setLive({ rev: 1, items: {
+  sync.preview({ rev: 1, items: {
     a: { ...call, key: 'a', call_id: 'a', index: 0, arguments: '*** Begin Patch\n*** Add File: a.txt\n+one' },
     b: { ...call, key: 'b', call_id: 'b', index: 1, arguments: '*** Begin Patch\n*** Update File: b.txt\n@@\n-x\n+y' },
   } });
-  sync.docs({ timeline: ['failed', 'completed'].map((outcome, index) => ({
+  sync.commit({ timeline: ['failed', 'completed'].map((outcome, index) => ({
     entry_key: outcome, kind: 'tool.ended', rev: 1, seq: index + 1, idx: 0, last_seq: index + 1, run_id: 'r', step: 1,
     payload: { name: index ? 'apply_patch' : 'ApplyPatch', call_id: outcome, outcome, arguments: { input: '*** Begin Patch\n*** Delete File: x\n*** End Patch' },
       ...(index ? { file_change: { change: 'modified', path: 'y', added: 3, removed: 1, patch: '', patch_truncated: true } } : {}) },

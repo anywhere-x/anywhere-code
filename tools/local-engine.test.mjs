@@ -38,12 +38,16 @@ function fill({ published = true, built = ["anywhere-engine", "anywhere-device"]
   tools = path.join(product, "tools");
   build = path.join(cache, "workspaces", workspaceId(harness), "target", "release");
   mkdirSync(build, { recursive: true });
+  mkdirSync(path.join(harness, "packages", "engine"), { recursive: true });
+  writeFileSync(path.join(harness, "packages", "engine", "Cargo.toml"),
+    '[workspace.package]\nversion = "0.3.2"\n[workspace.dependencies]\nother = "1.0.0"\n');
   mkdirSync(tools, { recursive: true });
   copyFileSync(script, path.join(tools, "local-engine.mjs"));
   if (published) {
     for (const [entry, name] of PACKAGES) {
       const pkg = path.join(product, "backend", "node_modules", "@anywhere-x", `${entry}-${suffix}`);
       mkdirSync(path.join(pkg, "bin"), { recursive: true });
+      writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ version: "0.2.0" }));
       writeFileSync(path.join(pkg, "bin", name), fakeProgram(`published ${name}`), { mode: 0o755 });
       writeFileSync(path.join(pkg, "manifest.json"), JSON.stringify({
         schema_version: 1, platform: process.platform, arch: process.arch,
@@ -84,7 +88,8 @@ test("a local pair replaces both executables, keeps each manifest's digest true,
   for (const [index, entry] of locations().packages.entries()) {
     assert.match(text(bin(entry)), /^#!\/bin\/sh\n# local anywhere-/);
     assert.equal(manifest(entry)[entry.manifestKey].sha256, digestOf(bin(entry)), "the manifest digest follows the file");
-    assert.equal(manifest(entry)[entry.manifestKey].version, "0.2.0", "the package version is the package's own fact and is left alone");
+    assert.equal(manifest(entry)[entry.manifestKey].version, "0.3.2", "the executable manifest must follow the local build");
+    assert.equal(JSON.parse(text(path.join(entry.package, "package.json"))).version, "0.2.0", "npm still owns the package version");
     assert.deepEqual(manifest(entry).device_protocol, { protocol_version: 2, local_ipc_version: 1 });
     const backup = path.join(locations().backup, entry.name);
     assert.equal(digestOf(backup), publishedDigests[index], "the backup is byte-for-byte the published file");
@@ -108,6 +113,15 @@ test("a second install keeps the first backup, so restore returns to the publish
   }
   assert.equal(restorePublished(locations()), false, "nothing is left to restore");
   assert.deepEqual(describeInstalled(locations()), { source: "npm package", detail: "engine 0.2.0, device 0.2.0" });
+});
+
+test("a missing local workspace version refuses before either executable is replaced", () => {
+  fixture();
+  writeFileSync(path.join(harness, "packages", "engine", "Cargo.toml"), '[workspace.dependencies]\nversion = "9.0.0"\n');
+  const before = snapshot();
+  assert.throws(() => installLocalBuild(locations()), /workspace.package/);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(existsSync(locations().backup), false);
 });
 
 test("an incomplete build refuses before anything in the product changes", () => {

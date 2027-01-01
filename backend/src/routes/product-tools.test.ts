@@ -132,14 +132,19 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         return { text: "Orchid sender received the reply" };
       }
       if (wire.includes("project-permission-probe")) return { text: "Project ready" };
+      if (wire.includes("rename-approval-probe")) {
+        if (turn.input.some(item => item.call_id === "rename" && item.type === "function_call_output")) return { text: "Rename approved" };
+        return { tool: { id: "rename", name: "anywhere-app__use_with_approval",
+          arguments: { command: "rename_session", command_args: { target: "current", title: "Orchid" } } } };
+      }
       if (wire.includes("orchid-reply-probe")) {
         appTurns.push({ wire, model: turn.model });
         if (turn.input.some(item => item.call_id === "orchid-reply" && item.type === "function_call_output")) {
           return { text: "Orchid replied to the sender" };
         }
         const target = /<product_session_id>([^<]+)<\/product_session_id>/.exec(wire)?.[1];
-        const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use_with_approval")?.name;
-        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", command_args: { product_session_id: target, message: "orchid-reply-to-sender", model: "qm:high" } } } };
+        const tool = turn.tools?.find(entry => entry.name === "anywhere-app__use")?.name;
+        if (target && tool) return { tool: { name: tool, id: "orchid-reply", arguments: { command: "send_message", command_args: { product_session_id: target, message: "orchid-reply-to-sender" } } } };
       }
       if (/orchid-(search-probe|followup|override)/.test(wire)) {
         appTurns.push({ wire, model: turn.model });
@@ -156,20 +161,14 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       questionHelp = question?.description ?? "";
       if (question) {
         const parameters = question.parameters as { required?: string[]; properties?: Record<string, unknown>; additionalProperties?: boolean };
-        // What the real model request carries: two declared fields, a closed top level, and each command's
-        // required fields in the description, so the model can fill the call without failing once.
+        // Keep the closed interface on the wire and command syntax in the guide.
         expect(parameters.required).toEqual(["command", "command_args"]);
         expect(Object.keys(parameters.properties ?? {})).toEqual(["command", "command_args"]);
         expect(parameters.additionalProperties).toBe(false);
         expect((parameters.properties?.command_args as { type?: string }).type).toBe("object");
         const help = question?.description ?? "";
-        // Both fields are required, an optional field is omitted rather than written as null, and each command's
-        // line spells out its fields with their types, the allowed values and where a copied value comes from.
-        for (const expected of ["Both fields are required.", "never write null",
-          "request_environment_variables {scope:string(public|device), device_id?:string, keys:array}",
-          "ask_user_question {title:string, questions:array}", "list_models {offset?:integer}", "app-control.md"]) {
-          expect(help, expected).toContain(expected);
-        }
+        expect(help).toContain("read sessions");
+        expect(help).not.toMatch(/command_args|ask_user_question|limit|app-control/);
         expect(help).not.toMatch(/\bargs\b(?!_)/);
       }
       const tool = question?.name;
@@ -266,10 +265,7 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }
       return false;
     });
-    // The real model request carries the two-field description (asserted on the turn itself above) and
-    // points at the skill for the full formats.
-    expect(questionHelp).toContain("command_args");
-    expect(questionHelp).toContain("app-control.md");
+    expect(questionHelp).toContain("ask questions");
     expect(pending!.block_id).toMatch(/^b-/);
     expect(pending!.block).toEqual({ kind: "question", payload: releaseQuestion });
     const waiting = await fetch(`${state.base}/api/sessions/status`, { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": "local-user" }, body: JSON.stringify({ session_ids: [productSid] }) });
@@ -506,14 +502,14 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       expect(state.db.prepare("SELECT active_workspace_id FROM sessions WHERE id=?").get(created.session_id)).toEqual({ active_workspace_id: project.workspaces[0].id });
       expect(created.session_id).not.toBe(productSid);
       const target = { session_id: created.session_id };
-      expect((await call("list_sessions", filter)).items).toEqual([{ ...target, title: "Orchid", project_title: "Workspace", subagents: [] }]);
+      expect((await call("list_sessions", filter)).items).toEqual([{ ...target, title: "Orchid", project_title: "Workspace" }]);
       await until(async () => (await call("read_session", target)).messages.some((row: { text: string }) => row.text === "Orchid reply"));
       expect((await client.readSessionTimeline(binding.engine_session_id)).snapshot.agents[0].permission?.preset).toBe("workspace_default");
       const originalTurn = appTurns.find(turn => turn.wire.includes("orchid-search-probe"))!;
       expect(originalTurn.model).toBe("product-orchid");
       expect(originalTurn.wire).toContain("<anywhere_ai_message>");
       expect(originalTurn.wire).toContain(`<product_session_id>${sourceId}</product_session_id>`);
-      expect(originalTurn.wire).toContain("<agent_id>source-main</agent_id>");
+      expect(originalTurn.wire).not.toContain("<agent_id>");
       expect(originalTurn.wire).toContain("<message><![CDATA[orchid-search-probe]]></message>");
       const message = { ...target, message: "orchid-followup" };
       const receipt = await call("send_message", message);
@@ -530,8 +526,9 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       expect(older.messages[0]).toMatchObject({ text: "orchid-search-probe", from: "s1" });
       expect(await call("send_message", message)).toEqual(receipt);
       expect(appTurns.find(turn => turn.wire.includes("<![CDATA[orchid-followup]]>"))?.model).toBe("product-orchid");
-      await call("send_message", { ...target, message: "orchid-override", model: "qm:high" }, "check-override");
-      await until(async () => appTurns.some(turn => turn.wire.includes("<![CDATA[orchid-override]]>") && turn.model === "product-question"));
+      const override = await control.callTool({ ...productCommand("send_message", { ...target, message: "orchid-override", model: "qm:high" }),
+        _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "check-override" } });
+      expect(override).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('Unknown field "model"') }] });
       expect((await call("read_session", target)).title).toBe("Orchid");
       expect((await call("list_sessions", filter)).items).toMatchObject([{ ...target, title: "Orchid" }]);
       const search = await call("search_sessions", { query: "search-probe" });
@@ -560,18 +557,9 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         const outgoing = await localSender.callTool({ ...productCommand("send_message", { ...target, message: "orchid-reply-probe" }), _meta: { ...context, call_id: "reply-probe" } });
         expect(outgoing.isError).not.toBe(true);
       } finally { await localSender.close(); }
-      let approvedReply = false;
       await until(async () => {
         const { snapshot } = await client.readSessionTimeline(binding.engine_session_id);
-        const pending = snapshot.pending_blocks.find(block => block.kind === "approval");
-        if (pending && !approvedReply) {
-          expect(pending.request).toMatchObject({ basis: { code: "external_operation" } });
-          const coordinate = { product_session_id: created.session_id, agent_id: pending.agent_id, block_id: pending.block_id };
-          expect((await call("list_pending_requests", filter)).items).toContainEqual(expect.objectContaining({ ...target, requests: [{ agent_id: pending.agent_id, block_id: pending.block_id, role: "main", kind: "approval" }] }));
-          expect((await call("list_pending_requests", target)).items).toMatchObject([{ agent_id: pending.agent_id, block_id: pending.block_id, request: pending.request }]);
-          expect(await call("resolve_approval", { ...coordinate, decision: "approved" })).toMatchObject({ ...coordinate, status: "recorded" });
-          approvedReply = true;
-        }
+        expect(snapshot.pending_blocks.some(block => block.kind === "approval")).toBe(false);
         return (await call("read_session", target)).messages.some((row: { text: string }) => row.text === "Orchid replied to the sender");
       });
       const replyPage = await client.readSessionTimeline(binding.engine_session_id, { expand_recent: 1 });
@@ -585,13 +573,26 @@ it("real product Route → real MCP → engine SSE → product answer → origin
       }));
 
       expect(senderHistory.sources[senderHistory.messages.find((m: {text:string}) => m.text === "orchid-reply-to-sender").from]).toBe(created.session_id);
-      expect(approvedReply).toBe(true);
+      await call("send_message", { ...target, message: "rename-approval-probe" }, "rename-probe");
+      const pendingRename = await vi.waitFor(async () => {
+        const { snapshot } = await client.readSessionTimeline(binding.engine_session_id);
+        const approval = snapshot.pending_blocks.find(block => block.kind === "approval");
+        if (!approval) throw new Error("Waiting for rename approval");
+        return approval;
+      }, { timeout: 12000, interval: 50 });
+      expect(pendingRename.request).toMatchObject({ basis: { code: "external_operation" } });
+      const coordinate = { product_session_id: created.session_id, block_id: pendingRename.block_id };
+      expect((await call("list_pending_requests", filter)).items).toContainEqual(expect.objectContaining({ ...target,
+        requests: [{ block_id: pendingRename.block_id, kind: "approval" }] }));
+      expect((await call("list_pending_requests", target)).items).toMatchObject([{ block_id: pendingRename.block_id, request: pendingRename.request }]);
+      expect(await call("resolve_approval", { ...coordinate, decision: "approved" })).toMatchObject({ ...coordinate, status: "recorded" });
+      await until(async () => (await call("read_session", target)).messages.some((row: { text: string }) => row.text === "Rename approved"));
       await call("send_message", { ...target, message: "cross-question-probe" }, "ask-again");
       await until(async () => (await call("list_pending_requests", {})).items.some((item: { session_id: string; requests: { kind: string }[] }) =>
         item.session_id === created.session_id && item.requests.some(request => request.kind === "question")));
       const [panel] = (await call("list_pending_requests", target)).items;
-      expect(panel).toMatchObject({ kind: "question", role: "main", question: releaseQuestion });
-      const answered = await call("answer_question", { ...target, agent_id: panel.agent_id, block_id: panel.block_id,
+      expect(panel).toMatchObject({ kind: "question", question: releaseQuestion });
+      const answered = await call("answer_question", { ...target, block_id: panel.block_id,
         answers: [{ id: "environment", answer: "staging" }] });
       expect(answered.status).toBe("recorded");
       await until(async () => (await call("read_session", target)).messages.some((row: { text: string }) => row.text === "Cross answer received"));
@@ -620,11 +621,12 @@ it("real product Route → real MCP → engine SSE → product answer → origin
         ...target, message: "orchid-followup", permission: "full_access",
       }), _meta: { ...context, session_id: source.session_id, agent_id: "source-main", call_id: "permission-override" } });
       expect(attemptedOverride).toMatchObject({ isError: true, content: [{ type: "text",
-        text: 'INVALID_ARGUMENT: Unknown field "permission". Accepted fields: session_id, product_session_id, target, message, model.' }] });
-      const kept = await call("send_message", { ...target, message: "orchid-override", model: "qm:high" }, "keep-permission");
+        text: 'INVALID_ARGUMENT: Unknown field "permission". Accepted fields: session_id, product_session_id, target, message.' }] });
+      const kept = await call("send_message", { ...target, message: "orchid-override" }, "keep-permission");
       await until(async () => (await client.readSessionInput(binding.engine_session_id, kept.request_id)).status === "read");
       const active = (await client.readSessionTimeline(binding.engine_session_id)).snapshot.agents[0];
-      expect(active.model_id).toBe("qm");
+      expect(active.model_id).toBe("qm-orchid");
+      expect(active.thinking_level).toBe("high");
       expect(active.permission).toMatchObject({ preset: "readonly", name: "User-selected review" });
 
       for (const [permission, expected] of [
@@ -740,7 +742,12 @@ it("the product MCP advertises session controls and the structured question cont
     const listed = await client.listTools();
     expect(listed._meta).toEqual({ protocol: "anywhere-v2", product_toolbox: "Anywhere" });
     expect(listed.tools.map(tool => tool.name)).toEqual(["use", "use_with_approval"]);
+    expect(listed.tools[1].inputSchema.properties?.command.enum).toEqual([
+      "create_session", "resolve_approval", "answer_question", "rename_session", "interrupt_session",
+    ]);
     const schema = listed.tools[0].inputSchema;
+    expect(schema.properties?.command.enum).toContain("send_message");
+    expect(schema.properties?.command.enum).not.toContain("list_session_subagents");
     // Two declared fields and a closed top level: the model fills `command` and `command_args`, nothing else.
     expect(schema.required).toEqual(["command", "command_args"]);
     expect(Object.keys(schema.properties!)).toEqual(["command", "command_args"]);

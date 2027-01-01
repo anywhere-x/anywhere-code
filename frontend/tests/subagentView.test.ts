@@ -18,7 +18,6 @@ import {
   runningWorkingText,
   finishedItemTime,
   finishedStatusLabel,
-  runningActivityLine,
   finishedToSubagentInfo,
   toSubagentInfo,
   resolveFocusTarget,
@@ -258,44 +257,6 @@ test("终态清单类型导出可被消费方按字段读取", () => {
   assert.equal(item.firstRoundState, "completed");
 });
 
-test("当前活动行取项顺序：进行项 → 最近完成 → 首项；无待办返回 null", () => {
-  const todo = (id: string, subject: string, state: string) => ({
-    id, subject, state: state as never,
-  });
-
-  // 有待办但没有进行项、也没有完成项 → 首个待办项。
-  assert.deepEqual(
-    runningActivityLine([todo("1", "读代码", "pending"), todo("2", "写补丁", "pending")]),
-    { text: "读代码", state: "pending" },
-  );
-
-  // 有完成项、无进行项 → 最后一次完成项（列表顺序里最靠后的那条）。
-  assert.deepEqual(
-    runningActivityLine([
-      todo("1", "已完成A", "completed"),
-      todo("2", "待办B", "pending"),
-      todo("3", "已完成C", "completed"),
-    ]),
-    { text: "已完成C", state: "completed" },
-  );
-
-  // 有进行项 → 它优先（即使前面有完成项、后面有待办）。
-  assert.deepEqual(
-    runningActivityLine([
-      todo("1", "已完成A", "completed"),
-      todo("2", "正在做B", "in_progress"),
-      todo("3", "待办C", "pending"),
-    ]),
-    { text: "正在做B", state: "in_progress" },
-  );
-
-  // 有待办但全部已取消 → 回退首个待办项（不挑取消项，规则只看完成/进行）。
-  assert.deepEqual(
-    runningActivityLine([todo("1", "取消项", "cancelled")]),
-    { text: "取消项", state: "cancelled" },
-  );
-
-  // 没有待办 → null（调用方用「正在工作中…」兜底）。
-  assert.equal(runningActivityLine([]), null);
+test("运行中的子代理显示工作状态", () => {
   assert.equal(runningWorkingText(), "正在工作中…");
 });

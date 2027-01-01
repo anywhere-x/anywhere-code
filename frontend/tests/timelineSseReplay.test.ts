@@ -7,7 +7,7 @@ import { chatViewPolicy } from "../src/view/timelinePolicy.ts";
  * Rust 事件格式从带正文的 put 开始。这里只读夹具，不起服务。
  *
  * live 帧按消费方规则（SDK `applyLiveOp` 同一语义）应用成 live 文档，再交给
- * `TimelineSync.setLive`；docs 帧的条目按 rev 合并。期望值不经过同步层：最终
+ * `TimelineReplay.preview`；docs 帧的条目按 rev 合并。期望值不经过同步层：最终
  * 整页 + 每次执行展开的条目按 `entry_key` 去重后走 `projectEntries`，执行卡
  * 标为过程已取全。
  */
@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { applyLiveOp, emptyLiveDocument, type LiveDocument, type LiveEvent, type TimelineItem } from "@anywhere-x/engine-sdk/browser";
-import { TimelineSync } from "../src/composables/timelineSync.ts";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 
 // 状态类条目（与连接器 NOTICE_KINDS 同一集合；测试自持一份防循环依赖）
 const NOTICE_KINDS = new Set(["model_retry_wait", "mcp_prepare", "compaction"]);
@@ -53,16 +53,16 @@ function withoutRev(value: unknown): unknown {
 
 /**
  * 回放器：docs 帧进条目表；live 帧按消费方规则应用成 live 文档（与 SDK
- * `applyLiveOp` 同一语义），整份交给 `TimelineSync.setLive`。开屏 docs 带
+ * `applyLiveOp` 同一语义），整份交给 `TimelineReplay.preview`。开屏 docs 带
  * live 快照时整份替换。
  */
 class Player {
-  readonly sync: TimelineSync;
+  readonly sync: TimelineReplay;
   live: LiveDocument = emptyLiveDocument();
 
   constructor() {
-    this.sync = new TimelineSync(new ConversationStore("replay"), chatViewPolicy);
-    this.sync.ingestPage(fixture.initial as never);
+    this.sync = new TimelineReplay(new ConversationStore("replay"), chatViewPolicy);
+    this.sync.page(fixture.initial as never);
   }
 
   feed(sequence: Frame[], check?: (player: Player, at: number) => void): void {
@@ -76,19 +76,19 @@ class Player {
     if (frame.event === "docs") {
       const snapshot = frame.data.live as LiveDocument | undefined;
       if (snapshot) this.live = { rev: snapshot.rev, items: { ...snapshot.items } };
-      this.sync.docs(frame.data, { kind: "incremental" });
-      this.sync.setLive(this.live);
+      this.sync.commit(frame.data, { kind: "incremental" });
+      this.sync.preview(this.live);
     } else if (frame.event === "live") {
       const result = applyLiveOp(this.live, frame.data as unknown as LiveEvent);
       if (result.applied) this.live = result.doc;
-      this.sync.setLive(this.live);
+      this.sync.preview(this.live);
     }
   }
 
   /** 直接注入一份 live 文档（迟到帧用例）。 */
   setLive(doc: LiveDocument): void {
     this.live = doc;
-    this.sync.setLive(doc);
+    this.sync.preview(doc);
   }
 }
 
@@ -98,7 +98,7 @@ function expandSummaries(player: Player): void {
     const run = node as { kind: string; runId?: string; loadState?: string };
     if (run.kind !== "run" || run.loadState !== "summary") continue;
     const hit = finalRuns.find((each) => (each as { run: { entry_key: string } }).run.entry_key === run.runId);
-    if (hit) player.sync.ingestRun(hit);
+    if (hit) player.sync.detail(hit);
   }
 }
 
@@ -167,8 +167,8 @@ test("详情补齐后刷新：一个节点都不变（rev 也不动）", () => {
   player.feed(frames);
   expandSummaries(player);
   const before = JSON.stringify(player.sync.store.state.nodes);
-  player.sync.ingestPage(finalPage);
-  for (const run of finalRuns) player.sync.ingestRun(run);
+  player.sync.page(finalPage);
+  for (const run of finalRuns) player.sync.detail(run);
   assert.equal(JSON.stringify(player.sync.store.state.nodes), before);
 });
 
@@ -211,7 +211,7 @@ test("中途打开页面：开屏快照加其后事件与连续消费一致", ()
     // 开屏：之前的条目一次到齐（docs 帧的 timeline 合并）+ live 快照
     const before = frames.slice(0, join).filter((frame) => frame.event === "docs");
     const merged = before.flatMap((frame) => (frame.data.timeline as TimelineItem[] | undefined) ?? []);
-    rejoined.sync.docs({ rev: 0, timeline: merged }, { kind: "incremental" });
+    rejoined.sync.commit({ rev: 0, timeline: merged }, { kind: "incremental" });
     rejoined.setLive(snapshot);
     assert.deepEqual(modelOrder(rejoined), modelOrder(continuous), `第 ${join} 帧打开时思考和回答顺序不同`);
     rejoined.feed(frames.slice(join), assertNoDuplicates);
@@ -302,10 +302,10 @@ test("状态通知：引擎留下几条就画几条（不在前端合并）", ()
     const result = applyLiveOp(player.live, event as never);
     if (result.applied) {
       player.live = result.doc;
-      player.sync.setLive(result.doc);
+      player.sync.preview(result.doc);
     }
   };
-  player.sync.docs({ rev: 1, timeline: [{ entry_key: "r1", rev: 1, seq: 1, idx: 0,
+  player.sync.commit({ rev: 1, timeline: [{ entry_key: "r1", rev: 1, seq: 1, idx: 0,
     kind: "run", run_id: "r1", step: 0,
     payload: { title: "跑", trigger: { kind: "user_message" }, started_at: 1 } }] }, { kind: "incremental" });
   feed({ rev: 1, op: "put", item: {
@@ -325,10 +325,10 @@ test("MCP 初始化按执行合为一行，数量更新保持身份且最后一�
     const result = applyLiveOp(player.live, event as never);
     if (result.applied) {
       player.live = result.doc;
-      player.sync.setLive(result.doc);
+      player.sync.preview(result.doc);
     }
   };
-  player.sync.docs({ rev: 1, timeline: [{ entry_key: "r1", rev: 1, seq: 1, idx: 0,
+  player.sync.commit({ rev: 1, timeline: [{ entry_key: "r1", rev: 1, seq: 1, idx: 0,
     kind: "run", run_id: "r1", step: 0,
     payload: { title: "跑", trigger: { kind: "user_message" }, started_at: 1 } }] }, { kind: "incremental" });
   for (const [index, name] of ["docs", "fs", "web"].entries()) {
@@ -345,14 +345,14 @@ test("MCP 初始化按执行合为一行，数量更新保持身份且最后一�
   const key = notices[0].key;
   // 逐个结束：移除即消失
   const result = applyLiveOp(player.live, { rev: 9, op: "remove", keys: ["live:r1:mcp:fs"] } as never);
-  if (result.applied) { player.live = result.doc; player.sync.setLive(result.doc); }
+  if (result.applied) { player.live = result.doc; player.sync.preview(result.doc); }
   const remaining = player.sync.store.state.nodes.filter((node) => node.kind === "notice");
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].key, key);
   assert.equal(remaining[0].title, "MCP 初始化 · 正在连接 2 个服务");
   assert.equal(remaining[0].detail, "docs\nweb");
   const finished = applyLiveOp(player.live, { rev: 10, op: "remove", keys: ["live:r1:mcp:docs", "live:r1:mcp:web"] } as never);
-  if (finished.applied) player.sync.setLive(finished.doc);
+  if (finished.applied) player.sync.preview(finished.doc);
   assert.equal(player.sync.store.state.nodes.filter((node) => node.kind === "notice").length, 0);
 });
 
@@ -362,14 +362,14 @@ test("状态通知：孤儿条目照实显示（清理是引擎的责任）", ()
   // 让问题暴露在源头；"看不见"由引擎的 remove_run / clear 保证。
   const player = new Player();
   // 当前页只有 r2 的执行卡
-  player.sync.docs({ rev: 1, timeline: [{ entry_key: "r2", rev: 1, seq: 1, idx: 0,
+  player.sync.commit({ rev: 1, timeline: [{ entry_key: "r2", rev: 1, seq: 1, idx: 0,
     kind: "run", run_id: "r2", step: 0,
     payload: { title: "当前", trigger: { kind: "user_message" }, started_at: 2 } }] }, { kind: "incremental" });
   const feed = (event: Record<string, unknown>) => {
     const result = applyLiveOp(player.live, event as never);
     if (result.applied) {
       player.live = result.doc;
-      player.sync.setLive(result.doc);
+      player.sync.preview(result.doc);
     }
   };
   feed({ rev: 1, op: "put", item: { key: "live:r1:5:retry", run_id: "r1", step: 5,
@@ -393,8 +393,8 @@ test("最终回答标记：执行结束时最后一条是模型文字才 pin", (
     replaces: [],
   });
   const pinOf = (entries: unknown[]) => {
-    const sync = new TimelineSync(new ConversationStore("pin"), chatViewPolicy);
-    sync.docs({ rev: 9, timeline: entries as never }, { kind: "incremental" });
+    const sync = new TimelineReplay(new ConversationStore("pin"), chatViewPolicy);
+    sync.commit({ rev: 9, timeline: entries as never }, { kind: "incremental" });
     return sync.store.state.nodes.filter((node) => (node as { pin?: boolean }).pin).map((node) => node.key);
   };
   // ① 结束 + 最后一条是文字 → pin

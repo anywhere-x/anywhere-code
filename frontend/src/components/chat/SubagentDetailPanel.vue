@@ -43,16 +43,9 @@
         </div>
         <div v-if="!subagent.result" class="detail-empty">{{ $t('chat.subagent.observationUnavailable') }}</div>
       </div>
-      <div v-if="childTasks.length || childProcesses.length" class="sa-detail-footer">
+      <div v-if="childProcesses.length" class="sa-detail-footer">
         <!-- Chips wrap from the left; the process entry opens the shared session ProcessesDockPanel. -->
         <div class="sa-detail-footer-chips">
-          <TaskStepList
-            v-if="childTasks.length"
-            :tasks="childTasks"
-            :open="subOpenPanel === 'tasks'"
-            floating
-            @update:open="(v) => (subOpenPanel = v ? 'tasks' : null)"
-          />
           <ActiveProcessList
             v-if="childProcesses.length"
             :processes="childProcesses"
@@ -99,7 +92,7 @@
 import { contextSnapshot } from "../../services/timeline/usage";
 import RunStatusStrip from "./RunStatusStrip.vue";
 /**
- * Subagent details: header (identity + task name) + child session timeline + bottom (todo chips + status bar).
+ * Subagent details: header (identity + task name) + child session timeline + bottom (background processes + status bar).
  *
  * The child timeline uses this repo's `ChatSkeletonTimeline` (the skeleton already streams by (session, agent), so the
  * main and subagent sessions show as two independent event streams), and the status bar's model/thinking/permission/
@@ -114,7 +107,6 @@ import AgentAvatar from "../common/AgentAvatar.vue";
 import ChatSkeletonTimeline from "./ChatSkeletonTimeline.vue";
 import ContextPanel from "./ContextPanel.vue";
 import SubagentStatusBar from "./SubagentStatusBar.vue";
-import TaskStepList, { type TaskItem } from "./TaskStepList.vue";
 import ActiveProcessList from "./ActiveProcessList.vue";
 import type { ActiveProcessItem } from "../../api";
 import { ACTIVE_SESSION_PROCESSES_KEY } from "./sessionProcessContext";
@@ -146,10 +138,8 @@ const emit = defineEmits<{
 
 const contextOpen = ref(false);
 const childStuck = ref(true);
-/** Nested timeline instance: reads the subagent identity snapshot it exposes (model/permission/usage/todos). */
+/** Nested timeline instance: reads the subagent identity snapshot it exposes (model/permission/usage). */
 const childTimelineRef = ref<InstanceType<typeof ChatSkeletonTimeline> | null>(null);
-/** Only tasks expand locally; background processes open the shared session dock. */
-const subOpenPanel = ref<"tasks" | null>(null);
 
 /** The subagent identity's own engine snapshot (exposed by the skeleton): run state/model/permission/usage all come from
  * it, so the details issue no extra session request and never pass the parent session's configuration off as the
@@ -205,20 +195,9 @@ const thinkingLabel = computed(() => {
 /** Subagent permission summary: the preset reference, the permission display name and the effective disposition switches. */
 const permission = computed(() => childAgent.value?.permission ?? null);
 
-/** The subagent's todo list (the engine snapshot's `todos`, the same vocabulary as the main conversation's task panel). */
-const childTasks = computed<TaskItem[]>(() =>
-  (childAgent.value?.todos ?? []).map((todo) => ({
-    id: todo.id,
-    subject: todo.content,
-    state: todo.status,
-  })) as TaskItem[],
-);
-
-// Clear the task expansion when the subagent identity changes.
 watch(
   () => [props.sessionId, props.childAgentId] as const,
   () => {
-    subOpenPanel.value = null;
     childStuck.value = true;
   },
 );
@@ -305,11 +284,6 @@ function requestStop(): void {
   min-height: var(--size-8);
   gap: var(--space-2);
   flex-shrink: 0;
-}
-.sa-detail-footer-chips > :deep(.task-step-list) {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: min(100%, var(--composer-max, var(--size-207-5)));
 }
 .sa-detail-fallback { display: flex; flex-direction: column; gap: var(--space-2-5); overflow-y: auto; }
 .sa-agent-kind {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TimelineItem } from "@anywhere-x/engine-sdk";
-import { TimelineSync } from "../src/composables/timelineSync";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { setLocale, t } from "../src/composables/useLocale";
 import { deriveRows } from "@anywhere-x/conversation-skeleton";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
@@ -39,7 +39,7 @@ function workTotals(store: ConversationStore): Array<{ label: string; count: num
 
 test("命令卡和工作过程使用历史调用的声明标题", () => {
   const store = new ConversationStore("work-summary-call-title");
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   const intent = "列出当前工作目录";
   setLocale("zh-CN");
   try {
@@ -48,7 +48,7 @@ test("命令卡和工作过程使用历史调用的声明标题", () => {
     const switchWorkspace = entry("switch", "tool.ended", {
       call_id: "switch", name: "SwitchWorkspace", title: "Switch Workspace", outcome: "completed",
     }, 5);
-    sync.docs({ timeline: [run(), bashEnded("direct", 2), approved, denied, switchWorkspace] }, { kind: "summary" });
+    sync.commit({ timeline: [run(), bashEnded("direct", 2), approved, denied, switchWorkspace] }, { kind: "summary" });
     for (const [locale, title, summary] of [
       ["zh-CN", "执行命令", "执行命令 × 3 · 切换空间 × 1"],
       ["en", "Run command", "Run command × 3 · Switch workspace × 1"],
@@ -71,8 +71,8 @@ test("命令卡和工作过程使用历史调用的声明标题", () => {
 test("外部工具按引擎标题归类，缺标题时按工具名", () => {
   setLocale("zh-CN");
   const store = new ConversationStore("work-summary-external");
-  const sync = new TimelineSync(store, chatViewPolicy);
-  sync.docs({ timeline: [run(),
+  const sync = new TimelineReplay(store, chatViewPolicy);
+  sync.commit({ timeline: [run(),
     entry("custom", "tool.ended", { name: "CustomTool", call_id: "custom", outcome: "completed" }, 2),
     entry("search", "tool.ended", { name: "mcp__web__search", title: "Search web", call_id: "search", outcome: "completed" }, 3),
     entry("fetch", "tool.ended", { name: "mcp__web__fetch", title: "Fetch page", call_id: "fetch", outcome: "completed" }, 4),
@@ -90,8 +90,8 @@ const patch = (...paths: string[]) => ({
 test("补丁按展开后显示的文件行计数，单文件工具各计一行", () => {
   setLocale("zh-CN");
   const store = new ConversationStore("work-summary-file-edit");
-  const sync = new TimelineSync(store, chatViewPolicy);
-  sync.docs({ timeline: [run(),
+  const sync = new TimelineReplay(store, chatViewPolicy);
+  sync.commit({ timeline: [run(),
     patchCall("batch", 2, { arguments: patch("commit.rs", "lease.rs", "write.rs") }),
     entry("write", "tool.ended", { call_id: "write", name: "Write", title: "Write File", outcome: "completed",
       arguments: { path: "active_tool.rs" }, file_change: { path: "/w/active_tool.rs", change: "created", added: 73, removed: 0 } }, 3),
@@ -118,10 +118,10 @@ test("文件编辑工具正是时间线画成文件行的那三个，其余内�
 test("补丁混用创建、修改、删除和移动时仍归为文件编辑，参数不全时不另立类别", () => {
   setLocale("zh-CN");
   const store = new ConversationStore("work-summary-file-edit-mixed");
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   const mixed = "*** Begin Patch\n*** Add File: active_tool.rs\n+new\n*** Delete File: gone.rs\n"
     + "*** Update File: old.rs\n*** Move to: lib/new.rs\n-a\n+b\n*** End Patch";
-  sync.docs({ timeline: [run(),
+  sync.commit({ timeline: [run(),
     patchCall("mixed", 2, { arguments: { input: mixed } }),
     patchCall("partial", 3, { arguments: { input: "*** Begin Patch\n*** D" } }),
     patchCall("edit", 4, { arguments: { input: patch("run.rs") }, file_change: { path: "/w/run.rs", change: "modified", added: 10, removed: 0 } }),
@@ -155,8 +155,8 @@ test("代理交互按真实子代理身份保留定义名和首次出现的顺�
     entry("thought", "model.call.reasoning", { reasoning: "Missing an identity" }, 9),
   ];
   const store = new ConversationStore("subagent-interaction");
-  const sync = new TimelineSync(store, chatViewPolicy);
-  sync.docs({ timeline: [run(), ...rows] }, { kind: "summary" });
+  const sync = new TimelineReplay(store, chatViewPolicy);
+  sync.commit({ timeline: [run(), ...rows] }, { kind: "summary" });
   assert.deepEqual(subagentInteractionParticipants(store.state.nodes), [
     { id: "child-a", name: "worker" },
     { id: "child-b", name: "worker", label: "执行者" },

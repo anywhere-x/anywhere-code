@@ -152,14 +152,14 @@ describe("ensureBuiltinSkillsMaterialized", () => {
       await server.connect(host);
       await client.connect(peer);
       const { tools } = await client.listTools();
-      // The declaration has two fields, and its description lists every command with its required fields.
+      // The declaration has two fields, and the guide carries the command signatures.
       const published = tools.flatMap(tool => {
         const fields = tool.inputSchema.properties as { command: { enum: string[] }; command_args: { type: string } };
         expect(Object.keys(tool.inputSchema.properties as object)).toEqual(["command", "command_args"]);
         expect(tool.inputSchema.required).toEqual(["command", "command_args"]);
         expect(tool.inputSchema.additionalProperties).toBe(false);
         expect(fields.command_args.type).toBe("object");
-        for (const command of fields.command.enum) expect(tool.description, command).toContain(`${command} {`);
+        for (const command of fields.command.enum) expect(tool.description, command).not.toContain(`${command} {`);
         return fields.command.enum.map(command => `${tool.name}/${command}`);
       });
       expect(published).toHaveLength(productCommands.length);
@@ -172,10 +172,10 @@ describe("ensureBuiltinSkillsMaterialized", () => {
         expect(validator.getValidator(advertised.inputSchema)(input), name).toMatchObject({ valid: true });
         expect(input, "the retired args name").not.toHaveProperty("args");
         expect(validator.getValidator(tool.inputSchema)(input.command_args), input.command).toMatchObject({ valid: true });
-        // The description line for this command agrees with its schema: every field is named with its type,
+        // The guide entry for this command agrees with its schema: every field is named with its type,
         // optional fields alone carry "?", and an enum's allowed values are spelled out. The model fills the
         // call from this line, so it must not drift from what the command accepts.
-        const line = advertised.description.split("\n").find(text => text.startsWith(`${input.command} {`))!;
+        const line = chapter.split("\n").find(text => text.startsWith(`${input.command} {`))!;
         const inside = line.slice(line.indexOf("{") + 1, line.indexOf("}"));
         // A command without fields shows "{}". Fields are separated by ", " outside parentheses: a hint in
         // parentheses may itself contain a comma and a colon, as in (model:tier, from list_models).
@@ -197,13 +197,24 @@ describe("ensureBuiltinSkillsMaterialized", () => {
           const head = text.slice(0, colon);
           return [head.replace(/\?$/, ""), { optional: head.endsWith("?"), type: text.slice(colon + 1, end), hint: hintAt === -1 ? "" : text.slice(hintAt) }];
         }));
-        const properties = tool.inputSchema.properties as Record<string, { type?: string; enum?: string[] }>;
+        const properties = tool.inputSchema.properties as Record<string, {
+          type?: string; enum?: string[]; minimum?: number; maximum?: number; maxLength?: number;
+          minItems?: number; maxItems?: number; uniqueItems?: boolean;
+        }>;
         expect([...spelled.keys()].sort(), input.command).toEqual(Object.keys(properties).sort());
         const requiredFields = new Set(tool.inputSchema.required ?? []);
         for (const [key, field] of Object.entries(properties)) {
           const shown = spelled.get(key)!;
           expect(shown.optional, `${input.command}.${key} optional`).toBe(!requiredFields.has(key));
           expect(shown.type, `${input.command}.${key} type`).toBe(field.enum ? "string" : field.type ?? "string");
+          const hint = expect(shown.hint, `${input.command}.${key} limits`);
+          const lower = field.minimum ?? field.minItems;
+          const upper = field.maximum ?? field.maxItems;
+          if (lower !== undefined && upper !== undefined) hint.toContain(`${lower}..${upper}`);
+          else if (lower !== undefined) hint.toContain(`>=${lower}`);
+          else if (upper !== undefined) hint.toContain(`<=${upper}`);
+          if (field.maxLength !== undefined) hint.toContain(`max ${field.maxLength} chars`);
+          if (field.uniqueItems) hint.toContain("unique");
           if (field.enum) expect(shown.hint, `${input.command}.${key} values`).toBe(`(${field.enum.join("|")})`);
         }
       }

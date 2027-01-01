@@ -207,7 +207,6 @@ const dispatchFacts = ref<Map<string, DispatchFact>>(new Map([
     firstRoundStartedAt: new Date(Date.now() - 192_000).toISOString(),
     firstRoundFinishedAt: null,
     awaitsProduct: false,
-    todos: [],
   } satisfies DispatchFact],
 ]));
 provide(SUBAGENT_FACTS_KEY, dispatchFacts);

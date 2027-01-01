@@ -12,7 +12,7 @@ test('approval model belongs to all conversations and stays independent of provi
     model, id: 'm' + i, provider_id: i < 2 ? '0' : '1', context_size: i < 2 ? 1048576 : 131072, multimodal: !i,
   }))
   const errors = [], writes = []
-  let selected = null, failRead = false
+  let selected = null, titleModel = null, failRead = false
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
@@ -23,6 +23,10 @@ test('approval model belongs to all conversations and stays independent of provi
     if (path === '/api/providers') return send({ items: providers })
     if (path === '/api/models' || path === '/api/models/available') return send({ items: models })
     if (path === '/api/settings') return send({})
+    if (path === '/api/models/session-title-model') {
+      if (req.method() === 'PUT') titleModel = req.postDataJSON().model_id
+      return send({ model_id: titleModel, available: models.map(({ id, model }) => ({ id, model })) })
+    }
     if (path === '/api/permission/ai-review-model') {
       expect(url.searchParams.has('session_id')).toBe(false)
       if (failRead) return route.fulfill({ status: 503, json: { error: 'offline' } })
@@ -42,8 +46,14 @@ test('approval model belongs to all conversations and stays independent of provi
     return route.fulfill({ status: 501, body: '{}' })
   })
   await page.goto(test.info().project.use.baseURL + '/#/settings/models')
-  const trigger = page.locator('.review-setting .model-trigger')
+  const trigger = page.locator('.model-trigger').filter({ hasText: 'AI 审批模型' })
+  const titleTrigger = page.locator('.model-trigger').filter({ hasText: '会话标题模型' })
   const panel = page.locator('.review-model-popper:visible')
+  await expect(trigger).toContainText('跟随会话模型')
+  await expect(titleTrigger).toContainText('跟随会话模型')
+  await titleTrigger.click()
+  await panel.getByRole('option', { name: /glm-5.4/ }).click()
+  await expect(titleTrigger).toContainText('glm-5.4')
   await expect(trigger).toContainText('跟随会话模型')
   await expect(page.locator('.model-row .model-badge').first()).toHaveText('1.05M')
   await trigger.click()
@@ -60,6 +70,7 @@ test('approval model belongs to all conversations and stays independent of provi
   await expect(trigger).toContainText('kimi-k3')
   await page.reload()
   await expect(trigger).toContainText('kimi-k3')
+  await expect(titleTrigger).toContainText('glm-5.4')
   expect(writes).toEqual([{ model_id: 'm3' }])
   selected = 'deleted'
   await page.reload()

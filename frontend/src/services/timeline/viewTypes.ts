@@ -4,14 +4,6 @@
  */
 
 import type { AgentPermission, MessageMetadata } from "@anywhere-x/engine-sdk";
-import type { SubagentTodoItem } from "../../api";
-
-/** One todo list entry (taken from `AgentSnapshot.todos`, sourced from the tool's TodoWrite state). */
-export interface TodoView {
-  id: string;
-  content: string;
-  status: "pending" | "in_progress" | "completed" | "cancelled";
-}
 
 /** Tool-source preparation result (`AgentSnapshot.tool_sources`). */
 export interface ToolSourceView {
@@ -93,16 +85,7 @@ export interface AgentStatusView {
     cacheCreationTokens: number | null;
     tokensPerS: number | null;
   } | null;
-  todos: TodoView[];
 }
-
-/**
- * Subagent todo row.
- *
- * It reuses the tightened vocabulary from the product API (`SubagentTodoItem`) directly: that is already "the three-key
- * trimmed item in list-display wording", and building another same-shaped type here would only create two copies that drift.
- */
-export type SubagentTodoView = SubagentTodoItem;
 
 /**
  * Subagent row (`SubagentsSnapshot.items`, identical to an engine agent list row).
@@ -168,8 +151,6 @@ export interface SubagentView {
   lastReason: string;
   /** The observation declares an unanswered question or human approval owned by this subagent. */
   awaitsProduct: boolean;
-  /** That subagent's todo list; empty array when the engine does not send it (old frame / no list created). */
-  todos: SubagentTodoView[];
   /** Summary of the body text handed back last time (the engine truncates to 400 characters, SV-10). Shown on the second line of a completed
    *  row; empty string for failed/interrupted rows (explained by `lastReason`). */
   resultPreview: string;

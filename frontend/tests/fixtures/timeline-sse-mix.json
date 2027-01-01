@@ -19,12 +19,9 @@
    "stage": null,
    "tool_sources": [],
    "config_request_id": null,
-   "model": null,
-   "permission": null,
    "device": null,
    "context_usage": null,
-   "last_call": null,
-   "todos": []
+   "last_call": null
   }
  },
  "frames": [
@@ -56,12 +53,9 @@
      "stage": null,
      "tool_sources": [],
      "config_request_id": null,
-     "model": null,
-     "permission": null,
      "device": null,
      "context_usage": null,
-     "last_call": null,
-     "todos": []
+     "last_call": null
     },
     "subagents": {
      "rev": 0,
@@ -211,10 +205,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -228,8 +224,7 @@
       "window": 128000,
       "compact_at": 102400
      },
-     "last_call": null,
-     "todos": []
+     "last_call": null
     }
    }
   },
@@ -505,10 +500,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -528,8 +525,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -602,10 +598,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -625,8 +623,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -753,10 +750,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -776,8 +775,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -846,10 +844,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -869,8 +869,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -938,10 +937,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -961,8 +962,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1181,10 +1181,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1204,8 +1206,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1275,10 +1276,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1298,8 +1301,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1367,10 +1369,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1390,8 +1394,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1630,10 +1633,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1653,8 +1658,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1711,10 +1715,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1734,8 +1740,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1831,10 +1836,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1854,8 +1861,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -2041,10 +2047,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -2064,8 +2072,7 @@
       "duration_ms": 3.0148749999998614,
       "completion_tokens": 4,
       "tokens_per_s": 2812.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -2122,10 +2129,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -2145,8 +2154,7 @@
       "duration_ms": 3.0148749999998614,
       "completion_tokens": 4,
       "tokens_per_s": 2812.3
-     },
-     "todos": []
+     }
     }
    }
   }
@@ -2325,10 +2333,12 @@
     "tool_sources": [],
     "config_request_id": "R-1",
     "model": {
+     "id": null,
      "name": "product-timeline-mix",
      "provider": "openai-chat"
     },
     "permission": {
+     "name": null,
      "preset": "workspace_default",
      "presence": "attended",
      "attitude": "cautious"
@@ -2348,8 +2358,7 @@
      "duration_ms": 3.0148749999998614,
      "completion_tokens": 4,
      "tokens_per_s": 2812.3
-    },
-    "todos": []
+    }
    }
   },
   "runs": {
