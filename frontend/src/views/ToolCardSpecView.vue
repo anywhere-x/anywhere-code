@@ -563,7 +563,7 @@ const cases: Case[] = [
     inbox: {
       noticeKind: "inbox.subagent_result",
       title: "代码审查员已完成 frontend/src/components/chat 下全部工具卡的排版审查并给出三条结论",
-      detail: "## 结论\n\n1. 待办清单头部固定标签被压到 16px\n2. 展开清单单行截断\n3. 发送卡在窄列溢出行框\n",
+      detail: "## 结论\n\n1. 工具行头部固定标签被压到 16px\n2. 展开详情单行截断\n3. 发送卡在窄列溢出行框\n",
     },
   },
   {

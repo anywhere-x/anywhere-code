@@ -1242,9 +1242,8 @@ export class BrowserGuestManager {
   }
 
   /**
-   * Agent single-frame screenshot facade. MCP migrates in the cutover Todo; for now the point is to
-   * pin every screenshot onto the same priority queue and to require viewport changes to go through
-   * the renderer stable handshake first.
+   * Route single-frame screenshots through the shared priority queue. Viewport changes must
+   * complete the renderer stability handshake before capture.
    */
   async captureJpeg(
     sessionId: string,

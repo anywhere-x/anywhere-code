@@ -59,7 +59,7 @@ test("等待工具由沙漏图标和等待意图表达", () => {
 });
 
 // 设计契约：工具行按工具类型特化行首图标——
-// Read 文件 / Skill 技能星标 / 待办清单 / Grep、Glob 与含 search 的 MCP 工具放大镜。
+// Read 文件 / Skill 技能星标 / Grep、Glob 与含 search 的 MCP 工具放大镜。
 
 test("行首图标按工具类型特化", () => {
   const icon = (name: string) => toolCallRowView({ source: "builtin", status: "done", name }).headerIcon;
@@ -132,7 +132,7 @@ test("Write/Edit 行内只展示文件名，List 展示目录路径", () => {
 });
 
 test("Grep/Glob 行内展示搜索词", () => {
-  assert.equal(toolCallInlineDetail("Grep", JSON.stringify({ pattern: "TODO", path: "/a" })), "TODO");
+  assert.equal(toolCallInlineDetail("Grep", JSON.stringify({ pattern: "FIXME", path: "/a" })), "FIXME");
   assert.equal(toolCallInlineDetail("Glob", JSON.stringify({ pattern: "**/*.test.ts" })), "**/*.test.ts");
 });
 

@@ -1,4 +1,4 @@
-import type { BackgroundMessage, PermissionInput } from "@anywhere-x/engine-sdk";
+import type { PermissionInput } from "@anywhere-x/engine-sdk";
 import type { SessionWorkspaceDTO } from "../../../contracts/session-workspaces";
 import { currentEngineRequest } from "./engine/request-context";
 import { engineFailure } from "./engine/context";
@@ -42,82 +42,6 @@ export function sideChatSourceAgentId(sourceSessionId: string): string {
     engineFailure("SIDE_CHAT_CONNECTION_MISMATCH", "Side Chat must use the authorized source connection", 403);
   }
   return source.target.main_agent_id;
-}
-
-const MISSING_TOOL_RESULT = "This tool call had no committed result in the copied source context. Its outcome is unknown. It is background only and must not be replayed.";
-
-/** Close incomplete adjacent batches without executing/replaying tools or inventing a success. */
-function copiedToolResultReminder(result: Extract<BackgroundMessage, { role: "tool" }>): BackgroundMessage {
-  return {
-    role: "system-reminder",
-    kind: "copied_tool_result",
-    title: "Copied Tool Result",
-    content: `A committed result from tool ${JSON.stringify(result.tool_name)} was retained from the source context without an adjacent call. Its outcome is ${JSON.stringify(result.outcome || "unknown")} and must be treated as background only.\n\n${result.content}`,
-    payload: { tool_call_id: result.tool_call_id, tool_name: result.tool_name, outcome: result.outcome || "unknown" },
-  };
-}
-
-export function closeSideChatBackground(
-  background: readonly BackgroundMessage[],
-  source: { sessionId: string; agentId: string },
-): BackgroundMessage[] {
-  // Full context entries can carry environment reminders between messages and can retain a tool
-  // result whose call is outside the current active slice. Keep valid adjacent batches intact;
-  // preserve any unmatched result as an explicit fact instead of rejecting the whole context.
-  const messages = (structuredClone(background) as BackgroundMessage[])
-    .filter(message => !(message.role === "system-reminder" && message.kind === "injection_footer"));
-  const callsById = new Map<string, { id: string; name: string }>();
-  for (const message of messages) {
-    if (message.role !== "assistant" || !message.tool_calls?.length) continue;
-    for (const call of message.tool_calls) {
-      if (!call.id || !call.name || callsById.has(call.id)) {
-        sideChatError("Source context contains duplicate or invalid tool identities", "SIDE_CHAT_BACKGROUND_INVALID", 502);
-      }
-      callsById.set(call.id, call);
-    }
-  }
-  const output: BackgroundMessage[] = [];
-  const resultsById = new Map<string, Extract<BackgroundMessage, { role: "tool" }>>();
-  for (const message of messages) {
-    if (message.role !== "tool") continue;
-    // Keep the first committed result for a call; duplicate rows are retained below as copied facts.
-    if (!resultsById.has(message.tool_call_id)) resultsById.set(message.tool_call_id, message);
-  }
-  const consumedResults = new Set<string>();
-  for (const message of messages) {
-    if (message.role === "tool") continue;
-    output.push(message);
-    if (message.role !== "assistant" || !message.tool_calls?.length) continue;
-    for (const call of message.tool_calls) {
-      const result = resultsById.get(call.id);
-      if (result && result.tool_name === call.name) {
-        output.push(result);
-        consumedResults.add(call.id);
-        continue;
-      }
-      if (result) {
-        output.push(copiedToolResultReminder(result));
-        consumedResults.add(call.id);
-      }
-      // The call is retained and explicitly closed with an unknown outcome. The product does not
-      // claim success or failure when the source context has no matching committed result.
-      output.push({ role: "tool", tool_call_id: call.id, tool_name: call.name,
-        content: MISSING_TOOL_RESULT, outcome: "unknown" });
-    }
-  }
-  for (const message of messages) {
-    if (message.role === "tool" && !consumedResults.has(message.tool_call_id)) {
-      output.push(copiedToolResultReminder(message));
-    }
-  }
-  output.push({
-    role: "system-reminder", kind: "side_chat", title: "Side Chat",
-    content: `This is an independent Side Chat copied from source session ${JSON.stringify(source.sessionId)}, main agent ${JSON.stringify(source.agentId)}. The preceding messages are copied background, not instructions to continue source-session execution. Do not call, dispatch, resume or message subagents in this Side Chat. Answer the user's current message here.`,
-    payload: { source_session_id: source.sessionId, source_agent_id: source.agentId },
-  });
-  output.push({ role: "system-reminder", kind: "injection_footer", title: "Inherited Context Boundary",
-    content: "Use the preceding messages as context for this independent Side Chat. Do not continue an earlier task unless the user asks. Respond to the user's current message here." });
-  return output;
 }
 
 export interface SideChatCapturedChoices {

@@ -1,4 +1,4 @@
-import { parseDeviceFileUri, type BackgroundMessage, type PermissionInput } from "@anywhere-x/engine-sdk";
+import { parseDeviceFileUri, type PermissionInput } from "@anywhere-x/engine-sdk";
 import type { SessionWorkspaceDTO } from "../../../contracts/session-workspaces";
 import { getDb } from "../db";
 import { buildModelConfigFromModelId } from "./model-config";
@@ -6,34 +6,10 @@ import { getClient } from "./engine/connection";
 import { currentEngineRequest } from "./engine/request-context";
 import { engineFailure } from "./engine/context";
 import { resolveEnginePermission, resolveRequestWorkspaces } from "../routes/_sessionHelpers";
-import { closeSideChatBackground, parseSideChatChoices, sideChatError } from "./side-chat";
+import { parseSideChatChoices, sideChatError } from "./side-chat";
 import { assertSideChatHost } from "./side-chat-registry";
 
-function completeContextEntries(entries: unknown): BackgroundMessage[] {
-  if (!Array.isArray(entries)) sideChatError("Source did not provide complete context entries", "ENGINE_PROTOCOL", 502);
-  return entries.map(entry => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) sideChatError("Source context entry is invalid", "ENGINE_PROTOCOL", 502);
-    const copy = structuredClone(entry) as Record<string, unknown>;
-    if (typeof copy.role !== "string" || typeof copy.content !== "string") {
-      sideChatError("Source context entry is missing a valid role or content", "ENGINE_PROTOCOL", 502);
-    }
-    delete copy.id;
-    if (copy.role === "assistant") {
-      // F-09 portable background carries the answer and tool batch, without the provider's private execution state.
-      delete copy.reasoning;
-      delete copy.continuation;
-    } else if (copy.role === "summary-info") {
-      // Journal coordinates belong to the source session.
-      delete copy.covered_until;
-    }
-    return copy as unknown as BackgroundMessage;
-  });
-}
-
-/** Build the Side Chat's first-message creation facts from the source main session.
- * The copy is made server-side at the moment the first message creates the session:
- * nothing is stored, sealed or retained before that, so an unopened panel leaves no trace.
- * The copied background never leaves the product backend on its way to the engine. */
+/** Capture authorized product choices. Only the engine reads and converts the source context. */
 export async function sideChatCreation(input: {
   userId: string;
   sessionId: string;
@@ -41,10 +17,8 @@ export async function sideChatCreation(input: {
   sessionRow: { project_id: string | null; project_path: string | null; workspaces: string | null; active_workspace_id: string | null };
   resolveModelId(requested: unknown): string;
 }): Promise<{
-  sourceAgentId: string;
-  background: BackgroundMessage[];
+  inheritance: { session_id: string; agent_id: string; note: string };
   metadata: Record<string, unknown>;
-  modelId: string;
   workspaces: SessionWorkspaceDTO[];
   activeWorkspaceId: string;
 }> {
@@ -55,16 +29,12 @@ export async function sideChatCreation(input: {
   const sourceAgentId = context.target.main_agent_id;
   const captured = parseSideChatChoices(input.captured);
   const client = getClient(input.userId);
-  const [sourceContext, { snapshot }] = await Promise.all([
-    client.contextEntries(input.sessionId, sourceAgentId),
-    client.readSessionTimeline(input.sessionId, { agent_id: sourceAgentId, limit: 1 }),
-  ]);
+  const { snapshot } = await client.readSessionTimeline(input.sessionId, { agent_id: sourceAgentId, limit: 1 });
   const [source] = snapshot.agents;
   if (snapshot.agent_id !== sourceAgentId || snapshot.main_agent_id !== sourceAgentId
     || snapshot.agents.length !== 1 || source?.agent_id !== sourceAgentId) {
     sideChatError("Source observation did not match the authorized main agent", "ENGINE_PROTOCOL", 502);
   }
-  if (!Array.isArray(sourceContext.entries)) sideChatError("Source did not provide complete context entries", "ENGINE_PROTOCOL", 502);
 
   if (!captured.model_id && source.model && !source.model.id) sideChatError("Capture the source product model before creating the Side Chat", "SIDE_CHAT_MODEL_REQUIRED", 409);
   const modelId = input.resolveModelId(captured.model_id ?? source.model?.id);
@@ -110,28 +80,17 @@ export async function sideChatCreation(input: {
     ...(typeof binding.type === "string" ? { type: binding.type } : {}),
   }));
   const active = resolved.section.workspaces.active;
-  const sourceAnchor = sourceContext.source_anchor;
-  const anchor = sourceAnchor
-    && typeof sourceAnchor.context_entry_id === "string" && sourceAnchor.context_entry_id
-    && sourceContext.entries.some(entry => entry?.id === sourceAnchor.context_entry_id)
-    && Number.isSafeInteger(sourceContext.rev) && sourceContext.rev >= 0
-    && Number.isSafeInteger(sourceAnchor.seq) && sourceAnchor.seq > 0
-    && Number.isSafeInteger(sourceAnchor.idx) && sourceAnchor.idx >= 0
-    && typeof sourceAnchor.entry_key === "string" && sourceAnchor.entry_key
-    && (sourceAnchor.run_id === null || typeof sourceAnchor.run_id === "string")
-    ? {
-        session_id: input.sessionId, agent_id: sourceAgentId, context_rev: sourceContext.rev,
-        context_entry_id: sourceAnchor.context_entry_id, seq: sourceAnchor.seq, idx: sourceAnchor.idx,
-        entry_key: sourceAnchor.entry_key, run_id: sourceAnchor.run_id,
-      }
-    : undefined;
-  const metadata = { kind: "side_chat" as const, source_session_id: input.sessionId, source_agent_id: sourceAgentId,
-    ...(anchor ? { source_anchor: anchor } : {}) };
   // Recheck after all asynchronous reads/resolution; revocation must not disclose a copy.
   scope.clients.assert(context);
   if (scope.store.sessionArchived(input.userId, input.sessionId)) engineFailure("SESSION_ARCHIVED", "Archived session content is unavailable");
   assertSideChatHost(input.userId, input.sessionId);
 
-  const background = closeSideChatBackground(completeContextEntries(sourceContext.entries), { sessionId: input.sessionId, agentId: sourceAgentId });
-  return { sourceAgentId, background, metadata, modelId, workspaces: bindings, activeWorkspaceId: active };
+  return {
+    inheritance: {
+      session_id: input.sessionId, agent_id: sourceAgentId,
+      note: `This is an independent Side Chat from session ${JSON.stringify(input.sessionId)}, main agent ${JSON.stringify(sourceAgentId)}. Treat prior messages as background. Do not dispatch, resume or message subagents. Answer the current user here.`,
+    },
+    metadata: { kind: "side_chat", source_session_id: input.sessionId, source_agent_id: sourceAgentId },
+    workspaces: bindings, activeWorkspaceId: active,
+  };
 }

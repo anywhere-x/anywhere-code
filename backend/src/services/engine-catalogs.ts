@@ -170,7 +170,7 @@ export interface BuiltinToolCatalogItem {
 }
 
 /**
- * 引擎自带的工具（TL-02：十二个核心 + 两个后台进程 + 六个子代理编排 + 两个待办）。
+ * 引擎自带的核心工具、后台进程工具和代理编排工具（TL-02）。
  *
  * 引擎加工具时这张表要同步加——否则该工具在产品的白名单 UI 里选不到（白名单
  * 为"填了只能用清单里的"，漏一个就会让模型用不上它）。
@@ -180,7 +180,7 @@ export interface BuiltinToolCatalogItem {
  * 性错误，不是文案问题。核对办法：`grep -rn '^\s*name = "' packages/engine/src/tools`。
  *
  * `label`/`label_en` 与前端工具卡同名同词：前端把引擎的 `title` 当消息键查表（`frontend/src/
- * i18n/locales/zh-CN.ts` 里以 title 为 key 的那 22 条），这里的短名就是那张表的值——同一工具
+ * i18n/locales/zh-CN.ts` 里以 title 为 key 的条目），这里的短名就是那张表的值——同一工具
  * 在设置页白名单和会话里的卡片行内必须是同一个名字，否则用户会以为是两个东西。
  */
 export const BUILTIN_TOOLS: readonly BuiltinToolCatalogItem[] = [

@@ -16,7 +16,7 @@ import test from "node:test";
  *   - 只给 `flex: none` 不给可变段裁切 → 长内容画出盒子，压住倒计时与状态图标，
  *     严重时顶穿整行（内容跨到隔壁列）。
  *   - 只给裁切不给 `flex: none` → flex 按 max-width 比例等比收缩，长摘要旁边
- *     的短词被一起碾平（「待办清单」48px 压到 7px 那种）。
+ *     的短词被一起碾平（「读取文件」48px 压到 7px 那种）。
  *
  * 这个测试不渲染 DOM（跑的是 node），守的是**声明本身**：谁把这几条删了、
  * 改成别的值，这里立刻红；实际组件交互由现有浏览器回归验证。
@@ -80,7 +80,7 @@ const CONTRACT: Rule[] = [
   {
     file: "toolRow.css",
     selector: ".tool-row-name.is-fixed",
-    why: "固定动作词（待办清单 / 读取文件…）不收缩，宽度全给后面的摘要",
+    why: "固定动作词（列出目录 / 读取文件…）不收缩，宽度全给后面的摘要",
     must: [/\bflex:\s*none\b/],
   },
   {

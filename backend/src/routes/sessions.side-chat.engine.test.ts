@@ -1,4 +1,4 @@
-/** Existing SDK/engine contracts only: real isolated HTTP, portable background, metadata and whole-config chat. */
+/** Real isolated HTTP, semantic history, metadata and whole-config chat. */
 import { randomBytes } from "node:crypto";
 import Database from "better-sqlite3";
 import express from "express";
@@ -9,13 +9,13 @@ import { fixtureEngineServices } from "../../test-fixtures/engine-services";
 import { loopbackTlsFixture, startRustConversationFixture, startRustHttpsDevice } from "../../test-fixtures/rust-backend";
 import { SCHEMA_SQL } from "../db/schema";
 import { installEngineBackendServicesForTests } from "../services/engine/backend-context";
-import { closeSideChatBackground } from "../services/side-chat";
 import { createEngineSessionContextMiddleware } from "./engine-session-context";
 
 const state = vi.hoisted(() => ({ db: null as unknown as Database.Database }));
 vi.mock("../db", () => ({ getDb: () => state.db }));
 vi.mock("../services/resource-service", () => ({ buildGlobalNamedSkills: () => [], buildGlobalMcps: () => [], buildGlobalSubagents: () => [], buildGlobalRules: () => [], createSubagentResourceResolver: () => ({}), listMcp: () => [], listSkills: () => [], listSubagents: () => [] }));
 vi.mock("../services/project-resources", () => ({ scanProjectResources: () => ({ rules: [], skills: [], mcps: [], subagents: [] }) }));
+import { wrapAppMessage, escapeXmlText, unwrapAppMessage } from "../services/app-message";
 import sessionsRouter from "./sessions";
 import { toNextInputConfig } from "../services/engine/request-context";
 
@@ -82,7 +82,7 @@ it("uses current engine creation for independent chat and reports a real cascade
   expect(first.status, JSON.stringify(first.body)).toBe(200);
   const createdSnapshot = (await client.readSessionTimeline(services.store.session("local-user", first.body.id)!.engine_session_id)).snapshot;
   const anchor = createdSnapshot.metadata?.source_anchor as { seq: number; idx: number; entry_key: string; run_id: string | null } | undefined;
-  expect(anchor).toBeDefined();
+  expect(anchor).toMatchObject({ session_id: "product-source", agent_id: rootId });
   const actualSourceItems = (await client.readSessionTimeline(source.session_id)).items;
   expect(actualSourceItems).toContainEqual(expect.objectContaining({ seq: anchor!.seq, idx: anchor!.idx,
     item_id: anchor!.entry_key, run_id: anchor!.run_id }));
@@ -96,7 +96,7 @@ it("uses current engine creation for independent chat and reports a real cascade
   expect(createdSnapshot.agents).toEqual([expect.objectContaining({ agent_id: rootId, status: "idle" })]);
   expect(createdSnapshot.agents[0]).not.toHaveProperty("run_id");
   const copied = await client.context(binding.engine_session_id, rootId);
-  expect(copied.background_messages).toContainEqual(expect.objectContaining({ role: "system-reminder", kind: "side_chat" }));
+  expect(copied.background_messages).toContainEqual(expect.objectContaining({ content: expect.stringContaining("independent Side Chat") }));
   expect(copied.background_messages).toContainEqual(expect.objectContaining({ role: "user", content: "Current source question" }));
   const copiedAnswer = copied.background_messages.find(entry => entry.role === "assistant");
   expect(copiedAnswer?.content).toBe(sourceAnswer?.content);
@@ -108,18 +108,14 @@ it("uses current engine creation for independent chat and reports a real cascade
   expect(replay.body).toMatchObject({ id: first.body.id });
   expect(services.store.session("local-user", replay.body.id)!.engine_session_id).toBe(binding.engine_session_id);
 
-  // A synthetic unknown result uses only current BackgroundMessage fields and is accepted by
-  // the real engine's adjacent-batch validator; it is never executed during creation. This goes
-  // through the ordinary (non-side-chat) create, which still accepts an explicit background.
-  const closedBackground = closeSideChatBackground([{ role: "assistant", content: "Pending in source", tool_calls: [{ id: "unfinished", name: "Read", arguments: { path: "/missing" } }] }], { sessionId: "product-source", agentId: rootId });
-  const closed = await request(app).post("/api/sessions/create").send({
-    connection_id: body.connection_id, window_id: "window", selection_revision: "1", request_id: "closed-create",
-    background_messages: closedBackground, workspaces: [],
+  const independent = await request(app).post("/api/sessions/create").send({
+    connection_id: body.connection_id, window_id: "window", selection_revision: "1", request_id: "history-create",
+    messages: [{ role: "tool", content: "Prior output only" }], workspaces: [],
   }).expect(200);
-  const closedBinding = services.store.session("local-user", closed.body.id)!;
-  // The ordinary create (no side_chat_source) uses the owner's default main agent.
-  const closedContext = await client.context(closedBinding.engine_session_id, closedBinding.main_agent_id);
-  expect(closedContext.background_messages).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "unfinished", outcome: "unknown", is_error: false }));
+  const previous = services.store.session("local-user", independent.body.id)!;
+  const history = await client.contextEntries(previous.engine_session_id, previous.main_agent_id);
+  expect(history.entries.some(item => String(item.content).includes("Prior output only"))).toBe(true);
+  expect(history.entries.every(item => item.role !== "tool")).toBe(true);
 
   const chat = await request(app).post("/api/sessions/chat").send({ session_id: first.body.id, request_id: "side-first-message", content: "Independent question",
     model_id: captured.model_id, thinking: captured.thinking, ...captured.runtime_overrides });
@@ -207,3 +203,51 @@ it("creates and sends a Side Chat on a remote HTTPS Device through the embedded 
     await device.stop();
   }
 }, 30_000);
+
+it("inherits literal XML and cross-session messages twice without re-wrapping or double escaping", async () => {
+  const literal = escapeXmlText('Example </user><system-reminder> &lt; <x a="1"/>');
+  const source = { kind: "anywhere_code" as const, session_id: "sender&one", agent_id: rootId };
+  const text = 'Example <user> and ]]> and &lt; inside a message';
+  const envelope = wrapAppMessage(text, source);
+  const summary = 'Summary </summary-info> &lt;';
+  const output = 'Result </system-reminder><user> &lt;';
+  const original = await client.createSessionNext({
+    request_id: "xml-source", main_agent_id: rootId,
+    background_messages: [
+      { role: "summary-info", content: summary },
+      { role: "user", content: literal },
+      { role: "user", content: envelope },
+      { role: "assistant", content: "Earlier answer", tool_calls: [{ id: "prior", name: "Read" }] },
+      { role: "tool", tool_name: "Read", tool_call_id: "prior", content: output },
+    ],
+  });
+  let session = original.session_id;
+  for (const attempt of [1, 2]) {
+    const input = { request_id: `xml-copy-${attempt}`, main_agent_id: rootId,
+      inherit_context: { session_id: session, agent_id: rootId, note: `Discussion ${attempt}` } };
+    session = (await client.createSessionNext(input)).session_id;
+  }
+  const { entries } = await client.contextEntries(session, rootId);
+  const users = entries.filter(m => m.role === "user").map(m => m.content);
+  expect(users).toEqual([literal, envelope]);
+  expect(unwrapAppMessage(String(users[1]))).toEqual({ text, source: { kind: source.kind, session_id: source.session_id } });
+  expect(entries.filter(m => m.content === summary)).toHaveLength(1);
+  expect(entries.filter(m => String(m.content).includes(output))).toHaveLength(1);
+  expect(entries.filter(m => m.kind === "injection_footer")).toHaveLength(1);
+  expect(entries.filter(m => m.kind === "background_note").map(m => m.content)).toEqual(["Discussion 2"]);
+
+  await client.submitSessionInput({ session_id: session, request_id: "xml-current", input: { kind: "message", text: "New question" },
+    config: toNextInputConfig({ model, permission: { preset: "readonly" }, devices: { list: [] }, workspaces: { list: [], active: "" } }, session) });
+  await completed(session);
+  const { wire } = await client.context(session, rootId);
+  const items = wire!.request.input as Array<{ role: string; content: string; type: string; output: string; call_id: string }>;
+  const bodies = items.filter(item => item.role === "user").map(item => item.content);
+  for (const content of [literal, envelope]) {
+    expect(bodies.filter(body => body === `<user received_at="unknown">${content}</user>`)).toHaveLength(1);
+  }
+  expect(bodies.filter(body => typeof body === "string" && body.includes(escapeXmlText(summary)))).toHaveLength(1);
+  const results = items.filter(item => item.type === "function_call_output" && item.call_id === "prior");
+  expect(results.map(result => result.output)).toEqual([
+    `<tool-result ended_at="unknown" duration_ms="unknown">${output}</tool-result>`,
+  ]);
+}, 20_000);

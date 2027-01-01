@@ -531,8 +531,32 @@ export function requestEngineClient(userId?: string): AnywhereClient | undefined
     return { ...result, session_id: id };
   }
   const facade = new Proxy({} as AnywhereClient, { get(_target, name) {
-    if (name === "createSessionNext") return (input: CreateSessionNextRequest) => {
+    if (name === "createSessionNext") return (input: CreateSessionNextRequest & {
+      inherit_context?: { session_id: string; agent_id: string; note: string };
+    }) => {
       if (!scope.context || scope.context.target.scope !== "new_session") engineFailure("ENGINE_SELECTION_REQUIRED", "New session requires an explicit window connection", 400);
+      const reference = input.inherit_context;
+      if (reference) {
+        const source = session(reference.session_id);
+        scope.clients.assert(source);
+        if (source.connection.connection_id !== scope.context.connection.connection_id
+          || source.connection.product_id !== scope.context.connection.product_id
+          || source.target.main_agent_id !== reference.agent_id) {
+          engineFailure("ENGINE_BINDING_MISMATCH", "The authorized background source changed", 403);
+        }
+        const request = { ...input, inherit_context: {
+          session_id: source.target.engine_session_id, agent_id: source.target.main_agent_id,
+          reference_id: source.target.product_session_id, note: reference.note, incomplete_tools: "complete" as const,
+        } };
+        return creation(scope.context, input.request_id, input.main_agent_id ?? "m", async raw => {
+          const receipt = await raw.createSessionNext(request);
+          scope.clients.assert(source);
+          if (receipt.session_id === source.target.engine_session_id) {
+            engineFailure("ENGINE_PROTOCOL", "Creation receipt points to the source session", 502);
+          }
+          return receipt;
+        });
+      }
       return creation(scope.context, input.request_id, input.main_agent_id ?? "m", raw => raw.createSessionNext(input));
     };
     if (name === "forkSessionFromCheckpoint") return (input: ForkSessionFromCheckpointRequest) => {
