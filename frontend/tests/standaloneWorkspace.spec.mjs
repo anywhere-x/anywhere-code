@@ -30,7 +30,7 @@ for (const kind of ['builtin_local', 'manual_remote']) {
       let firstInput = null;
       const agent = { rev: 1, status: 'idle', run_id: null, last_title: null, last_outcome: null, suspended: false, step: 0, stage: null,
         tool_sources: [], config_request_id: null, model: { id: model.id, name: model.model, provider: 'openai-chat', thinking_level: 'off' },
-        permission: { preset: 'workspace_default', presence: 'attended', attitude: 'cautious' }, workspace: null, context_usage: null, last_call: null, todos: [] };
+        permission: { preset: 'workspace_default', presence: 'attended', attitude: 'cautious' }, workspace: null, context_usage: null, last_call: null, };
       const projects = [{ id: 'project-remote', title: '远端项目', owner_user_id: 'workspace-owner', sort_order: 0, created_at: '', updated_at: '',
         workspaces: [{ id: 'project-space', project_id: 'project-remote', device_id: 'remote-a', path: '/project/remote', name: '项目目录', sort_order: 0, created_at: '', updated_at: '' }] }];
       page.on('pageerror', error => errors.push(error.message));

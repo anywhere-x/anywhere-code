@@ -605,17 +605,6 @@ export interface ActiveSubagentItem {
    * **engine-internal waiting counts as false**. The "waiting for input" pill reads only this —
    * the engine's internal `waiting_*` machine states also include machine-side waits. */
   awaits_product: boolean;
-  /** This subagent's todo list (delivered by the engine with the activity slice; an empty array
-   * when there is nothing to do). List rows use it to show "what it is doing now" — the item
-   * selection rule lives in runningActivityLine. */
-  todos: SubagentTodoItem[];
-}
-
-/** Condensed subagent todo entry (list-display shape: the id/subject/state trio). */
-export interface SubagentTodoItem {
-  id: string;
-  subject: string;
-  state: "pending" | "in_progress" | "completed" | "cancelled" | "failed" | "abandoned";
 }
 
 /** System prompt section (the Context Detail section cards): the structured assembly product of

@@ -1,5 +1,5 @@
 import type { InjectionKey, Ref } from "vue";
-import type { ActiveSubagentItem, SubagentTodoItem } from "../../api";
+import type { ActiveSubagentItem } from "../../api";
 import type { FinishedSubagentItem } from "./subagentView";
 import { toolCallIdOf } from "./toolCallView";
 
@@ -21,7 +21,6 @@ export interface DispatchFact {
   /** These timestamps belong to the creating run, even when a later delivery runs. */
   firstRoundStartedAt: string | null;
   firstRoundFinishedAt: string | null;
-  todos: SubagentTodoItem[];
   /** Explicit engine signal for product-facing blocking. */
   awaitsProduct: boolean;
 }
@@ -73,7 +72,6 @@ export function indexDispatchFacts(
       agentKind: item.agentKind,
       firstRoundStartedAt: item.firstRoundStartedAt,
       firstRoundFinishedAt: item.firstRoundFinishedAt,
-      todos: [],
       awaitsProduct: false,
     });
   }
@@ -92,7 +90,6 @@ export function indexDispatchFacts(
       agentKind: item.agent_kind,
       firstRoundStartedAt: item.first_round_started_at,
       firstRoundFinishedAt: item.first_round_finished_at,
-      todos: item.todos ?? [],
       awaitsProduct: item.awaits_product === true,
     });
   }

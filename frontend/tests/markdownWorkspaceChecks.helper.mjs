@@ -16,7 +16,7 @@ export async function checkMarkdownWorkspace(browser, origin, unknownToolContext
   const spaces = [{ id: "workspace-project-a", cwd: "/fixture/a", device: "local", name: "本机空间" }, { id: "workspace-project-b", cwd: "/fixture/b", device: "remote", name: "远端空间" }];
   const agent = { rev: 1, status: "idle", run_id: null, last_title: null, last_outcome: null, suspended: false, step: 0, stage: null, tool_sources: [], config_request_id: null,
     model: { id: model.id, name: "fixture-model", provider: "openai-chat", thinking_level: "off" }, permission: { preset: "workspace_default", presence: "attended", attitude: "cautious" },
-    workspace: { id: "workspace-project-a", cwd: "/fixture/a", list: spaces }, context_usage: null, last_call: null, todos: [] };
+    workspace: { id: "workspace-project-a", cwd: "/fixture/a", list: spaces }, context_usage: null, last_call: null, };
   if (unknownToolContext) agent.workspace = null;
   const entry = (key, kind, payload, seq, run = null) => ({ entry_key: key, kind, payload, seq, idx: 0, last_seq: seq, run_id: run, step: null, rev: 1 });
   const input = entry("input", "input.received", { request_id: "markdown-input", messages: [{ role: "user", content: "正文文件设备测试" }] }, 1, "markdown-run");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ConversationStore, type ConversationChange } from "@anywhere-x/conversation-skeleton";
-import { TimelineSync } from "../src/composables/timelineSync";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
 import type { TimelineItem } from "@anywhere-x/engine-sdk";
 
@@ -10,18 +10,18 @@ const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
 test("historical summaries, details and snapshots explicitly mark restored additions", async () => {
   const store = new ConversationStore("presentation");
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   let change: ConversationChange = {};
   store.subscribe((_, next) => { change = next; });
-  sync.docs({ timeline: [item("summary")] }, { kind: "summary" }); await flush();
+  sync.commit({ timeline: [item("summary")] }, { kind: "summary" }); await flush();
   assert.deepEqual(change.restored, ["summary"]);
-  sync.docs({ timeline: [item("detail")] }, { kind: "detail", runId: "r", runRev: 1 }); await flush();
+  sync.commit({ timeline: [item("detail")] }, { kind: "detail", runId: "r", runRev: 1 }); await flush();
   assert.deepEqual(change.restored, ["detail"]);
-  sync.setLive({ rev: 1, items: { old: { key: "old", kind: "text", run_id: "r", step: 1, text: "old", started_at: 1 } } }, { kind: "summary" }); await flush();
+  sync.preview({ rev: 1, items: { old: { key: "old", kind: "text", run_id: "r", step: 1, text: "old", started_at: 1 } } }, { kind: "summary" }); await flush();
   assert.deepEqual(change.restored, ["old"]);
-  sync.setInbox([{ arrival: 1, kind: "user_message", requestId: "pending", content: "queued" }], { kind: "summary" }); await flush();
+  sync.inbox([{ arrival: 1, kind: "user_message", requestId: "pending", content: "queued" }], { kind: "summary" }); await flush();
   assert.deepEqual(change.restored, change.appends);
-  sync.docs({ timeline: [item("new")] }, { kind: "incremental" }); await flush();
+  sync.commit({ timeline: [item("new")] }, { kind: "incremental" }); await flush();
   assert.deepEqual(change.appends, ["new"]);
   assert.deepEqual(change.restored ?? [], []);
 });

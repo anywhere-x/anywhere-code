@@ -23,8 +23,7 @@
    "permission": null,
    "device": null,
    "context_usage": null,
-   "last_call": null,
-   "todos": []
+   "last_call": null
   }
  },
  "frames": [
@@ -60,8 +59,7 @@
      "permission": null,
      "device": null,
      "context_usage": null,
-     "last_call": null,
-     "todos": []
+     "last_call": null
     },
     "subagents": {
      "rev": 0,
@@ -228,8 +226,7 @@
       "window": 128000,
       "compact_at": 102400
      },
-     "last_call": null,
-     "todos": []
+     "last_call": null
     }
    }
   },
@@ -528,8 +525,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -625,8 +621,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -776,8 +771,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -869,8 +863,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -961,8 +954,7 @@
       "duration_ms": 2.772125000000014,
       "completion_tokens": 8,
       "tokens_per_s": 6495.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1204,8 +1196,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1298,8 +1289,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1390,8 +1380,7 @@
       "duration_ms": 1.9250410000000162,
       "completion_tokens": 5,
       "tokens_per_s": 5982.7
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1653,8 +1642,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1734,8 +1722,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -1854,8 +1841,7 @@
       "duration_ms": 6.356000000000028,
       "completion_tokens": 9,
       "tokens_per_s": 2765.8
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -2064,8 +2050,7 @@
       "duration_ms": 3.0148749999998614,
       "completion_tokens": 4,
       "tokens_per_s": 2812.3
-     },
-     "todos": []
+     }
     }
    }
   },
@@ -2145,8 +2130,7 @@
       "duration_ms": 3.0148749999998614,
       "completion_tokens": 4,
       "tokens_per_s": 2812.3
-     },
-     "todos": []
+     }
     }
    }
   }
@@ -2348,8 +2332,7 @@
      "duration_ms": 3.0148749999998614,
      "completion_tokens": 4,
      "tokens_per_s": 2812.3
-    },
-    "todos": []
+    }
    }
   },
   "runs": {

@@ -14,7 +14,7 @@ import test from "node:test";
 
 import { projectEntries, projectWithLive, sessionTimelineEntries, toItem } from "./fixtures/chatProjection";
 import { toFileView, toShellView, toToolCallView } from "../src/view/contentAdapter.ts";
-import { TimelineSync } from "../src/composables/timelineSync.ts";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
 import { deriveRows } from "@anywhere-x/conversation-skeleton";
 import type { TimelineItem } from "@anywhere-x/engine-sdk";
@@ -171,8 +171,8 @@ test("一页历史 → 条目数组，顺序保持；展开某轮同样", () => 
     ],
   };
   const store = new ConversationStore("page");
-  const sync = new TimelineSync(store, chatViewPolicy);
-  sync.ingestPage(page as never);
+  const sync = new TimelineReplay(store, chatViewPolicy);
+  sync.page(page as never);
   const items = store.state.nodes;
   // 投影顺序就是引擎坐标顺序：只有**唤醒这一轮**的那条输入（按 `trigger.request_id`
   // 配对）会在渲染时被提到执行卡上方；这份夹具没有 `request_id`，所以原样。
@@ -182,13 +182,13 @@ test("一页历史 → 条目数组，顺序保持；展开某轮同样", () => 
   assert.equal(items[4]?.runId, undefined);
 
   const detailStore = new ConversationStore("run");
-  new TimelineSync(detailStore, chatViewPolicy).ingestRun({ rev: 9, run: entry("run", { title: "t" }, 1), items: [entry("tool.dispatched", { name: "X" }, 2)] });
+  new TimelineReplay(detailStore, chatViewPolicy).detail({ rev: 9, run: entry("run", { title: "t" }, 1), items: [entry("tool.dispatched", { name: "X" }, 2)] });
   assert.equal(detailStore.state.nodes.length, 2);
 });
 
 test("适配后的节点能直接喂给骨架派生（工具 2 次成组）", () => {
   const store = new ConversationStore("derive");
-  new TimelineSync(store, chatViewPolicy).ingestPage({
+  new TimelineReplay(store, chatViewPolicy).page({
     rev: 1, before: null,
     runs: [{
       run: entry("run", { title: "t", started_at: 1 }, 1),

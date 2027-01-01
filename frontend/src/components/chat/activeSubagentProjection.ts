@@ -23,7 +23,7 @@
  */
 
 import type { InjectionKey, Ref } from "vue";
-import type { ActiveSubagentItem, SubagentTodoItem } from "../../api";
+import type { ActiveSubagentItem } from "../../api";
 import type { SubagentView } from "../../services/timeline/viewTypes";
 import { t } from "../../composables/useLocale";
 import type { FinishedSubagentItem } from "./subagentView";
@@ -81,11 +81,6 @@ function activeStateOf(row: SubagentView): ActiveSubagentItem["state"] {
 /** Only the creating-delivery run supplies the dispatch outcome; latest agent outcome belongs to the dock. */
 function firstRoundStateOf(row: SubagentView): ActiveSubagentItem['first_round_state'] {
   return terminalStateOf(row.dispatchRun?.outcome ?? null);
-}
-
-/** Todo rows: the engine already normalized them to three keys; dropping malformed rows is projection.ts's job, so this passes them straight through. */
-function todosOf(row: SubagentView): SubagentTodoItem[] {
-  return row.todos ?? [];
 }
 
 /** Display-name fallback: label -> name -> generic. The engine may lack both (a dispatch whose definition was never resolved). */
@@ -155,7 +150,6 @@ export function projectActiveSubagents(
       first_round_started_at: row.dispatchRun?.startedAt ?? null,
       first_round_finished_at: row.dispatchRun?.finishedAt ?? null,
       awaits_product: row.awaitsProduct,
-      todos: todosOf(row),
     }];
   });
 }

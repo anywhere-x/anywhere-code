@@ -3,7 +3,7 @@
        clicking folds the full input/result open, with the interaction aligned to ShellCard/FileActionCard.
        The expanded panel has two levels: an outer tray plus inner "input/result" section cards, each scrolling
        independently; Read image attachments are loaded by device path when expanded.
-       This is the common base of every "row-shaped" built-in tool card; custom cards (dispatch/todo/wait/send/report)
+       This is the common base of every "row-shaped" built-in tool card; custom cards (dispatch/wait/send/report)
        do not use it and implement their own row. -->
   <div class="tool-row-wrap">
     <div class="tool-row-header">
@@ -370,7 +370,7 @@ const displayName = computed(() =>
     props.toolCall.name || "", props.toolCall.title || "", props.toolCall.args || "",
   ),
 );
-/** Status prefix: routed by tool name — self-describing families (read file / write file / todo list…) and the wait tool never
+/** Status prefix: routed by tool name — self-describing families (read file / write file…) and the wait tool never
  *  show a status word; only the generic "name only" rows use the two-state copy. It is rendered in its own column from the
  *  name, with the separator as an independent · element (aligned with the other tools). */
 const toolStatePrefix = computed(() =>
@@ -390,7 +390,7 @@ const displayInlineDetail = computed(() =>
  *
  * The criterion = whether an independent variable summary follows: when there is one (read file · file name / search content ·
  * pattern…), the name is a constant, tagged `.is-fixed` so flex cannot shrink it — otherwise a long summary would flatten short
- * words like "todo list" or "list directory" proportionally by max-content (the 48px → 7px case). Names without a summary (an MCP
+ * words like "list directory" proportionally by max-content (the 48px → 7px case). Names without a summary (an MCP
  * tool name, the wait tool's intent) are themselves the variable content and use `.tool-row-name`'s ellipsis form. */
 const nameIsFixed = computed(() => Boolean(displayInlineDetail.value || inlinePaths.value.length));
 

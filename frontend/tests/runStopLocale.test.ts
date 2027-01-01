@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TimelineSync } from "../src/composables/timelineSync";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { localePreference, setLocale } from "../src/composables/useLocale";
 import { ConversationStore } from "@anywhere-x/conversation-skeleton";
 import { runFootView, runStopNote } from "../src/view/panelViews";
@@ -12,13 +12,13 @@ test("切换语言后重投影更新真实 store 的 run 版本并通知 Footer 
   const previousLocale = localePreference.value;
   const original = "Stopped by the user. {@:untouched}";
   const store = new ConversationStore("run-stop-locale");
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   const changes: Array<{ updates?: string[] }> = [];
   const unsubscribe = store.subscribe((_, change) => changes.push(change));
 
   try {
     setLocale("zh-CN");
-    sync.docs({ timeline: [{
+    sync.commit({ timeline: [{
       entry_key: "run:r", kind: "run", seq: 1, idx: 0, last_seq: 1,
       rev: 1, run_id: "r", step: 1,
       payload: {

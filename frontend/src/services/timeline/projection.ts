@@ -26,30 +26,9 @@ import type {
   PendingView,
   ApprovalRequestView,
   SubagentView,
-  SubagentTodoView,
-  TodoView,
   ToolSourceView,
   WorkspaceSpace,
 } from "./viewTypes";
-
-function todoViews(value: unknown): TodoView[] {
-  const todos: TodoView[] = [];
-  for (const entry of asArray(value)) {
-    const item = asObject(entry);
-    if (!item) continue;
-    const id = asString(item.id);
-    if (!id) continue;
-    const status = asString(item.status);
-    todos.push({
-      id,
-      content: asString(item.content) ?? "",
-      status: status === "in_progress" || status === "completed" || status === "cancelled"
-        ? status
-        : "pending",
-    });
-  }
-  return todos;
-}
 
 function toolSourceViews(value: unknown): ToolSourceView[] {
   const sources: ToolSourceView[] = [];
@@ -210,34 +189,7 @@ export function projectAgent(snapshot: AgentSnapshot | SessionAgentRead | undefi
         tokensPerS: asNumber(lastCall.tokens_per_s),
       }
       : null,
-    // Older snapshots can carry TodoWrite rows. Current snapshots omit the field.
-    todos: todoViews("todos" in snapshot ? snapshot.todos : undefined),
   };
-}
-
-/** States accepted from older subagent task lists. */
-const SUBAGENT_TODO_STATES = new Set([
-  "pending",
-  "in_progress",
-  "completed",
-  "cancelled",
-  "failed",
-  "abandoned",
-]);
-
-/** Translate stored {id, content, status} rows into the card's {id, subject, state}. */
-function subagentTodoViews(value: unknown): SubagentTodoView[] {
-  return asArray(value).flatMap((raw) => {
-    const row = asObject(raw);
-    if (!row) return [];
-    const state = asString(row.status);
-    if (!state || !SUBAGENT_TODO_STATES.has(state)) return [];
-    return [{
-      id: asString(row.id) ?? "",
-      subject: asString(row.content) ?? "",
-      state: state as SubagentTodoView["state"],
-    }];
-  });
 }
 
 /**
@@ -296,7 +248,6 @@ export function projectSubagentRows(
       lastReason: asText(row.last_reason) ?? "",
       // Directory suspension flags describe execution. Only answerable requests owned by this child need a user.
       awaitsProduct: awaitingUser.has(agent.agent_id),
-      todos: subagentTodoViews(row.todos),
       resultPreview: asString(row.result_preview) ?? "",
     });
   }

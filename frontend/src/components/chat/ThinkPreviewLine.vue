@@ -5,8 +5,7 @@
     - more characters on the same line -> per-character interpolation (16ms, see streamUpdate);
     - switch to the last line (the model wrapped) -> **scene change + keep writing**: the old line
       slides up and out while the new one slides in from below, and the new line keeps emitting at
-      the usual interpolation cadence. Same rhythm as the dispatch card swapping todos
-      (`.sa-act-*`). Neither extreme is acceptable: landing the whole line at once looks like "the
+      the usual interpolation cadence. Neither extreme is acceptable: landing the whole line at once looks like "the
       card rewrote itself", while starting from the empty string looks like "a flash cut, then
       growth".
   -->

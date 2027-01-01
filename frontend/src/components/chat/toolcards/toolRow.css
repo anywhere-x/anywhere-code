@@ -2,7 +2,7 @@
  *
  * This is the unified metric of the "minimal single row": 12px muted, no border and no background,
  * min-height 22px, line-height 18px. Every built-in tool card's row is built on it; custom cards
- * (dispatch/todo/wait) layer their own styles inside their component.
+ * (dispatch/wait) layer their own styles inside their component.
  *
  * -- Inline flex contract (read this before changing anything) ----------------------------
  * Only one kind of thing may absorb width on the row: **the variable segment**.

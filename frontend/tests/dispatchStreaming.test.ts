@@ -16,7 +16,7 @@ const liveKey = `live:tool_call:${callId}`;
 function fact(overrides: Partial<DispatchFact> = {}): DispatchFact {
   return { toolCallId: callId, firstRoundKnown: true, dispatchRunId: "dispatch-run", firstRoundState: null,
     state: "running", agentLabel: "researcher", agentKind: "template", firstRoundStartedAt: "2026-11-13T01:00:00Z",
-    firstRoundFinishedAt: null, todos: [], awaitsProduct: false, ...overrides };
+    firstRoundFinishedAt: null, awaitsProduct: false, ...overrides };
 }
 
 test("逐字符 wire append：Dispatch preparing 保留完整字段，未闭合名称和转义不泄漏", () => {

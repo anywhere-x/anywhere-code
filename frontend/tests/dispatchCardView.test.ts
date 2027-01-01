@@ -35,7 +35,6 @@ function activeItem(
     first_round_started_at: "2026-10-16T08:00:01.000Z",
     first_round_finished_at: null,
     awaits_product: false,
-    todos: [],
     ...overrides,
   };
 }
@@ -150,18 +149,16 @@ test("终态清单条目直接给完成态；无对位事实返回 null 由调�
   assert.equal(dispatchCardStatus(facts.get("call_unknown")), null);
 });
 
-test("活跃侧覆盖终态侧：同一条派遣以活跃清单最新待办为准", () => {
+test("活跃侧覆盖终态侧：同一条派遣以活跃清单的首轮状态为准", () => {
   const facts = indexDispatchFacts(
     [
       activeItem({
         first_round_state: null,
-        todos: [{ id: "1", subject: "读代码", state: "in_progress" }],
       }),
     ],
     [finishedItem()],
   );
   assert.equal(facts.get("call_01")?.firstRoundState, null);
-  assert.equal(facts.get("call_01")?.todos.length, 1);
 });
 
 test("无对位键的条目跳过（历史帧/未携带身份的行）", () => {

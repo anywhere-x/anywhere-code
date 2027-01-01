@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LiveDocument, TimelineItem } from "@anywhere-x/engine-sdk";
 import { ConversationStore, deriveRows } from "@anywhere-x/conversation-skeleton";
-import { TimelineSync } from "../src/composables/timelineSync";
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { setLocale, t } from "../src/composables/useLocale";
 import { explorationCounts } from "../src/view/panelViews";
 import { chatViewPolicy } from "../src/view/timelinePolicy";
@@ -35,7 +35,7 @@ const receipt = (path: string) =>
 
 function setup() {
   const store = new ConversationStore("patch-entries");
-  const sync = new TimelineSync(store, chatViewPolicy);
+  const sync = new TimelineReplay(store, chatViewPolicy);
   const rows = () => deriveRows(store.state.nodes).flatMap((row) => row.kind === "runBlock" ? row.rows : [row]);
   const workFolds = () => rows().filter((row) => row.kind === "fold" && row.cluster !== "subagent");
   const summary = () => workFolds().flatMap((fold) => fold.kind === "fold" ? explorationCounts(fold.items) : [])
@@ -46,7 +46,7 @@ function setup() {
 test("一次补丁改两个文件，结束后和两次独立调用一样折进「工作过程」", () => {
   setLocale("zh-CN");
   const { sync, store, workFolds, summary } = setup();
-  sync.docs({ timeline: [run(), entry("batch", "tool.ended", {
+  sync.commit({ timeline: [run(), entry("batch", "tool.ended", {
     call_id: "batch", name: "apply_patch", title: "Apply Patch", outcome: "completed", arguments: { input: patchText("a.rs", "b.rs") },
     file_changes: [receipt("/w/a.rs"), receipt("/w/b.rs")],
   }, 3)] }, { kind: "summary" });
@@ -65,13 +65,13 @@ test("一次补丁改两个文件，结束后和两次独立调用一样折进�
 test("流式输出时文件行逐个出现，已出现的行不换身份", () => {
   setLocale("zh-CN");
   const { sync, store } = setup();
-  sync.docs({ timeline: [entry("r", "run", { started_at: 1 }, 1)] }, { kind: "summary" });
-  sync.setLive(liveDoc(patchText("a.rs")));
+  sync.commit({ timeline: [entry("r", "run", { started_at: 1 }, 1)] }, { kind: "summary" });
+  sync.preview(liveDoc(patchText("a.rs")));
   const firstKeys = store.state.nodes.filter((node) => node.kind === "toolCall").map((node) => node.key);
   assert.equal(firstKeys.length, 1);
 
   // The model goes on to name a second file in the same patch: one more row, the first one untouched.
-  sync.setLive(liveDoc(patchText("a.rs", "b.rs"), 1));
+  sync.preview(liveDoc(patchText("a.rs", "b.rs"), 1));
   const toolNodes = store.state.nodes.filter((node) => node.kind === "toolCall");
   assert.deepEqual(toolNodes.map((node) => node.key).slice(0, 1), firstKeys, "the first row keeps its identity");
   assert.equal(toolNodes.length, 2);
@@ -82,7 +82,7 @@ test("流式输出时文件行逐个出现，已出现的行不换身份", () =>
 test("运行结束后的「已修改 N 个文件」按文件计一次，不因拆分而重复", () => {
   setLocale("zh-CN");
   const { sync, store } = setup();
-  sync.docs({ timeline: [run(), entry("batch", "tool.ended", {
+  sync.commit({ timeline: [run(), entry("batch", "tool.ended", {
     call_id: "batch", name: "apply_patch", title: "Apply Patch", outcome: "completed", arguments: { input: patchText("a.rs", "b.rs") },
     file_changes: [receipt("/w/a.rs"), receipt("/w/b.rs")],
   }, 3), entry("again", "tool.ended", {

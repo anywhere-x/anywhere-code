@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { TimelineItem } from '@anywhere-x/engine-sdk';
 import { ConversationStore } from '@anywhere-x/conversation-skeleton';
 import { deriveRows } from '@anywhere-x/conversation-skeleton';
-import { TimelineSync } from '../src/composables/timelineSync';
+import { TimelineReplay } from "./fixtures/timelineReplay";
 import { chatViewPolicy } from '../src/view/timelinePolicy';
 import type { RunFileChangesItem } from '../src/view/runFileChanges';
 
@@ -17,8 +17,8 @@ function tool(key: string, change: Record<string, unknown> | null = diff, outcom
 }
 function setup() {
   const store = new ConversationStore('test');
-  const sync = new TimelineSync(store, chatViewPolicy);
-  const ingest = (...timeline: TimelineItem[]) => sync.docs({ timeline }, { kind: 'incremental' });
+  const sync = new TimelineReplay(store, chatViewPolicy);
+  const ingest = (...timeline: TimelineItem[]) => sync.commit({ timeline }, { kind: 'incremental' });
   const cards = () => store.state.nodes.filter(node => node.kind === 'runFileChanges') as RunFileChangesItem[];
   return { store, sync, ingest, cards };
 }
