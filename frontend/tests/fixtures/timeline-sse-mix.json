@@ -19,8 +19,6 @@
    "stage": null,
    "tool_sources": [],
    "config_request_id": null,
-   "model": null,
-   "permission": null,
    "device": null,
    "context_usage": null,
    "last_call": null
@@ -55,8 +53,6 @@
      "stage": null,
      "tool_sources": [],
      "config_request_id": null,
-     "model": null,
-     "permission": null,
      "device": null,
      "context_usage": null,
      "last_call": null
@@ -209,10 +205,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -502,10 +500,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -598,10 +598,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -748,10 +750,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -840,10 +844,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -931,10 +937,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1173,10 +1181,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1266,10 +1276,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1357,10 +1369,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1619,10 +1633,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1699,10 +1715,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -1818,10 +1836,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -2027,10 +2047,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -2107,10 +2129,12 @@
      "tool_sources": [],
      "config_request_id": "R-1",
      "model": {
+      "id": null,
       "name": "product-timeline-mix",
       "provider": "openai-chat"
      },
      "permission": {
+      "name": null,
       "preset": "workspace_default",
       "presence": "attended",
       "attitude": "cautious"
@@ -2309,10 +2333,12 @@
     "tool_sources": [],
     "config_request_id": "R-1",
     "model": {
+     "id": null,
      "name": "product-timeline-mix",
      "provider": "openai-chat"
     },
     "permission": {
+     "name": null,
      "preset": "workspace_default",
      "presence": "attended",
      "attitude": "cautious"
