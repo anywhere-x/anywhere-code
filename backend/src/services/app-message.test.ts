@@ -4,6 +4,13 @@ import { escapeXmlText, USER_TEXT_FORMAT_KEY, USER_XML_TEXT_FORMAT, unwrapAppMes
 const source = { kind: "anywhere_code" as const, session_id: "ps_a&b", agent_id: "agent:<one>" };
 
 describe("APP cross-session message envelope", () => {
+  it("rejects invalid sources and invalid XML characters before serialization", () => {
+    expect(() => wrapAppMessage("hello", { ...source, session_id: "" })).toThrow(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
+    for (const text of ["invalid\u0000", "\ud800"]) {
+      expect(() => wrapAppMessage(text, source)).toThrow(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
+    }
+  });
+
   it("round-trips the source and the entire body including XML and CDATA terminators", () => {
     const text = "\n  <sample>中文 🪴 ]]> & literal\n";
     const xml = wrapAppMessage(text, source);

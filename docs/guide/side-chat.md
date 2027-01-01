@@ -8,7 +8,7 @@ Side Chat is a product interaction for opening an ordinary, independent main ses
 
 The "Side chat" entry on a blank new tab converts the current tab in place. Opening shows only the welcome content and the existing composer; it creates no Session, reads no background, and calls no model. Multiple side chats can coexist.
 
-The first send creates an ordinary Session directly and delivers the first message; the source background and the default configuration are copied by the server within that creation request. As soon as the creation receipt arrives, the real Session ID and the main Agent ID are bound, without waiting for the first message to send successfully. Subsequent messages use the side chat's own identity, configuration, and input, and the existing chat rendering and subscription capabilities; the source background is not read again.
+The first send creates an ordinary Session directly and delivers the first message; the engine inherits the source background and the product configures the side chat from the current selections. As soon as the creation receipt arrives, the real Session ID and the main Agent ID are bound, without waiting for the first message to send successfully. Subsequent messages use the side chat's own identity, configuration, and input, and the existing chat rendering and subscription capabilities; the source background is not read again.
 
 A local panel that has neither sent nor started creation closes directly, with no delete-session confirmation. When a side chat that has already been created is closed, permanent deletion is confirmed; a creation that succeeded but whose first send failed also belongs to this category. While the creation request is in flight, its response is lost, or the outcome is unclear, the fixed operation identity is kept, and the absence of a Session ID cannot be taken as proof that the server did not create it.
 
@@ -25,23 +25,11 @@ POST /api/sessions/create
 
 Opening the panel makes no API call at all; the first send is simply an ordinary creation. `side_chat_source` declares the source main session, and `side_chat_captured` carries the model, thinking level, permissions, and working-directory selections the panel had at that moment (types are in the shared [side-chat.ts](../contracts/side-chat.ts)). The frontend uses fixed creation and send request IDs; retries of the same creation request converge idempotently in the engine by request_id, and the identity is not changed during failure retries.
 
-The background comes from the engine context read surface's `contextEntries`; it is not reassembled from UI cards, debug entries, or the provider's native `wire`. It contains only the committed active context, keeps the summary, and excludes the unread Inbox and streaming work-in-progress; reading it does not pause the source run.
+After checking the account, connection and source binding, the backend passes `inherit_context` with the authorized session and agent IDs, a product session ID for locating the source, and a note about the independent discussion. The client cannot supply `messages`, `background_messages`, `inherit_context` or `metadata` for a side chat. The background stays in the engine throughout creation. Ordinary sessions may use `messages` for historical user, assistant and tool text with attachment references.
 
-**The original background text never leaves the product backend.** After validating the owner, connection, and source binding, the creation route reads the source context on the spot on the server, cleans it and pairs tool results, and hands the background straight to the engine's `createSessionNext`; for `side_chat_source` it rejects any client-supplied `background_messages` and `metadata` (server metadata such as the source anchor is computed by the copy process). If no message is sent, no background copy, ticket, or pending state exists. The copied background sets no byte limit of its own: as with ordinary product JSON, its size is governed by the engine's context stage at model entry and compaction, so a long source session may make the side chat compact on its first turn. The creation request, the frontend cache, logs, and DevTools never carry the model's background text.
+The engine inherits committed active context and an optional source anchor from one snapshot at creation. It retains user and assistant text, summaries, factual notes and attachment references. Side chats use the engine’s `complete` policy. The engine retains tool declarations, arguments and committed results. Only calls missing a result get a single unknown outcome. No tool executes during the copy. Private reasoning, execution state, system prompts, environment configuration, unread messages and partial streams are excluded. Long backgrounds can still trigger compaction on the first turn. Retrying with the same request ID returns the first session even after the source advances.
 
-The product pairs kernel assistant `tool_calls` with the immediately following, contiguous `role: "tool"` result segments, filling in only the missing results:
-
-```ts
-{
-  role: "tool",
-  tool_call_id: call.id,
-  tool_name: call.name,
-  content: "This tool call had no committed result in the copied source context. Its outcome is unknown.",
-  outcome: "unknown",
-}
-```
-
-Existing results are kept as they are; duplicate IDs, mismatched names, cross-batch, or orphaned results are rejected from continuing. Filling in does not mean the tool succeeded or failed, and historical tools are not rerun. Afterwards a side-chat note visible to the model is appended, containing the source Session/Agent ID and instructing it not to dispatch or operate subagents, and finally exactly one canonical background boundary is kept.
+**Each layer adds its XML once.** The product escapes manual input once as literal text. The authorized cross-session sender checks the source and text before creating the existing `<anywhere_ai_message>` envelope on first send. The engine treats this envelope as user content. A pasted example remains text. Inheritance reuses stored content without parsing or wrapping it again. It never copies a rendered model request. The engine adds the outer user, summary and reminder tags when preparing the model request.
 
 Each time input is sent to a registered side chat, the backend appends `permission.rules` on top of the selected permission mode and custom rules. The rules cover `DispatchSubagent`, `SendSubagentMessage`, `ListSubagents`, and `SubagentStatus`. Once a call hits a rule, the engine refuses it directly and writes the rule's `reason` into the tool result and the rejection record. The side chat uses the ordinary session's tool list and subagent definitions; `WaitMailbox` can be used to wait for the side chat's own background tasks.
 
@@ -67,7 +55,7 @@ On click, the message body, images, files, annotations, and compaction intent ar
 
 The ordinary Session metadata stores `kind: "side_chat"`, the source Session/Agent ID, and an optional `source_anchor`. The anchor contains the background version, the context entry identity, and the `entry_key / seq / idx / run_id` of a real, committed timeline card.
 
-The engine returns the source background messages and the optional anchor in the same authorized snapshot. The anchor references a real card within or between the most recent three Runs. The product uses the coordinates and card numbering declared by the engine. Context message numbering is opaque, and the anchor is omitted when the current background lacks a locatable card.
+The engine derives the background and optional anchor from the same authorized snapshot. The anchor references a real card within or between the most recent three Runs. The product uses the coordinates and card numbering declared by the engine. Context message numbering is opaque, and the anchor is omitted when the current background lacks a locatable card.
 
 "See where it starts" is pinned at the top left of the side chat; the source icon inherits the button text color and stays visible across light and dark themes. Each click first locates precisely by `entry_key / seq / idx / run_id`. When the original entry has been removed or omitted by the display policy (for example a finished `WaitMailbox`), locating the nearest existing committed entry within the same source Session/Agent is allowed: `seq` distance is compared first, then `idx` distance on equal `seq`, and on equal distance the entry ahead is preferred. Unread messages and streaming work-in-progress are not candidates; the fallback only chooses the display target for this time and does not rewrite the metadata or the saved `source_anchor`.
 
@@ -98,6 +86,6 @@ The database change only updates the product baseline, and tests use a temporary
 
 ## Verification
 
-The backend covers background pairing, source identity/connection/configuration declarations, idempotent creation, resource registration and archive races, failure retries, background/metadata over the real SDK → engine HTTP, and the runtime `closeActive` dependency.
+The backend covers background inheritance, source identity/connection/configuration declarations, idempotent creation, resource registration and archive races, failure retries, background/metadata over the real SDK → engine HTTP, and the runtime `closeActive` dependency.
 
 The frontend covers workbench multi-instance/binding/restore, unsent close, creation and delivery failures, late receipts, draft/image restore, source precise identity and fallback invalidation, and archive cleanup receipts with persistence failures. The real-browser suite verifies the actual ChatView, locating, and connector geometry. See [Verification](../reference/verification.md) for the entry points.

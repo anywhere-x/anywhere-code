@@ -307,7 +307,7 @@ npm --prefix frontend run test:browser -- tests/composerDraftImages.spec.mjs
 
 ## Side Chat and workbench cleanup on archive
 
-For the interaction and scope of guarantees see [Side Chat](../guide/side-chat.md). A side chat is an ordinary independent main Session; opening the panel does not create it. The first send prepares the spec background, completes unknown tool results and creates it; afterwards the ordinary input selection, complete message configuration delivery, timeline and status echo are reused. The model, thinking tier, permission mode and working directory are initialized from the main input only once, can be changed independently afterwards, and do not require freezing the underlying configuration of the source history.
+For the interaction and scope of guarantees see [Side Chat](../guide/side-chat.md). A side chat is an ordinary independent main Session; opening the panel does not create it. On the first send the engine creates the session with background inherited from the authorized source; afterwards the ordinary input selection, complete message configuration delivery, timeline and status echo are reused. The model, thinking tier, permission mode and working directory are initialized from the main input only once, can be changed independently afterwards, and do not require freezing the underlying configuration of the source history.
 
 The new entries below are discovered automatically by the default tests and can be run on their own:
 

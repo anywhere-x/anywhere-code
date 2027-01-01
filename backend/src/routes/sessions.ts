@@ -2,7 +2,7 @@
   * Session routes — product-side session management plus the chat proxy (new engine: anywhere).
  *
   * The structural differences from the old engine shape this file:
-  *   - **creating a session carries no config**: `POST /sessions/create` takes `main_agent_id` / `request_id`, optional `background_messages` and opaque `metadata`;
+  *   - **creating a session carries no config**: `POST /sessions/create` takes `main_agent_id` / `request_id`, optional historical messages or a source reference and opaque `metadata`;
   *     sending `message` / `config` is an immediate 400 `INVALID_ARGUMENT`, and creating a session runs nothing;
   *   - **chat submits the whole config**: `submitSessionInput` receives the selected model, agent and resources
   *     assembled from the product settings;
@@ -17,7 +17,7 @@
 
 import { Router } from "express";
 import { htmlActionText, readHtmlAction } from "../services/html-action";
-import { escapeXmlText, USER_TEXT_FORMAT_KEY, USER_XML_TEXT_FORMAT, wrapAppMessage } from "../services/app-message";
+import { wrapAppMessage, escapeXmlText, prepareHistoryMessages, USER_TEXT_FORMAT_KEY, USER_XML_TEXT_FORMAT } from "../services/app-message";
 import type { AnywhereMessageSource } from "../../../contracts/product-tools";
 import { type BackgroundMessage, type ImageInput, type RespondToSessionBlockRequest, type SubmitSessionInputRequest } from "@anywhere-x/engine-sdk";
 
@@ -522,7 +522,7 @@ router.get("/projects", (req, res) => {
   * POST /api/sessions/create — create a session (engine session plus a product-side record).
  *
   * The engine's `POST /sessions/create` **only creates the session**: it takes `main_agent_id` / `request_id` and optional
-  * `background_messages` and `metadata`; `message` / `config` are rejected with 400 INVALID_ARGUMENT. Creating a session **runs nothing**;
+  * historical messages and `metadata`; `message` / `config` are rejected with 400 INVALID_ARGUMENT. Creating a session **runs nothing**;
   * background messages initialize the main-agent context without replaying messages or executing tools. The first
   * message (content, images, full config) must follow through `POST /api/sessions/chat`.
   * This stores product-side facts (title/group/project/device bindings) and forwards background and opaque main-agent metadata to the engine.
@@ -541,6 +541,7 @@ type CreateBody = StandaloneWorkspaceSelectionDTO & {
     project_id?: string;
     request_id?: string;
     metadata?: unknown;
+    messages?: unknown;
     background_messages?: BackgroundMessage[] | null;
     /** Authorized copy identity and product panel resource ownership; no engine parent/fork. */
     side_chat_source?: unknown;
@@ -558,9 +559,10 @@ router.post("/create", async (req, res) => {
   }
   try {
     const sourceSessionId = sideChatSourceSessionId(body.side_chat_source);
-    // Side Chat copies never accept a client-sent plaintext background; the server builds it at this moment.
-    if (sourceSessionId && body.background_messages != null) {
-      res.status(400).json({ error: "Side Chat creation copies the source server-side; do not send background_messages", code: "INVALID_ARGUMENT", retryable: false });
+    // Only the authorized host binding may select another session's engine context.
+    if ("inherit_context" in body || (sourceSessionId && (body.background_messages != null || body.messages !== undefined))
+      || (body.messages !== undefined && body.background_messages != null)) {
+      res.status(400).json({ error: "Choose one background source. Only side_chat_source may reference a session", code: "INVALID_ARGUMENT", retryable: false });
       return;
     }
     // The copy's metadata is server-computed: a client-declared object is not a copy identity.
@@ -580,6 +582,7 @@ class WorkspaceMaterializationError extends Error {}
 export async function createProductSession(userId: string, body: CreateBody, sourceSessionId?: string | null) {
     const scope = currentEngineRequest();
     const draftId = scope?.declaredNewSessionId;
+    const messages = body.messages === undefined ? undefined : prepareHistoryMessages(body.messages);
     const create = async () => {
       if (sourceSessionId) assertSideChatHost(userId, sourceSessionId);
       const db = getDb();
@@ -606,7 +609,7 @@ export async function createProductSession(userId: string, body: CreateBody, sou
       };
       // Home can restore a project draft after /create committed but before /chat succeeded.
       // Its id survives a restart; the new HTTP request id does not identify a new session.
-      if (draftId && hasProject && !sourceSessionId && body.background_messages == null && body.metadata == null) {
+      if (draftId && hasProject && !sourceSessionId && body.messages === undefined && body.background_messages == null && body.metadata == null) {
         await scope?.assertPrincipalCurrent?.();
         const previous = readSessionRow(draftId, userId);
         if (previous) {
@@ -634,33 +637,21 @@ export async function createProductSession(userId: string, body: CreateBody, sou
         }
         await assertStandaloneWorkspaceAvailable(userId, standalone, true);
       }
-      // Side Chat creation copies the source server-side at this moment: no preparation
-      // existed before the first message, so nothing is sealed, stored or replayed here.
-      let sideBackground: BackgroundMessage[] | undefined;
-      let sideMetadata: Record<string, unknown> | undefined;
-      let sideWorkspaces: SessionWorkspaceDTO[] | undefined;
-      let sideActiveWorkspaceId: string | undefined;
-      if (sourceSessionId) {
-        const side = await sideChatCreation({
-          userId, sessionId: sourceSessionId, captured: body.side_chat_captured,
-          sessionRow: readSessionRow(sourceSessionId, userId)!,
-          resolveModelId: requested => resolveModelId(userId, requested),
-        });
-        sideBackground = side.background;
-        sideMetadata = side.metadata;
-        // The copy's own workspace binding is the captured choice (or the source's), never the client's raw body.
-        sideWorkspaces = side.workspaces;
-        sideActiveWorkspaceId = side.activeWorkspaceId;
-      }
+      const side = sourceSessionId ? await sideChatCreation({
+        userId, sessionId: sourceSessionId, captured: body.side_chat_captured,
+        sessionRow: readSessionRow(sourceSessionId, userId)!,
+        resolveModelId: requested => resolveModelId(userId, requested),
+      }) : undefined;
       const resolvedDevices = standalone ? null : await resolveRequestWorkspaces({
-        userId, workspaces: sideWorkspaces ?? body.workspaces, activeWorkspaceId: sideActiveWorkspaceId ?? body.active_workspace_id,
+        userId, workspaces: side?.workspaces ?? body.workspaces, activeWorkspaceId: side?.activeWorkspaceId ?? body.active_workspace_id,
       });
       const created = await getClient(userId).createSessionNext({
         main_agent_id: agentId, request_id: requestId,
-        ...(sideBackground !== undefined ? { background_messages: sideBackground }
-          : body.background_messages != null ? { background_messages: body.background_messages } : {}),
-        ...((sideMetadata ?? (body.metadata != null ? body.metadata : undefined)) !== undefined
-          ? { metadata: (sideMetadata ?? body.metadata) as Record<string, unknown> } : {}),
+        ...(side ? { inherit_context: side.inheritance, metadata: side.metadata } : {
+          ...(messages !== undefined ? { messages } : {}),
+          ...(body.background_messages != null ? { background_messages: body.background_messages } : {}),
+          ...(body.metadata != null ? { metadata: body.metadata as Record<string, unknown> } : {}),
+        }),
       });
       const sessionId = created.session_id, now = new Date().toISOString();
       let inserted = false;
