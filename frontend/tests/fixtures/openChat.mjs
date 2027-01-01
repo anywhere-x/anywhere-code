@@ -29,6 +29,7 @@ export async function openChat(page, origin, sessions, opening) {
     if (url.pathname === "/api/engine-connections") return json({ connections: [connection] });
     if (url.pathname === "/api/sessions/status") return json({ items: [], server_time: new Date().toISOString() });
     if (request.method() === "GET" && url.pathname === "/api/permission/ai-review-model") return json({ model_id: null, available: [] });
+    if (request.method() === "GET" && url.pathname === "/api/models/session-title-model") return json({ model_id: null, available: [] });
     if (url.pathname === "/api/permission/presets") return json({ presets: [] });
     if (url.pathname === "/api/devices") return json({ items: [], default_device_id: null });
     if (url.pathname === "/api/devices/status") return json({ devices: [], engine_reachable: true });

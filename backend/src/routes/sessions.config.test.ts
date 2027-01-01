@@ -1475,11 +1475,9 @@ describe("POST /api/sessions/chat end to end: config shape and error codes", () 
     expect(replyRule).toContain("上述标签");
     expect(replyRule).toContain("不做 XML 转义");
     expect(prompt).toContain("<anywhere_ai_message>"); // the tags the reply rule refers to are named on the line above
-    // The product tools take exactly two fields; the prompt must say so, give an example in that shape,
-    // and must not teach the retired `args` name or the flat shape.
-    expect(prompt).toContain("入参固定两个字段");
-    expect(prompt).toContain("command_args 是对象");
-    expect(prompt).toContain('"command":"ask_user_question","command_args":{');
+    expect(prompt).toContain("加载 anywhere-usage-guide 并读取 references/app-control.md");
+    expect(prompt).toContain("内置浏览器前加载 browser-guide");
+    expect(prompt).not.toContain('"command":"ask_user_question"');
     expect(prompt).not.toMatch(/(?<![_a-z])args(?![_a-z])/);
     expect(prompt).toContain("不能代替用户授权");
     expect(prompt).toContain("request_environment_variables");

@@ -142,44 +142,6 @@ const questionTool = {
 // Publish the same command declarations used by the dispatcher, without changing the two MCP entry points.
 export const productCommands = [listEnvironmentTool, requestEnvironmentTool, questionTool, ...sessionTools] as const;
 
-/** The part of a command's declaration the help line needs; every command declares these. */
-interface CommandDeclaration {
-  name: string;
-  description: string;
-  inputSchema: { required?: string[]; properties: Record<string, { type?: string; enum?: string[]; description?: string }> };
-}
-
-/** Where a field's copied value comes from: the first command its own description names. Read from the
- *  declaration, so the line cannot drift from the schema. */
-const SOURCE = /\b(list_[a-z_]+)\b/;
-
-/** How one field is spelled on the help line: `name[?]:type[(hint)]`. The line carries what the model cannot
- *  guess: the type, whether the field is optional (optional means omit it, never null), the allowed values of
- *  an enum, and which command a copied value comes from. Full formats stay in the skill. */
-function fieldHelp(key: string, field: CommandDeclaration["inputSchema"]["properties"][string], required: boolean): string {
-  let hint = "";
-  if (field.enum) hint = field.enum.join("|");
-  else {
-    const parts: string[] = [];
-    // A field that must be written `model:tier` says so on the line: the format is not guessable from the type.
-    if (/\bmodel:tier\b/.test(field.description ?? "")) parts.push("model:tier");
-    const source = SOURCE.exec(field.description ?? "")?.[1];
-    if (source) parts.push(`from ${source}`);
-    hint = parts.join(", ");
-  }
-  const type = field.enum ? "string" : field.type ?? "string";
-  return `${key}${required ? "" : "?"}:${type}${hint ? `(${hint})` : ""}`;
-}
-
-/** One line per command: its name, its fields and what it is for. The model picks the command and fills its
- *  fields from these lines; it must not have to fail once to learn them. */
-function commandHelp({ name, description, inputSchema }: CommandDeclaration) {
-  const required = new Set(inputSchema.required ?? []);
-  const fields = Object.entries(inputSchema.properties).map(([key, field]) => fieldHelp(key, field, required.has(key)));
-  const purpose = description.split(". ")[0].replace(/\.$/, "");
-  return `${name} {${fields.join(", ")}} — ${purpose}`;
-}
-
 /** The input has exactly two declared fields: `command` names the product command and `command_args` holds
  *  that command's own fields. Both are required, so a command without fields takes an empty object; the
  *  top level is closed, so there is no open set of fields the model has to invent. The name is not `args`:
@@ -189,29 +151,21 @@ function commandTool(name: "use" | "use_with_approval", title: string, readOnlyH
   const commands = productCommands.filter(tool => tool.annotations.readOnlyHint === readOnlyHint);
   return {
     name, title,
-    description: `Main agent only. ${readOnlyHint
-      ? "Reads other sessions and asks the user. Use only when the user mentions another session, a message arrives from one, or the user asks to see or handle other sessions; also for asking the user a question."
-      : "Changes other sessions: create, send, rename, interrupt, answer or approve. Only on the user's explicit request."} `
-      + `Both fields are required. "command" is the command name. "command_args" is an object holding that command's own `
-      + `fields as listed for it below, and {} when the command takes none. Each field is written name:type, or name?:type `
-      + `when it is optional: omit an optional field that does not apply, and never write null. In a field's (…), a|b are `
-      + `the allowed values, and "from list_x" means a value returned by that command.\nCommands:\n${commands.map(commandHelp).join("\n")}\n`
-      + `Full formats and examples: anywhere-usage-guide/references/app-control.md.`,
+    description: readOnlyHint
+      ? "List engines, models and projects, search and read sessions, send messages, inspect pending requests, ask questions and manage environment variable requests."
+      : "Create and rename sessions, interrupt sessions, resolve approvals and answer pending questions.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        command: { type: "string", enum: commands.map(tool => tool.name), description: "Required. The product command to execute." },
-        [COMMAND_ARGS]: {
-          type: "object", additionalProperties: true,
-          description: `Required. An object with the chosen command's own fields as listed for it in the tool description; {} when the command takes none. Omit optional fields instead of writing null.`,
-        },
+        command: { type: "string", enum: commands.map(tool => tool.name) },
+        [COMMAND_ARGS]: { type: "object", additionalProperties: true },
       },
       required: ["command", COMMAND_ARGS], additionalProperties: false,
     },
     annotations: { readOnlyHint },
   };
 }
-const anywhereTool = commandTool("use", "会话查询与提问", true);
+const anywhereTool = commandTool("use", "会话查询、消息与提问", true);
 const anywhereApprovalTool = commandTool("use_with_approval", "会话操作", false);
 
 /** The model reads this text and nothing else, so keep the engine's one-line

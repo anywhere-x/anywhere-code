@@ -70,12 +70,12 @@ function buildServer(ctx: McpRequestContext): McpServer {
   const server = new McpServer({ name: "anywhere-browser", version: "3.0.0" });
   server.registerTool("use", {
     title: "Anywhere Browser",
-    description: "Control the Anywhere browser using JavaScript with top-level await. Every call starts in a fresh Worker; browser pages persist. Read browser-guide before use. Bootstrap each call with const { setupBrowserRuntime } = await import('anywhere:browser'); await setupBrowserRuntime({ globals: globalThis }); then use agent.browsers. Read browser.documentation() once for the actual API. Use nodeRepl.write(value) for text and nodeRepl.emitImage(await tab.screenshot()) for visual evidence. Supply title in the user's language. Only browser work is supported; host filesystem, environment and arbitrary modules are unavailable. Default timeout is 60000 ms, maximum 120000 ms. Variables and imports do not persist across calls.",
+    description: "Open and inspect pages, interact with web content, manage tabs and capture screenshots in the Anywhere browser.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: z.object({
-      code: z.string().min(1).max(262144).describe("JavaScript source; bootstrap the browser API in this call"),
-      title: z.string().trim().min(1).max(120).describe("Short user-facing description in the user's language"),
-      timeout_ms: z.number().int().min(1).max(120000).default(60000).describe("Execution budget in milliseconds, including queue admission"),
+      code: z.string().min(1).max(262144),
+      title: z.string().trim().min(1).max(120),
+      timeout_ms: z.number().int().min(1).max(120000).default(60000),
     }).strict(),
   }, async (args, extra) => {
     if (!ctx.owner || !ctx.binding) throw new Error("浏览器脚本要求已绑定会话凭据");

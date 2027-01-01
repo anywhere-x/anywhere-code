@@ -283,6 +283,8 @@ test("shipping skill names the sole browser tool and references the same full ru
   assert.equal(canonicalText((runtime.content as Array<{ text: string }>)[0]!.text), canonicalText(fs.readFileSync(path.join(root, "references/api.md"), "utf8")));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "references/capabilities.json"), "utf8")), browserScriptManifest);
   assert.equal(tools[0]!.name, browserScriptManifest.tool.name);
+  assert.match(tools[0]!.description!, /pages/);
+  assert.doesNotMatch(tools[0]!.description!, /setupBrowserRuntime|timeout_ms|import\(|nodeRepl/);
   const timeout = tools[0]!.inputSchema.properties?.timeout_ms as { default: number; maximum: number };
   assert.equal(timeout.default, browserScriptManifest.tool.defaultTimeoutMs);
   assert.equal(timeout.maximum, browserScriptManifest.tool.maxTimeoutMs);

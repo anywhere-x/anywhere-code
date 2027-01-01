@@ -8,7 +8,6 @@ import { createdSessionWorkspaceBinding } from "./standalone-workspace";
 import { listModels } from "./product-models";
 import { pendingDirectory, pendingDetails, respondToPending } from "./session-pending";
 import { cleanSessionTitle, SESSION_TITLE_MAX_LEN } from "./session-title";
-import { listSessionsWithAgents, readSubagentDirectory } from "./session-subagents";
 import { readConversation, searchToolResults, type ReadOptions } from "./session-reading";
 import { resolveSessionReference } from "./session-references";
 import { productConfig } from "../config";
@@ -35,7 +34,6 @@ const destinationFields = {
 };
 const pendingTarget = {
   session_id: destinationFields.session_id, product_session_id: destinationFields.product_session_id,
-  agent_id: { ...text, description: "Exact main or child agent ID from list_pending_requests." },
   block_id: { ...text, description: "Exact pending block ID from that same request." },
 };
 const answers = {
@@ -73,10 +71,7 @@ function catalogueEntry(part: string, models: CatalogueModel[]): CatalogueModel 
 
 const selectionRefusal = (detail: string) => Object.assign(new Error(detail), { status: 400, code: "INVALID_MODEL_SELECTION", retryable: false });
 
-/** Parse `model:thinking_tier` the way the engine parses a subagent's model (SA-17). The model part is a display
- *  name, the catalogue model ID, or `protocol/model`. The tier is required: a session is created, and a message
- *  is sent, with the tier the caller chose, never with a default picked for it. The tier must be one the entry
- *  advertises, and is never part of the model identity. */
+/** Creation requires an explicit catalogue model and one of its advertised thinking tiers. */
 export function resolveToolModelSelection(raw: string, models: CatalogueModel[]): ToolModelSelection {
   const value = raw.trim();
   const separator = value.lastIndexOf(":");
@@ -127,7 +122,7 @@ function checkedArguments(schema: { required: string[]; properties: Record<strin
   const required = new Set(schema.required);
   const missingNull = schema.required.find(key => Object.hasOwn(args, key) && args[key] === null);
   if (missingNull) return { problem: `Missing the required field "${missingNull}": it was given as null, but a value is required.` };
-  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => !(value === null && !required.has(key))));
+  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => !(value === null && Object.hasOwn(schema.properties, key) && !required.has(key))));
   const missing = schema.required.find(key => !Object.hasOwn(args, key));
   if (missing) return { problem: `Missing the required field "${missing}".` };
   for (const [key, value] of Object.entries(args)) {
@@ -152,7 +147,7 @@ function checkedArguments(schema: { required: string[]; properties: Record<strin
     if (field.maxLength !== undefined && [...value].length > field.maxLength) return { problem: `"${key}" is longer than ${field.maxLength} characters.` };
   }
   if (args.include_messages === false) {
-    const conflict = ["agent_id", "cursor", "limit", "max_chars"].find(key => Object.hasOwn(args, key));
+    const conflict = ["cursor", "limit", "max_chars"].find(key => Object.hasOwn(args, key));
     if (conflict) return { problem: `"include_messages": false returns product metadata alone, so "${conflict}" cannot be combined with it.` };
   }
   if (args.cursor !== undefined) {
@@ -171,13 +166,12 @@ const permissionField = {
 
 export const sessionTools = [
   tool("list_engines", "List active Engine connections available to this owner. Use connection_id to select the destination of create_session.", { offset }, []),
-  tool("list_models", "List enabled models available to your main sessions. Each item includes the model display name, the model_id, and the supported thinking_options. To create a session or change the model for a cross-session message, write model:tier: the display name (for example GLM-5.4:high), the model_id, or protocol/model, with one of that model's thinking_options.", { offset }, []),
+  tool("list_models", "List enabled models available to your main sessions. Each item includes the model display name, the model_id, and the supported thinking_options. To create a session, write model:tier: the display name (for example GLM-5.4:high), the model_id, or protocol/model, with one of that model's thinking_options.", { offset }, []),
   tool("list_projects", "List the user's projects and registered workspace directories, primary first. Use next_offset for more.", { offset }, []),
-  tool("list_sessions", "List active sessions with up to five child agents each, optionally in one project. Use next_offset for more sessions and pass session_id plus subagents_next to list_session_subagents for more children. null subagents means unavailable.", { project_id, offset }, []),
+  tool("list_sessions", "List active sessions, optionally in one project. Use next_offset for more.", { project_id, offset }, []),
   tool("search_sessions", "Search titles and public messages, optionally in one project. Use next_offset even for empty pages. Pass a match cursor to read_session to start at the matched text.", { project_id, query: { ...text, maxLength: 128 }, offset }, ["query"]),
-  tool("read_session", "Read one session's recent messages. Give exactly one of session_id, product_session_id or target; for product metadata alone use target=\"current\" with include_messages=false. A cursor continues an earlier page and cannot be combined with a session target, agent_id, limit or offset. Field rules: anywhere-usage-guide/references/app-control.md.", {
+  tool("read_session", "Read recent runs (limit defaults to 5, max_chars to 8000) for exactly one session_id, product_session_id or target, or pass next unchanged as command_args for more (cursor allows only max_chars alongside it). For metadata use only a session target and include_messages=false.", {
     ...destinationFields, include_messages: { type: "boolean", description: "Defaults to true. Set false for product metadata alone; then no other field is allowed." },
-    agent_id: { ...text, description: "Read this agent in the selected session. Omit for the main agent. Get IDs from list_sessions or list_session_subagents. Not allowed beside a cursor." },
     cursor: { ...text, description: "Continuation or search hit. Use alone or with max_chars only." }, limit, max_chars,
   }, []),
   tool("create_session", "Create a session in an existing project and send its first message. The project supplies the workspace and device. Use list_projects if you need the project ID. The Engine defaults to this connection. Only on explicit user request.", {
@@ -187,22 +181,19 @@ export const sessionTools = [
     model: { ...model_id, description: "Required as model:tier. The model is a display name from list_models (for example GLM-5.4:high), a model_id, or protocol/model; the tier is one of that model's thinking_options." },
     message: text, permission: permissionField },
   ["title", "model", "message", "project_id"], false),
-  tool("send_message", "Send a message with the destination session’s existing permissions. To reply to an <anywhere_ai_message>, use its <product_session_id> as product_session_id. message is the body text alone: do not write the <anywhere_ai_message> envelope or its tags in it, and do not escape XML. Delivery does not wait for a reply. Optional model: model_id[:thinking_tier] from list_models.", { ...destinationFields, message: text, model: { ...model_id, description: "Optional. When given, write model:tier: a display name from list_models (for example GLM-5.4:high), a model_id, or protocol/model, with one of that model's thinking_options. Omit to use the destination session’s selected model." } }, ["message"], false),
+  tool("send_message", "Send message text to a session using its existing model, thinking tier and permissions.",
+    { ...destinationFields, message: text }, ["message"]),
   tool("list_pending_requests", "List actions and questions in other sessions that are waiting for a human to approve or answer. Not a task list for this session. Use when the user asks what is waiting or names a session to handle. Two mutually exclusive shapes. (1) Directory: no session target; summaries grouped by session_id, optionally filtered by project_id; an empty page with next_offset still has more pages. (2) Details: give exactly one of session_id, product_session_id or target, and nothing else, to inspect that session's actions, arguments and questions before responding.",
     { ...destinationFields, offset, project_id }, []),
-  tool("resolve_approval", "Approve or reject one pending action in another session. Inspect the action first and follow the user's authorization. Use one session identifier plus agent_id and block_id. Only rejection accepts a reason.", {
+  tool("resolve_approval", "Approve or reject one pending action in another session. Inspect the action first and follow the user's authorization. Use one session identifier plus block_id. Only rejection accepts a reason.", {
     ...pendingTarget, decision: { type: "string", enum: ["approved", "rejected"] }, reason: text,
-  }, ["agent_id", "block_id", "decision"], false),
-  tool("answer_question", "Answer one pending question panel in another session under the user's direction. Use one session identifier plus agent_id and block_id. Supply answers as [{id, answer}], each question ID once. Use a string for text or single_select, a string array for multi_select.",
-    { ...pendingTarget, answers }, ["agent_id", "block_id", "answers"], false),
+  }, ["block_id", "decision"], false),
+  tool("answer_question", "Answer one pending question panel in another session under the user's direction. Use one session identifier plus block_id. Supply answers as [{id, answer}], each question ID once. Use a string for text or single_select, a string array for multi_select.",
+    { ...pendingTarget, answers }, ["block_id", "answers"], false),
   tool("rename_session", "Change the title of one active session. Use target=current for this session or identify another session. Does not send a message or start a run.",
     { ...destinationFields, title }, ["title"], false),
-  tool("list_session_subagents", "Page through one session's child agents, including current status, task and result preview. Keep the session target and add next fields to continue. On reset, restart without after. Use read_session with agent_id for the conversation.",
-    { ...destinationFields, after: text, limit: { type: "integer", minimum: 1, maximum: 100 } }, []),
   tool("interrupt_session", "Stop a specific main run in another session on explicit user request. Read that session first to obtain its interrupt_ref, then send that reference with the same session target; the reference names one run, so never reuse it for a newer one. The calling session cannot be interrupted, and pending requests are handled with resolve_approval and answer_question. not_active means that run is no longer active.",
     { session_id: destinationFields.session_id, product_session_id: destinationFields.product_session_id, interrupt_ref: text }, ["interrupt_ref"], false),
-  tool("interrupt_subagent", "Stop only the selected child in a session on explicit user request. Get its agent_id from list_session_subagents; the main agent is not a child, so stop it with interrupt_session. stopping is an acknowledgement, not a final outcome.",
-    { ...destinationFields, agent_id: text }, ["agent_id"], false),
 ];
 
 export async function runSessionTool(scope: ProductToolsScope, name: string, args: Record<string, unknown>, callId: string, agentId: string) {
@@ -244,7 +235,12 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
   const projectId = args.project_id as string | undefined;
   const project = projectId ? getProject(getDb(), owner, projectId) : undefined;
   if (projectId && !project) engineFailure("NOT_FOUND", "Project not found", 404);
-  if (name === "list_sessions") return listSessionsWithAgents(principal, requestId, start, projectId);
+  if (name === "list_sessions") {
+    const page = sessionDirectory(owner, start, { projectId });
+    const items = page.items.map(({ session_id, title, project_title }) =>
+      ({ session_id, title, ...(project_title ? { project_title } : {}) }));
+    return { items, ...(page.next_offset !== null ? { next_offset: page.next_offset } : {}) };
+  }
   if (name === "search_sessions") return searchToolResults(scope, await searchSessions(principal, args.query as string, start, undefined, projectId));
   if (name === "list_pending_requests") {
     if (!args.session_id && !args.product_session_id && !args.target) return pendingDirectory(principal, requestId, start, projectId);
@@ -298,7 +294,7 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
       ...(item.side_chat_host_id ? { side_chat_host_id: item.side_chat_host_id } : {}), active_workspace_id: binding.active_workspace_id || null,
       workspaces: binding.workspaces.map(({ id, device_id, path, name }) => ({ id, device_id, path, name })) };
   }
-  const send = async (sessionId: string, message: string, requestedSelection?: ToolModelSelection): Promise<AppSessionDelivery & { status: "delivered" }> => {
+  const send = async (sessionId: string, message: string, creationSelection?: ToolModelSelection): Promise<AppSessionDelivery & { status: "delivered" }> => {
     const destination = backend.resolver.resolveForSession(principal, { product_session_id: sessionId, request_id: requestId });
     const { sendProductMessage } = await import("../routes/sessions");
     return withEngineRequest({ ...backend, principal, context: destination, sessions: new Map([[sessionId, destination]]), pendingBindings: new Map() },
@@ -307,29 +303,24 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
         const prior = await client.readSessionInput(sessionId, requestId);
         if (prior.status === "read" || prior.status === "queued") return { request_id: requestId, status: "delivered" };
         if (prior.status !== "unknown") engineFailure("SUBMISSION_REJECTED", "The original input was rejected");
-        const { snapshot } = await client.readSessionTimeline(sessionId, { limit: 1 });
-        const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
-        if (!main) engineFailure("ENGINE_PROTOCOL", "The target session has no main-agent snapshot", 502);
-        // The model and its tier are one choice. With a selection both are named; without one neither is, and
-        // the target session keeps the pair it last ran on. The model is not assembled here from the snapshot on
-        // its own: that sent a model without a tier, and the tier was then supplied by a default.
-        const modelId = requestedSelection?.modelId;
-        const thinking = requestedSelection?.thinking;
-        const initialPermission = snapshot.metadata?.app_initial_permission;
-        const permission = typeof initialPermission === "string" && permissionField.enum.includes(initialPermission)
-          ? initialPermission : undefined;
+        // Only the first input of a new session may establish its configuration.
+        let permission: Parameters<typeof sendProductMessage>[7] = { kind: "preserve" };
+        if (creationSelection) {
+          const { snapshot } = await client.readSessionTimeline(sessionId, { limit: 1 });
+          const main = snapshot.agents.find(agent => agent.agent_id === snapshot.main_agent_id);
+          if (!main) engineFailure("ENGINE_PROTOCOL", "The target session has no execution snapshot", 502);
+          if (main.permission === undefined && !snapshot.queued_inputs.length) {
+            const initial = snapshot.metadata?.app_initial_permission;
+            permission = { kind: "initial", choice: typeof initial === "string" && permissionField.enum.includes(initial) ? initial : undefined };
+          }
+        }
         if (!productToolsBindingExists(scope)) engineFailure("UNAUTHORIZED", "Callback authorization expired", 403);
-        // An earlier queued input can establish permissions before this input is read.
-        const preservePermission = main.permission !== undefined || snapshot.queued_inputs.length > 0;
-        return sendProductMessage(owner, sessionId, message, requestId, source, modelId, thinking,
-          preservePermission ? { kind: "preserve" } : { kind: "initial", choice: permission });
+        return sendProductMessage(owner, sessionId, message, requestId, source,
+          creationSelection?.modelId, creationSelection?.thinking, permission);
       }));
   };
   if (name === "send_message") {
-    const selection = typeof args.model === "string"
-      ? resolveToolModelSelection(args.model, listModels(owner, true))
-      : undefined;
-    return { session_id: id, title: item.title, ...await send(id, args.message as string, selection) } satisfies AppSessionSent;
+    return { session_id: id, title: item.title, ...await send(id, args.message as string) } satisfies AppSessionSent;
   }
   const context = creating ? backend.resolver.resolveForNewSession(principal, {
     connection_id: typeof args.connection_id === "string" ? args.connection_id : scope.connection_id, window_id: "product-tools", selection_revision: "1", request_id: requestId,
@@ -340,25 +331,16 @@ export async function runSessionTool(scope: ProductToolsScope, name: string, arg
   };
   return withEngineRequest({ ...backend, principal, context, assertPrincipalCurrent,
     sessions: creating ? new Map() : new Map([[id, context]]), pendingBindings: new Map() }, async () => {
-    if (name === "interrupt_session" || name === "interrupt_subagent") {
+    if (name === "interrupt_session") {
       if (context.target.scope !== "agent_session") engineFailure("ENGINE_BINDING_REQUIRED", "Missing session binding");
       await assertPrincipalCurrent();
-      const client = getClient(owner);
-      if (name === "interrupt_session") {
-        if (id === scope.product_session_id) engineFailure("INVALID_ARGUMENT", "This is the calling session; name another session to interrupt.", 400);
-        const ref = resolveSessionReference(scope, args.interrupt_ref as string);
-        if (ref.sessionId !== id || ref.position.kind !== "interrupt") {
-          engineFailure("INVALID_ARGUMENT", "Read the target session again to obtain a fresh interrupt_ref, then send it with the same session target.", 400);
-        }
-        const { status } = await client.stopSessionRun({ session_id: id, run_id: ref.position.runId });
-        return { session_id: id, status };
+      if (id === scope.product_session_id) engineFailure("INVALID_ARGUMENT", "This is the calling session; name another session to interrupt.", 400);
+      const ref = resolveSessionReference(scope, args.interrupt_ref as string);
+      if (ref.sessionId !== id || ref.position.kind !== "interrupt") {
+        engineFailure("INVALID_ARGUMENT", "Read the target session again to obtain a fresh interrupt_ref, then send it with the same session target.", 400);
       }
-      if (args.agent_id === context.target.main_agent_id) engineFailure("INVALID_ARGUMENT", "This agent is the main agent. Use interrupt_session to stop it, or name a child agent from list_session_subagents.", 400);
-      return { session_id: id, ...await client.stopSubagent(id, args.agent_id as string) };
-    }
-    if (name === "list_session_subagents") {
-      const directory = await readSubagentDirectory(getClient(owner), id, args.after as string | undefined, args.limit as number | undefined);
-      return { session_id: id, title: item.title, ...directory };
+      const { status } = await getClient(owner).stopSessionRun({ session_id: id, run_id: ref.position.runId });
+      return { session_id: id, status };
     }
     if (name === "list_pending_requests") {
       const items = await pendingDetails(getClient(owner), id);

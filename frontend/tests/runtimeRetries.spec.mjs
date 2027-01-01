@@ -32,6 +32,7 @@ test("runtimeRetries", async ({ page }) => {
     if (path === '/api/models/catalog') return json({ source: 'unavailable', items: [], recommendation: null })
     if (path === '/api/settings') return json({})
     if (req.method() === 'GET' && path === '/api/permission/ai-review-model') return json({ model_id: null, available: [] })
+    if (req.method() === 'GET' && path === '/api/models/session-title-model') return json({ model_id: null, available: [] })
     if (path === '/api/permission/presets') return json({ presets: [] })
     if (path === '/api/devices') return json({ items: [], default_device_id: null })
     if (path === '/api/devices/status') return json({ devices: [], engine_reachable: true })

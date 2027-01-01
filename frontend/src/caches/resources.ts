@@ -2,6 +2,7 @@
  * Product catalog resource cache — shared read-only by the settings page and the chat, not part of Pinia.
  */
 
+import { sideChatTabs } from "../composables/sideChatTabs";
 import { loadSessionMetadata } from "./sessionMetadata";
 import { onEngineSelectionChange, currentEngineNamespaceKey } from "../services/engineSelection";
 import { computed, type ComputedRef } from "vue";
@@ -83,6 +84,7 @@ export const sessionStatusCache = createListCache<api.SessionStatusItem>(
     const expectedAgents = new Map(sessionsCache.items.value
       .filter(item => item.binding_state === "bound" && !item.archived)
       .map(item => [item.id, item.agent_id]));
+    for (const [id, tab] of sideChatTabs) expectedAgents.set(id, tab.agentId);
     const version = userScopeVersion();
     const assertCurrent = () => assertUserScope(version);
     return fetchSessionStatusBatches([...expectedAgents.keys()], async chunk => {

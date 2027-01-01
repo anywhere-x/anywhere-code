@@ -11,7 +11,6 @@
  * of our own: a missing code simply has no sentence and the fallback text shows through.
  */
 import { fileEditTitle, patchApprovalTargets } from "../../utils/fileActionView";
-import { sessionsCache } from "../../caches/resources";
 import { hasMessage, t } from "../../composables/useLocale";
 import type {
   ApprovalBasis,
@@ -105,12 +104,9 @@ function anywhereApprovalQuestion(request: ApprovalRequestView): string {
   const operation = anywhereApprovalCommand(request);
   if (!operation) return "";
   const title = typeof operation.args.title === "string" ? operation.args.title : "";
-  const targetId = typeof operation.args.product_session_id === "string" ? operation.args.product_session_id : "";
-  const targetTitle = targetId ? sessionsCache.items.value.find(item => item.id === targetId)?.title : "";
   if (operation.command === "create_session") return title ? `是否允许创建会话“${title}”？` : "是否允许创建会话？";
-  if (operation.command === "send_message") return targetTitle ? `是否允许向会话“${targetTitle}”发送消息？` : "是否允许向目标会话发送消息？";
   if (operation.command === "rename_session") return "是否允许修改会话标题？";
-  if (operation.command === "interrupt_session" || operation.command === "interrupt_subagent") return "是否允许中断会话执行？";
+  if (operation.command === "interrupt_session") return "是否允许中断会话执行？";
   if (operation.command === "resolve_approval") return "是否允许处理审批请求？";
   if (operation.command === "answer_question") return "是否允许提交用户问题的回答？";
   if (operation.command === "product_operation") return "是否允许执行产品操作？";
@@ -186,8 +182,8 @@ export function whyOf(request: ApprovalRequestView | null): string {
   const anywhere = anywhereApprovalCommand(request);
   if (anywhere) {
     const labels: Record<string, string> = {
-      create_session: "创建会话", send_message: "发送消息", rename_session: "修改会话标题",
-      interrupt_session: "中断会话", interrupt_subagent: "中断子代理",
+      create_session: "创建会话", rename_session: "修改会话标题",
+      interrupt_session: "中断会话",
       resolve_approval: "处理审批", answer_question: "提交回答",
     };
     return `此操作会${labels[anywhere.command] || "改变产品会话状态"}，需要你的确认。`;

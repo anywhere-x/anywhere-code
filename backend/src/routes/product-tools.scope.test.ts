@@ -82,7 +82,7 @@ it("keeps every product tool including questions exclusive to the bound main age
       product_session_id: "product-session-b", agent_id: "child", message: "invalid destination",
     }), _meta: meta() });
     expect(targetChild.isError).toBe(true);
-    expect(targetChild.content).toEqual([{ type: "text", text: 'INVALID_ARGUMENT: Unknown field "agent_id". Accepted fields: session_id, product_session_id, target, message, model.' }]);
+    expect(targetChild.content).toEqual([{ type: "text", text: 'INVALID_ARGUMENT: Unknown field "agent_id". Accepted fields: session_id, product_session_id, target, message.' }]);
   });
 });
 it("does not mint callback authority before binding exists and rejects a callback after its authorized binding disappears", async () => {
@@ -167,6 +167,10 @@ it("reads complete older runs and continues within a long Unicode message withou
       };
       const target = { session_id: "product-session-a" };
       expect((await invoke({ ...target, limit: 0 })).isError).toBe(true);
+      expect(await invoke({ ...target, limit: 11 })).toMatchObject({
+        isError: true, content: [{ text: 'INVALID_ARGUMENT: "limit" must be at most 10.' }],
+      });
+      await page({ ...target, limit: 10, max_chars: 16000 });
       const latest = await page({ ...target, limit: 1, max_chars: 4000 });
       expect(latest.next).toEqual({ cursor: expect.any(String) });
       expect(JSON.stringify(latest).split(target.session_id)).toHaveLength(2);
@@ -208,11 +212,13 @@ it("names the offending field instead of returning a bare error code, so a rejec
       expect(await errorText("read_session", {})).toContain("Name exactly one session target");
       expect(await errorText("read_session", { target: "current", include_messages: false, limit: 2 }))
         .toContain('"include_messages": false returns product metadata alone, so "limit" cannot be combined with it');
-      expect(await errorText("send_message", { product_session_id: "product-session-a", message: "probe", permission: "full_access" }))
-        .toContain('Unknown field "permission"');
+      for (const [key, value] of Object.entries({ model: "qm:high", model_id: "qm", permission: "full_access", thinking: "high", thinking_level: null })) {
+        expect(await errorText("send_message", { product_session_id: "product-session-a", message: "probe", [key]: value }))
+          .toContain(`Unknown field "${key}"`);
+      }
       // For optional fields, null is the field omitted: the call succeeds exactly as if they had been left out,
       // so a model's "null for not applicable" costs it nothing.
-      const optionalNulls = await client.callTool({ ...productCommand("read_session", { session_id: "product-session-a", agent_id: null, limit: null }), _meta: meta() });
+      const optionalNulls = await client.callTool({ ...productCommand("read_session", { session_id: "product-session-a", max_chars: null, limit: null }), _meta: meta() });
       expect(optionalNulls.isError, JSON.stringify(optionalNulls.content)).not.toBe(true);
       // The values a model is most likely to get wrong are accepted: an optional field sent as null rather than
       // omitted, an allowed permission name, and a model by display name.
@@ -225,7 +231,7 @@ it("names the offending field instead of returning a bare error code, so a rejec
         .toContain('Missing the required field "project_id": it was given as null, but a value is required.');
       expect(await errorText("list_pending_requests", { product_session_id: "product-session-a", offset: 32 }))
         .toContain('"offset" cannot be combined with a session target');
-      expect(await errorText("answer_question", { product_session_id: "product-session-b", agent_id: "main", block_id: "b", answers: [] }))
+      expect(await errorText("answer_question", { product_session_id: "product-session-b", block_id: "b", answers: [] }))
         .toContain('"answers" must be a non-empty array');
     });
   } finally { get.mockRestore(); installEngineBackendServicesForTests(undefined); }
@@ -289,7 +295,7 @@ it("answers current project and workspace from the owner directory without readi
   } finally { get.mockRestore(); installEngineBackendServicesForTests(undefined); }
 });
 
-it("routes decisions to the exact other session and agent, checking pending state on every call", async () => {
+it("routes decisions by session and block alone, checking pending state on every call", async () => {
   const { installEngineBackendServicesForTests } = await import("../services/engine/backend-context");
   installEngineBackendServicesForTests(services as Parameters<typeof installEngineBackendServicesForTests>[0]);
   const target = { product_session_id: "product-session-b" };
@@ -315,17 +321,17 @@ it("routes decisions to the exact other session and agent, checking pending stat
   try {
     await withClient(contexts[0], async client => {
       const invoke = (name: string, args: Record<string, unknown>) => client.callTool({ ...productCommand(name, args), _meta: meta() });
-      const coord = { ...target, agent_id: approval.agent_id, block_id: approval.block_id };
+      const coord = { ...target, block_id: approval.block_id };
       const decision = { ...coord, decision: "rejected", reason: "Keep the file" };
       const answers = [{ id: "target", answer: "prod" }, { id: "checks", answer: ["build", "test"] }, { id: "description", answer: "Ready" }];
-      const reply = { ...target, agent_id: ask.agent_id, block_id: ask.block_id, answers };
+      const reply = { ...target, block_id: ask.block_id, answers };
       const list = await invoke("list_pending_requests", target);
       expect(list.isError).not.toBe(true);
       const details = JSON.parse((list.content as Array<{ text: string }>)[0].text);
       expect(details.session_id).toBe(target.product_session_id);
       expect(details.items).toEqual([
-        { agent_id: approval.agent_id, block_id: approval.block_id, role: "subagent", kind: "approval", request: approval.request },
-        { agent_id: ask.agent_id, block_id: ask.block_id, role: "subagent", kind: "question", question: panel },
+        { block_id: approval.block_id, kind: "approval", request: approval.request },
+        { block_id: ask.block_id, kind: "question", question: panel },
       ]);
       for (const bad of [{ ...decision, agent_id: "main" }, { ...decision, product_session_id: "product-session-a" },
         { ...decision, product_session_id: "missing" }, { ...decision, decision: "approved", reason: "unexpected" },
@@ -378,21 +384,17 @@ it("renames current and cross-engine sessions through the product catalog withou
   } finally { installEngineBackendServicesForTests(undefined); }
 });
 
-it("lists a bounded child directory per session and preserves its agent through every read cursor", async () => {
+it("lists and pages sessions without querying or exposing internal agents", async () => {
   const { installEngineBackendServicesForTests } = await import("../services/engine/backend-context");
   installEngineBackendServicesForTests(services as Parameters<typeof installEngineBackendServicesForTests>[0]);
-  const child = { agent_id: "child-one", name: "reviewer", label: "Review", status: "running", suspended: true, awaits_product: true,
-    run_id: "one", last_title: "Check", last_outcome: null, result_preview: "" };
-  const directory = vi.fn(async (_id: string, options: { after?: string }) => options.after === "page2"
-    ? { items: [{ ...child, agent_id: "child-two", status: "idle", last_outcome: "completed", result_preview: "Done" }], after: null }
-    : { items: [child], after: "page2" });
+  const directory = vi.fn();
   const read = vi.fn(async (_id: string, options: { agent_id?: string; before?: string; run_id?: string }) => {
     if (options.run_id) return { items: [{ item_id: "answer", kind: "assistant_message", text: "🌿Done" }] };
     if (options.before) return { items: [{ kind: "run", run_id: "one" }], before: null };
     return { snapshot: { activity: "running" }, items: [], before: "older" };
   });
-  const get = vi.spyOn(services.clients, "get").mockImplementation(context => ({
-    readSessionSubagents: context.connection.name === "b" ? directory : async () => { throw new Error("offline"); },
+  const get = vi.spyOn(services.clients, "get").mockImplementation(() => ({
+    readSessionSubagents: directory,
     readSessionTimeline: read,
   }) as unknown as ReturnType<typeof services.clients.get>);
   try {
@@ -403,17 +405,18 @@ it("lists a bounded child directory per session and preserves its agent through 
         return JSON.parse((result.content as Array<{ text: string }>)[0].text);
       };
       const { items } = await invoke("list_sessions", {});
-      expect(items).toMatchObject([
-        { session_id: "product-session-a", subagents: null },
-        { session_id: "product-session-b", subagents: [{ agent_id: "child-one", name: "reviewer", status: "running", awaits_product: true }] },
+      expect(items).toEqual([
+        { session_id: "product-session-a", title: "" },
+        { session_id: "product-session-b", title: "" },
       ]);
-      const next = items[1].subagents_next;
-      expect(next).toEqual({ after: "page2", limit: 5 });
-      const rest = await invoke("list_session_subagents", { product_session_id: items[1].session_id, ...next });
-      expect(rest).toMatchObject({ items: [{ agent_id: "child-two", last_outcome: "completed", result_preview: "Done" }] });
-      expect(rest).not.toHaveProperty("next");
-      expect(rest.items[0]).not.toHaveProperty("run_id");
-      const first = await invoke("read_session", { product_session_id: items[1].session_id, agent_id: child.agent_id, max_chars: 1 });
+      const target = { product_session_id: items[1].session_id };
+      for (const command of ["list_session_subagents", "read_session"]) {
+        const result = await client.callTool({ ...productCommand(command, { ...target, agent_id: "child" }), _meta: meta() });
+        expect(result.isError).toBe(true);
+      }
+      expect(directory).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+      const first = await invoke("read_session", { ...target, max_chars: 1 });
       expect(first.next).toEqual({ cursor: expect.any(String) });
       const second = await invoke("read_session", first.next);
       expect(second.messages[0].text).toBe("🌿");
@@ -421,13 +424,13 @@ it("lists a bounded child directory per session and preserves its agent through 
       expect((await invoke("read_session", second.next)).messages[0].text).toBe("D");
       for (const [id, options] of read.mock.calls) {
         expect(id).toBe("same-engine-session");
-        expect(options.agent_id).toBe(child.agent_id);
+        expect(options).not.toHaveProperty("agent_id");
       }
     });
   } finally { get.mockRestore(); installEngineBackendServicesForTests(undefined); }
 });
 
-it("interrupts the observed main run or a specific child on the selected engine and never substitutes a newer run", async () => {
+it("interrupts only the observed main run on the selected engine and never substitutes a newer run", async () => {
   const { installEngineBackendServicesForTests } = await import("../services/engine/backend-context");
   installEngineBackendServicesForTests(services as Parameters<typeof installEngineBackendServicesForTests>[0]);
   let activeRun = "old";
@@ -459,9 +462,9 @@ it("interrupts the observed main run or a specific child on the selected engine 
       expect((await invoke("interrupt_session", { target: "current", interrupt_ref: read.interrupt_ref })).isError).toBe(true);
       expect(await call("interrupt_session", { ...target, interrupt_ref: old.interrupt_ref })).toEqual({ session_id: target.product_session_id, status: "not_active", presentation: { type: "app_command", command: "interrupt_session", status: "done" } });
       expect(await call("interrupt_session", { ...target, interrupt_ref: read.interrupt_ref })).toMatchObject({ status: "accepted" });
-      expect(await call("interrupt_subagent", { ...target, agent_id: "child-1" })).toMatchObject({ agent_id: "child-1", status: "stopping" });
+      expect((await invoke("interrupt_subagent", { ...target, agent_id: "child-1" })).isError).toBe(true);
       expect(stopMain.mock.calls).toEqual([[{ session_id: "same-engine-session", run_id: "old" }], [{ session_id: "same-engine-session", run_id: "active" }]]);
-      expect(stopChild.mock.calls).toEqual([["same-engine-session", "child-1"]]);
+      expect(stopChild).not.toHaveBeenCalled();
     });
   } finally { get.mockRestore(); installEngineBackendServicesForTests(undefined); }
 });

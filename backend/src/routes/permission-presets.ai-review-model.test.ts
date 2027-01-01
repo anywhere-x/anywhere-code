@@ -96,3 +96,16 @@ describe("PUT /api/permission/ai-review-model", () => {
     expect(testDb.current.prepare("SELECT COUNT(*) AS n FROM settings WHERE key='ai_review_model'").get()).toEqual({ n: 0 });
   });
 });
+
+it("keeps the title model independent of approval and refuses disabled providers", async () => {
+  insertModel("m-on", "p1", "title");
+  insertModel("m-off", "p-off", "disabled");
+  const app = makeApp();
+  const path = "/api/models/session-title-model";
+  await request(app).put(path).send({ model_id: "m-on" }).expect(200);
+  await request(app).put(path).send({ model_id: "m-off" }).expect(400);
+  expect((await request(app).get(path).expect(200)).body.model_id).toBe("m-on");
+  expect((await request(app).get("/api/permission/ai-review-model").expect(200)).body.model_id).toBeNull();
+  await request(app).put(path).send({ model_id: null }).expect(200);
+  expect((await request(app).get(path).expect(200)).body.model_id).toBeNull();
+});

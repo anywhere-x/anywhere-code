@@ -11,7 +11,7 @@ description: Anywhere 桌面内置浏览器的 JavaScript 使用说明：打开�
 
 ## 唯一工具与每次初始化
 
-所有浏览器操作通过 **`anywhere-browser__use`**（MCP 原始名称 `use`，调用时以本轮工具清单为准）。参数为 `{ code: string, title: string, timeout_ms?: integer }`。`code` 是 JavaScript，支持顶层 await；`title` 用用户语言简述本次操作，例如“查看当前浏览器页面”。默认执行时限为 `60000` 毫秒，最大 `120000` 毫秒。不要传 shell command、action 或自行指定账号、产品会话等身份字段。
+所有浏览器操作通过 **`anywhere-browser__use`**（MCP 原始名称 `use`，调用时以本轮工具清单为准）。参数为 `{ code: string, title: string, timeout_ms?: integer }`。`code` 是 JavaScript，支持顶层 await；`title` 用用户语言简述本次操作，例如“查看当前浏览器页面”。`code` 长度为 1 到 262144，`title` 去除首尾空白后长度为 1 到 120，均按 UTF-16 代码单元计。`timeout_ms` 为 1 到 120000 的整数，默认 60000，包含排队时间。不要传 shell command、action 或自行指定账号、产品会话等身份字段。
 
 **每次调用都会创建 fresh Worker。** 变量、导入模块缓存、`browser` 和 `tab` 绑定不跨调用保留；页面及其当前状态由桌面宿主持有，脚本结束不关闭页面。每次使用浏览器的 `code` 都必须重新动态导入 `anywhere:browser` 并执行 `await setupBrowserRuntime({ globals: globalThis })`。初始化失败时报告具体错误，不能猜测本机脚本路径或改用宿主文件、环境变量来寻找入口。
 

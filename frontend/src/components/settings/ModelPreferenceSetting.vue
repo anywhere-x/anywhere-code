@@ -1,22 +1,22 @@
 <template>
   <div class="review-setting" :aria-busy="saving">
-    <div v-if="aiReviewModelUnavailable || !aiReviewModelLoaded" class="review-status">
-      <strong>{{ t('settings.models.reviewer') }}</strong>
-      <button v-if="aiReviewModelUnavailable" type="button" @click="refreshAiReviewModel()">
-        {{ t('settings.models.reviewerLoadFailed') }} · {{ t('common.retry') }}
+    <div v-if="unavailable || !loaded" class="review-status">
+      <strong>{{ heading }}</strong>
+      <button v-if="unavailable" type="button" @click="refresh()">
+        {{ t(isTitle ? 'settings.models.titleLoadFailed' : 'settings.models.reviewerLoadFailed') }} · {{ t('common.retry') }}
       </button>
       <span v-else>{{ t('chat.context.loading') }}</span>
     </div>
     <ModelSelect v-else
       placement="right-end" popper-class="review-model-popper" close-on-select
-      :list-title="t('settings.models.reviewer')" :list-hint="t('settings.models.reviewScope')"
-      :model-value="aiReviewModel.model_id ?? ''" :options="options" :disabled="saving"
-      :special-options="followOption" :special-value="aiReviewModel.model_id === null ? 'follow' : undefined"
+      :list-title="heading" :list-hint="t(isTitle ? 'settings.models.titleScope' : 'settings.models.reviewScope')"
+      :model-value="preference.model_id ?? ''" :options="options" :disabled="saving"
+      :special-options="followOption" :special-value="preference.model_id === null ? 'follow' : undefined"
       @update:special-value="save(null)" @update:model-value="save"
     >
       <template #trigger="{ label, ghost }">
         <span class="review-copy">
-          <strong>{{ t('settings.models.reviewer') }}</strong>
+          <strong>{{ heading }}</strong>
           <span v-if="saving">{{ t('settings.models.reviewSaving') }}</span>
           <span v-else-if="ghost" class="review-stale">{{ t('settings.models.reviewerStale') }}</span>
           <span v-else>{{ label }}</span>
@@ -32,21 +32,24 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus/es/components/index.mjs'
 import { ArrowRight } from '../../icons/element'
 import type { ModelItem, ProviderItem } from '../../api'
-import { aiReviewModel, aiReviewModelLoaded, aiReviewModelUnavailable, applyAiReviewModel, refreshAiReviewModel } from '../../caches/aiReviewModel'
+import { modelPreferences } from '../../caches/modelPreferences'
 import { useLocale } from '../../composables/useLocale'
 import ModelSelect from '../chat/ModelSelect.vue'
 
-const props = defineProps<{ models: ModelItem[]; providers: ProviderItem[] }>()
+const props = defineProps<{ purpose: keyof typeof modelPreferences; models: ModelItem[]; providers: ProviderItem[] }>()
 const { t } = useLocale()
+const { preference, loaded, unavailable, refresh, apply } = modelPreferences[props.purpose]
+const isTitle = props.purpose === 'title'
+const heading = computed(() => t(isTitle ? 'settings.models.titleModel' : 'settings.models.reviewer'))
 const saving = ref(false)
 const followOption = computed(() => [{
-  value: 'follow', label: t('settings.models.followSession'), description: t('settings.models.followHint'),
+  value: 'follow', label: t('settings.models.followSession'), description: t(isTitle ? 'settings.models.titleFollowHint' : 'settings.models.followHint'),
 }])
-// Eligibility comes from the review endpoint, independent of the provider currently being edited.
+// Eligibility comes from the preference endpoint, independent of the provider currently being edited.
 const options = computed(() => {
   const models = new Map(props.models.map(model => [model.id, model]))
   const providers = new Map(props.providers.map(provider => [provider.id, provider.name]))
-  return aiReviewModel.value.available.map(option => {
+  return preference.value.available.map(option => {
     const model = models.get(option.id)
     return {
       ...option, provider_name: model?.provider_name ?? providers.get(model?.provider_id ?? ''),
@@ -56,18 +59,18 @@ const options = computed(() => {
 })
 
 watch([() => props.providers, () => props.models], () => {
-  if (!saving.value) void refreshAiReviewModel()
+  if (!saving.value) void refresh()
 }, { immediate: true })
 
 async function save(id: string | null) {
-  if (saving.value || id === aiReviewModel.value.model_id) return
+  if (saving.value || id === preference.value.model_id) return
   saving.value = true
   try {
-    await applyAiReviewModel(id)
+    await apply(id)
   } catch (error) {
     if ((error as Error).name !== 'AbortError') {
-      ElMessage.error(t('settings.models.reviewerSaveFailed'))
-      void refreshAiReviewModel()
+      ElMessage.error(t(isTitle ? 'settings.models.titleSaveFailed' : 'settings.models.reviewerSaveFailed'))
+      void refresh()
     }
   } finally { saving.value = false }
 }

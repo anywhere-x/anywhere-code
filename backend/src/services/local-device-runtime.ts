@@ -194,6 +194,15 @@ export class ProductLocalDevice implements Device {
     // Local SDK probes on explicit sandbox requests before sending terminal.open.
     return device.terminalOpen(command, { ...captured, ...authorized });
   };
+
+  // A Local PTY belongs exclusively to this product's private IPC child. Its
+  // handles cannot survive replacement or be queried through the new child.
+  hasReplacedTerminalRuntime(stableDeviceId: string, runtimeInstanceId: string): boolean {
+    this.require('terminal.status');
+    return stableDeviceId === this.deviceId && !!runtimeInstanceId && !!this.runtimeInstanceId
+      && runtimeInstanceId !== this.runtimeInstanceId;
+  }
+
   readonly terminalStatus: Device['terminalStatus'] = this.permissionGate('terminal.status', (...args) => this.device.terminalStatus(...args));
   readonly terminalRuntimeStatus: Device['terminalRuntimeStatus'] = this.permissionGate('terminal.status', (...args) => this.device.terminalRuntimeStatus(...args));
   readonly terminalInput: Device['terminalInput'] = this.permissionGate('terminal.input', (...args) => this.device.terminalInput(...args));

@@ -6,7 +6,6 @@ import { visibleProductMessage } from "./app-message";
 import { engineFailure } from "./engine/context";
 
 export interface ReadOptions {
-  agent_id?: string;
   before?: string;
   run_id?: string;
   item_id?: string;
@@ -31,17 +30,16 @@ export function searchToolResults(scope: ProductToolsScope, result: SessionSearc
 /** Only visible conversation text. Older timeline pages contain summaries, so read each selected run once. */
 export async function readConversation(client: AnywhereClient, sessionId: string, options: ReadOptions, scope: ProductToolsScope) {
   const { run_id, before, item_id, offset = 0, limit = 5, max_chars = 8000 } = options;
-  const agent = options.agent_id ? { agent_id: options.agent_id } : {};
-  const target = { ...agent, limit, max_chars };
-  const page = run_id ? await client.readSessionTimeline(sessionId, { ...agent, run_id })
-    : before ? await client.readSessionTimeline(sessionId, { ...agent, before, limit })
-    : await client.readSessionTimeline(sessionId, { ...agent, limit, expand_recent: limit });
+  const target = { limit, max_chars };
+  const page = run_id ? await client.readSessionTimeline(sessionId, { run_id })
+    : before ? await client.readSessionTimeline(sessionId, { before, limit })
+    : await client.readSessionTimeline(sessionId, { limit, expand_recent: limit });
   if ("reset" in page) return { reset: page.reset };
   const rows: ObservationItem[] = [];
   if (before) {
     for (const row of page.items) {
       if (row.kind === "run" && row.run_id) {
-        const detail = await client.readSessionTimeline(sessionId, { ...agent, run_id: row.run_id });
+        const detail = await client.readSessionTimeline(sessionId, { run_id: row.run_id });
         for (const entry of detail.items) rows.push(entry);
       } else if (!row.run_id) rows.push(row);
     }
@@ -89,8 +87,8 @@ export async function readConversation(client: AnywhereClient, sessionId: string
     }
   }
   const snapshot = "snapshot" in page ? (page as ObservationOpening).snapshot : undefined;
-  const selected = snapshot?.agents?.find(row => row.agent_id === (options.agent_id ?? snapshot.main_agent_id));
-  const interruptible = selected?.status === "running" && selected.agent_id === snapshot?.main_agent_id
+  const selected = snapshot?.agents?.find(row => row.agent_id === snapshot.main_agent_id);
+  const interruptible = selected?.status === "running"
     && sessionId !== scope.product_session_id;
   return {
     ...(selected ? { status: selected.status } : {}),

@@ -27,7 +27,7 @@ export interface SessionMetadataDTO extends ProductEngineSessionDTO {
 
 /** Opaque owner-scoped token; equality is the only supported comparison. */
 export interface SessionCatalogVersionDTO { catalog_version: string }
-export interface SessionMetadataResponseDTO { item: SessionMetadataDTO }
+export interface SessionMetadataResponseDTO { item: SessionMetadataDTO; title_pending?: boolean }
 export interface SessionCatalogPageDTO extends SessionCatalogVersionDTO {
   items: SessionMetadataDTO[];
   total: number;

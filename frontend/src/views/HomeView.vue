@@ -633,7 +633,7 @@ async function handleSend(text: string) {
   const intent = retryIntent ?? sendIntents.capture(homeDraftId, homeRevision, {
     sessionId: null, sourceText: text, content: parsed.bodyText, images,
     workspaceChoiceVersion: store.workspaceChoiceVersion, selectionVersion: homeRevision,
-    create: { ...engineState.newSessionSelection(crypto.randomUUID()), ...(draftSessionId ? { id: draftSessionId } : {}), title: text, model_id: selectedModel.id, ...selection },
+    create: { ...engineState.newSessionSelection(crypto.randomUUID()), ...(draftSessionId ? { id: draftSessionId } : {}), title: text, generate_title: true, model_id: selectedModel.id, ...selection },
     overrides: { model_id: selectedModel.id, thinking: thinkingMode.value, runtime_overrides: { ...(!store.isSessionIndependent ? binding ?? {} : {}), ...(permissionMode.value ? { permission: permissionForGroup(permissionMode.value) } : {}) } },
   });
   const ownsDraft = () => homeAlive && !homeEngineChoosing.value && engineDirectory.value === engineState

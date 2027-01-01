@@ -20,8 +20,8 @@ export function appSessionActionView(tool: Pick<ToolCall, "name" | "args" | "res
       || (creating && typeof args?.title === "string" ? args.title.trim() : ""),
     targetId: !creating && typeof args?.product_session_id === "string" ? args.product_session_id : "",
     message: typeof args?.message === "string" ? args.message : "",
-    model: typeof args?.model === "string" ? args.model.trim() : "",
-    permission: typeof args?.permission === "string" ? args.permission : "",
+    model: creating && typeof args?.model === "string" ? args.model.trim() : "",
+    permission: creating && typeof args?.permission === "string" ? args.permission : "",
     sessionId,
     unconfirmed: !!sessionId && delivery?.status === "unconfirmed",
   };

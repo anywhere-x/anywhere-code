@@ -325,7 +325,9 @@ export function renderContentItem(item: TimelineNode, host: HTMLElement, context
        */
       const editor = node("div", undefined, { role: "user-msg-editor" });
       editor.className = "user-msg-editor";
-      const sender = view.source ?? (item.metadata as { anywhere_source?: { session_id: string; agent_id: string; kind: string } })?.anywhere_source;
+      // Only metadata-only messages can point at an individual sender agent.
+      const legacySender = view.source ? undefined : (item.metadata as { anywhere_source?: { session_id: string; agent_id: string; kind: string } })?.anywhere_source;
+      const sender = view.source ?? legacySender;
       const senderId = sender?.kind === "anywhere_code" && typeof sender.session_id === "string" ? sender.session_id : undefined;
       const cachedSender = computed(() => senderId ? sessionsCache.items.value.find(session => session.id === senderId) : undefined);
       const senderInfo = ref<{ title: string | null; agent_id: string; side_chat_host_id?: string }>();
@@ -339,7 +341,7 @@ export function renderContentItem(item: TimelineNode, host: HTMLElement, context
       }
       const senderChild = computed(() => {
         const main = (cachedSender.value ?? senderInfo.value)?.agent_id;
-        return main && sender?.agent_id && main !== sender.agent_id ? sender.agent_id : undefined;
+        return main && legacySender?.agent_id && main !== legacySender.agent_id ? legacySender.agent_id : undefined;
       });
       disposes.push(renderVueComponent(UserMessageEditor, {
         msg,

@@ -548,3 +548,28 @@ test("a failed status chunk preserves successful chunks", async () => {
     assert.equal(result[200].result, "unavailable");
   } finally { sessions.status = original; sessionsCache.set(saved); sessionStatusCache.clear(); restoreEngine(); }
 });
+
+test("side tabs load titles outside the sidebar and only accept current agent status", async () => {
+  const { sideChatTabs, useSideChatTabs, updateSideStatus } = await import("../src/composables/sideChatTabs");
+  const { sessions } = await import("../src/api");
+  const original = sessions.metadata;
+  const scope = Vue.effectScope();
+  const panels = Vue.ref<import("../src/composables/workbenchPanels").WorkbenchPanel[]>([
+    { id: "tab", kind: "side-chat", sessionId: "s", agentId: "m", sourceSessionId: "host", sourceAgentId: "main" },
+  ]);
+  sessions.metadata = async () => ({ item: { ...session(), title: "Fix build" } }) as Awaited<ReturnType<typeof original>>;
+  try {
+    scope.run(() => useSideChatTabs(panels, () => {}));
+    await Vue.nextTick();
+    assert.equal(sideChatTabs.get("s")?.title, "Fix build");
+    updateSideStatus("s", "m", status(2).summary);
+    updateSideStatus("s", "other", status(3, "done").summary);
+    updateSideStatus("s", "m", status(1, "old").summary);
+    assert.equal(sideChatTabs.get("s")?.summary?.working, true);
+    updateSideStatus("s", "m", status(3, "done").summary);
+    assert.equal(sideChatTabs.get("s")?.summary?.working, false);
+    panels.value = [];
+    await Vue.nextTick();
+    assert.equal(sideChatTabs.size, 0);
+  } finally { scope.stop(); sessions.metadata = original; }
+});

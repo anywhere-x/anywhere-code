@@ -427,6 +427,7 @@ import { loadComposerDraftState, saveComposerDraftState, appendWithdrawnDraft, a
 import { useModelSelection } from "../composables/useModelSelection";
 import { imageLimitHint, usePendingUserImages } from "../composables/usePendingUserImages";
 import { toGalleryItems, storedImagesToRequest, type StoredUserImage, type ImageGalleryItem } from "../types/userImages";
+import { useSideChatTabs, sideChatTabs } from "../composables/sideChatTabs";
 import { refreshSessionStatus, setViewedCompletion } from "../composables/useSessionStatus";
 import { saveDraft, loadDraft, clearDraft, captureDraftScope } from "../utils/useDraftCache";
 import { isKnownPermissionGroupId, normalizePermissionGroupId, permissionForGroup, permissionSelectionId } from "../utils/permissionGroup";
@@ -1561,7 +1562,9 @@ const dockCreateOptions = computed(() => [
   { id: "terminal", title: t("chat.dockTerminal"), icon: "terminal" },
   ...(isDesktop.value && browserEnabled.value ? [{ id: "browser", title: t("chat.dockBrowser"), icon: "browser" }] : []),
 ]);
+useSideChatTabs(workbench.panels, refreshSessionStatus);
 const dockPanels = computed(() => workbench.panels.value.map(panel => {
+  const side = panel.kind === "side-chat" && panel.sessionId ? sideChatTabs.get(panel.sessionId) : undefined;
   const option = dockCreateOptions.value.find(item => item.id === panel.kind);
   const fallback = panel.kind === "new" ? t("chat.dockNewTabTitle")
     : panel.kind === "files" ? t("chat.dockFileViewer") : option?.title || panel.kind;
@@ -1570,7 +1573,7 @@ const dockPanels = computed(() => workbench.panels.value.map(panel => {
     : undefined;
   const stable = panel.kind === "terminal" || panel.kind === "processes"
     || ((panel.kind === "files" || panel.kind === "side-chat") && closingDockPanels.has(dockInstanceId(panel.id)));
-  return { ...panel, title: panel.customTitle || (panel.kind !== "files" && panel.title) || fallback || panel.kind,
+  return { ...panel, running: side?.summary?.working, title: panel.customTitle || side?.title || (panel.kind !== "files" && panel.title) || fallback || panel.kind,
     icon: panel.kind === "new" ? "new" : option?.icon || "browser",
     ...(panel.kind === "browser" ? { iconUrl: browserTab?.favicon ?? null } : {}), stable };
 }));

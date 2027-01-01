@@ -68,6 +68,7 @@ import {
 import { searchSessions } from "../services/session-search";
 import { permissionForGroup } from "../services/permission-selection";
 import { syncSessionActivity } from "../services/session-activity";
+import { scheduleSessionTitle, titlePending } from "../services/session-title-generation";
 import type { SessionMetadataResponseDTO } from "../../../contracts/session-catalog";
 import { safeStreamWrite, waitForDrainOrClose } from "../services/engine/sse-write";
 import { proxyProcessDirectoryUpdates } from "../services/engine/stream-proxy";
@@ -145,6 +146,7 @@ router.get("/metadata", (req, res) => {
   let workspaces: NonNullable<SessionMetadataResponseDTO["item"]["workspaces"]> = [];
   try { const parsed: unknown = JSON.parse(item.workspaces); if (Array.isArray(parsed)) workspaces = parsed; } catch { /* Invalid historical snapshots restore as empty. */ }
   const reply: SessionMetadataResponseDTO = { item: { ...item, active_workspace_id: item.active_workspace_id ?? undefined, workspaces } };
+  if (titlePending(resolveRequestUserId(req), id)) reply.title_pending = true;
   res.json(reply);
 });
 
@@ -533,6 +535,7 @@ type CreateBody = StandaloneWorkspaceSelectionDTO & {
     id?: string;
     model_id?: string;
     title?: string;
+    generate_title?: boolean;
     group_name?: string;
     project_path?: string;
     project_id?: string;
@@ -660,10 +663,12 @@ export async function createProductSession(userId: string, body: CreateBody, sou
           ? { metadata: (sideMetadata ?? body.metadata) as Record<string, unknown> } : {}),
       });
       const sessionId = created.session_id, now = new Date().toISOString();
+      let inserted = false;
       const saved = db.transaction(() => {
         if (sourceSessionId) assertSideChatHost(userId, sourceSessionId);
         const existing = readSessionRow(sessionId, userId);
         if (!existing) {
+          inserted = true;
           let resolvedProject = capturedProject;
           assertSessionCurrent?.();
           if (capturedProject?.project_id) {
@@ -700,6 +705,9 @@ export async function createProductSession(userId: string, body: CreateBody, sou
         try { await materializeStandaloneWorkspace(userId, sessionId, standalone, binding); }
         catch (cause) { throw new WorkspaceMaterializationError("Workspace creation failed", { cause }); }
         recordStandaloneWorkspaceReceipt(db, userId, sessionId, binding);
+      }
+      if (inserted && body.generate_title === true && body.title?.trim() && saved.title) {
+        scheduleSessionTitle({ owner: userId, id: sessionId, original: saved.title, message: body.title, modelId });
       }
       return respond(sessionId, saved, created.status);
     };

@@ -555,11 +555,11 @@ test("子代理状态条常驻，结束后保留自身最近速度和会话累�
   assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(stopControl(panel.root).props.disabled, false);
   const strip = () => all(panel.root, node => !!node.props["data-metrics"]);
-  const metrics = { running: true, tps: 373.1, cacheHitRate: 0.6 };
+  const metrics = { tps: 373.1, firstTokenMs: null, totalTokens: 1400, cacheHitRate: 0.6 };
   assert.deepEqual(strip()[0].props["data-metrics"], metrics);
   snapshot.agent.value = childAgent({ ...snapshot.agent.value, status: "idle", runId: null, runUsage: null });
   await flush();
-  assert.deepEqual(strip()[0].props["data-metrics"], { ...metrics, running: false });
+  assert.deepEqual(strip()[0].props["data-metrics"], metrics);
   assert.equal(all(panel.root, node => node.props["data-context-ring"]).length, 1);
   assert.equal(all(panel.root, node => node.props["aria-label"] === "共享输入状态栏").length, 0);
   assertRetiredChildWorkspaceEntries(panel.root);

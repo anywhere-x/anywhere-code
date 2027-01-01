@@ -10,9 +10,10 @@ export interface UsageTotalsView {
 }
 
 export interface RunningMetrics {
-  running: boolean;
   cacheHitRate: number | null;
   tps: number | null;
+  firstTokenMs: number | null;
+  totalTokens: number | null;
 }
 
 function measured(value: unknown): number | null {
@@ -49,31 +50,32 @@ export function contextSnapshot(
   };
 }
 
-/** Only a usable sample from the active request can replace the recorded speed. */
-function currentSpeed(runId: string, live: LiveDocument): number | null {
+function currentStats(runId: string, live: LiveDocument) {
   let latest = -Infinity;
-  let speed: number | null = null;
+  let stats = null;
   for (const item of Object.values(live.items)) {
     if (item.run_id !== runId || item.started_at < latest) continue;
     if (item.kind === "model_attempt" || item.kind === "model_retry_wait") {
       latest = item.started_at;
-      speed = null;
+      stats = null;
       continue;
     }
     if ((item.kind !== "text" && item.kind !== "thinking") || item.ended_at != null) continue;
     latest = item.started_at;
-    // The engine includes the initial wait, so even the first fragment can have a rate.
-    speed = measured(item.stats?.tokens_per_s);
+    stats = item.stats;
   }
-  return speed;
+  return stats;
 }
 
 export function runningMetrics(agent: AgentStatusView | null, live: LiveDocument): RunningMetrics {
   const running = agent?.status === "running";
-  const speed = running && agent.runId ? currentSpeed(agent.runId, live) : null;
+  const stats = running && agent.runId ? currentStats(agent.runId, live) : null;
+  const usage = agent?.sessionUsage;
   return {
-    running,
-    tps: speed ?? measured(agent?.lastCall?.tokensPerS),
-    cacheHitRate: agent?.sessionUsage?.cacheHitRate ?? null,
+    firstTokenMs: measured(stats?.first_token_ms) ?? measured(agent?.lastCall?.firstTokenMs),
+    totalTokens: usage?.promptTokens != null && usage.completionTokens != null
+      ? usage.promptTokens + usage.completionTokens : null,
+    tps: measured(stats?.tokens_per_s) ?? measured(agent?.lastCall?.tokensPerS),
+    cacheHitRate: usage?.cacheHitRate ?? null,
   };
 }

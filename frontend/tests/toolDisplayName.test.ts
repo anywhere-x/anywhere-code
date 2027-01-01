@@ -169,12 +169,12 @@ test("MCP 实时卡和历史卡使用调用自己的显示标题，缺失时显�
 });
 
 test("会话待办和改名工具有中英文标题", () => {
-  const tools = ["list_pending_requests", "resolve_approval", "answer_question", "rename_session", "list_session_subagents"];
+  const tools = ["list_pending_requests", "resolve_approval", "answer_question", "rename_session", "interrupt_session"];
   try {
     setLocale("zh-CN");
-    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["查看会话待办", "处理会话审批", "回答会话提问", "重命名会话", "查看会话子智能体"]);
+    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["查看会话待办", "处理会话审批", "回答会话提问", "重命名会话", "打断会话"]);
     setLocale("en");
-    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["List pending requests", "Decide approval", "Answer question", "Rename session", "List session subagents"]);
+    assert.deepEqual(tools.map(name => displayNameOf(`anywhere.${name}`)), ["List pending requests", "Decide approval", "Answer question", "Rename session", "Interrupt session"]);
   } finally { setLocale("zh-CN"); }
 });
 

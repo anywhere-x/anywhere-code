@@ -1,4 +1,5 @@
 /** Engine summaries drive both the sidebar poll and current-session SSE. */
+import { sideChatTabs, updateSideStatus } from "./sideChatTabs";
 import { watch, effectScope } from "vue";
 import type { UseSessionSyncOptions } from "./useSessionSync";
 import { sessionsCache, sessionStatusCache } from "../caches/resources";
@@ -14,6 +15,11 @@ import { mergeSessionStatuses } from "../utils/sessionStatus";
 const newSessionsAwaitingCompletion = new Set<string>();
 
 function applyStatuses(statuses: SessionStatusItem[]): void {
+  for (const item of statuses) {
+    const tab = sideChatTabs.get(item.id);
+    if (tab) updateSideStatus(item.id, item.result === "ok" ? item.main_agent_id : tab.agentId,
+      item.result === "ok" ? item.summary : undefined);
+  }
   const result = mergeSessionStatuses(sessionsCache.items.value, statuses, { newSessionIds: newSessionsAwaitingCompletion });
   if (result.changed) sessionsCache.patch(() => result.items);
   for (const item of result.items) if (item.engine_status?.summary?.last_completed) newSessionsAwaitingCompletion.delete(item.id);
@@ -33,6 +39,10 @@ export function refreshSessionStatus(sessionId?: string, newSession = false): vo
 export const syncSessionStatusDocs: NonNullable<UseSessionSyncOptions["onStatus"]> = (sessionId, agentId, docs) => {
   const session = sessionsCache.items.value.find(item => item.id === sessionId);
   const snapshot = docs.snapshot;
+  if (sideChatTabs.get(sessionId)?.agentId === agentId && snapshot?.main_agent_id === agentId && snapshot.status_summary) {
+    observedDuringPoll?.add(sessionId);
+    updateSideStatus(sessionId, agentId, snapshot.status_summary);
+  }
   if (!session || session.archived || session.binding_state !== "bound" || session.agent_id !== agentId
     || snapshot?.main_agent_id !== agentId || !snapshot.status_summary) return;
   const summary = snapshot.status_summary;
@@ -88,6 +98,7 @@ async function pollSessionStatus(): Promise<void> {
   const current = () => version === userScopeVersion();
   const requested = sessionsCache.items.value.filter(item => item.binding_state === "bound" && !item.archived)
     .map(item => item.id);
+  requested.push(...sideChatTabs.keys());
   const observed = new Set<string>();
   observedDuringPoll = observed;
   const task: Promise<void> = (async () => {

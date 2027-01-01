@@ -46,6 +46,7 @@ export async function exercisePrivateDraftBoundary(browser, origin, { initial })
     if (path === "/api/terminals/list") return json({ terminals: [] });
     if (path === "/api/sessions/processes") return json({ items: [] });
     if (request.method() === "GET" && path === "/api/permission/ai-review-model") return json({ model_id: null, available: [] });
+    if (request.method() === "GET" && path === "/api/models/session-title-model") return json({ model_id: null, available: [] });
     if (path === "/api/permission/presets") return json({ presets: [] });
     if (path === "/api/devices") return json({ items: [], default_device_id: null });
     if (path === "/api/devices/status") return json({ devices: [], engine_reachable: true });

@@ -131,6 +131,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, unref, watch, type Ref } from "vue";
 import type { AnywhereMessageSource } from "../../../../contracts/product-tools";
+import type { UserMessageView } from "../../view/entryViews";
 import { Close, EditPen } from "../../icons/element";
 import ChatIcon from "./ChatIcon.vue";
 import WithdrawIcon from "./WithdrawIcon.vue";
@@ -176,7 +177,7 @@ export interface UserMessageEditIntent {
 const props = defineProps<{
   /** The user message (in blocks form). */
   msg: MessageItem;
-  senderSource?: AnywhereMessageSource;
+  senderSource?: UserMessageView["source"];
   fromCard?: boolean;
   senderTitle?: Readonly<Ref<string | undefined>>;
   /** The message is still waiting in the engine inbox. */

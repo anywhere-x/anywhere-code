@@ -183,6 +183,22 @@ it('streams a real Local PTY after admission and resumes the same shell after ob
     expect(await secondStream.next()).toBeUndefined();
     expect(runtimeRow.get(terminal_id)).toEqual({ ...identity as object, state: 'closed' });
     expect(await (await list()).json()).toEqual({ terminals: [] });
+
+    // Restart the Local executor with persisted tabs. Closing one directly and restoring
+    // the directory must both retire old shells without disturbing the new one.
+    const openShell = async () => {
+      const response = await post('open', { ...open, ...sandbox });
+      expect(response.status).toBe(200);
+      return (await response.json()).terminal_id;
+    };
+    const stale = await openShell();
+    const restored = await openShell();
+    await closeLocalTerminalRuntime();
+    const fresh = await openShell();
+    expect(await (await post('close', { terminal_id: stale })).json()).toEqual({ terminal_id: stale, state: 'lost' });
+    expect(await (await list()).json()).toMatchObject({ terminals: [{ terminal_id: fresh, state: 'running' }] });
+    expect(runtimeRow.get(restored)).toMatchObject({ state: 'lost' });
+    expect((await post('close', { terminal_id: fresh })).status).toBe(200);
   } finally {
     first.abort();
     resumed.abort();

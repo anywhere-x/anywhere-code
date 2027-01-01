@@ -135,7 +135,7 @@ function fixture(t: test.TestContext) {
   t.mock.method(appStorage, "getItem", (key: string) => storage.get(key) ?? null);
   t.mock.method(appStorage, "setItem", (key: string, value: string) => { storage.set(key, value); });
   adoptUserScope(`dock-fixture-${t.name}`);
-  const state = Vue.reactive({ suspended: false, closePending: false, scopeKey: `owner:engine:${t.name}`, scopeEpoch: 0, iconUrls: {} as Record<string, string | null> });
+  const state = Vue.reactive({ runningId: "", suspended: false, closePending: false, scopeKey: `owner:engine:${t.name}`, scopeEpoch: 0, iconUrls: {} as Record<string, string | null> });
   const closeRequests: Array<{scopeKey: string; scopeEpoch: number; sourceId: string; mode: 'current' | 'right' | 'others'}> = [];
   const created: string[] = [], closed: string[] = [], selected: string[] = [];
   const mounts = new Map<string, number>(), unmounted: string[] = [];
@@ -162,7 +162,7 @@ function fixture(t: test.TestContext) {
   const app = renderer.createApp({ setup() {
     board = useWorkbenchPanels(() => `owner:engine:${t.name}`);
     return () => Vue.h(Dock, {
-      panels: board.panels.value.map(panel => ({ ...panel, title: panel.customTitle || panel.title || (panel.kind === "new" ? locale.t("chat.dockNewTabTitle") : options.find(option => option.id === panel.kind)!.title),
+      panels: board.panels.value.map(panel => ({ ...panel, running: state.runningId === panel.id, title: panel.customTitle || panel.title || (panel.kind === "new" ? locale.t("chat.dockNewTabTitle") : options.find(option => option.id === panel.kind)!.title),
         icon: panel.kind === "new" ? "new" : options.find(option => option.id === panel.kind)!.icon,
         ...(panel.kind === "browser" ? { iconUrl: state.iconUrls[panel.id] ?? null } : {}), stable: true })),
       modelValue: board.activeId.value, suspended: state.suspended, scopeKey: state.scopeKey, scopeEpoch: state.scopeEpoch, closePending: state.closePending,
@@ -291,6 +291,24 @@ test("Side Chat launcher replaces its own New tab, allows independent instances 
   click(f.closeButton(first)!); await flush();
   assert.deepEqual(f.closed, [first]);
   assert.deepEqual(f.board.panels.value.map(panel => panel.id), [second]);
+});
+
+test("a background side tab shows its own running indicator and keeps its title on completion", async t => {
+  const f = fixture(t);
+  await f.categoryCreate("side-chat");
+  const first = f.board.activeId.value;
+  f.board.title(first, "Fix build");
+  await f.categoryCreate("side-chat");
+  const second = f.board.activeId.value;
+  const indicators = (id: string) => all(f.tab(id), node => node.props["aria-label"] === locale.t("chat.runNav.running"));
+  f.state.runningId = first;
+  await flush();
+  assert.equal(indicators(first).length, 1);
+  assert.equal(indicators(second).length, 0);
+  f.state.runningId = "";
+  await flush();
+  assert.equal(indicators(first).length, 0);
+  assert.equal(f.tab(first).props.title, "Fix build");
 });
 
 test("tabs and tabpanels have reciprocal ARIA identities, roving tab order and inactive inert content", async t => {

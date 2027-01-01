@@ -15,7 +15,9 @@
             @dblclick="emit('rename', panel.id)"
             @auxclick.middle.prevent="emit('close', panel.id)"
           >
-            <img v-if="panel.iconUrl && !failedIconUrls.has(panel.iconUrl)" class="sd-tab-icon"
+            <el-icon v-if="panel.running" class="is-loading" color="var(--color-primary)" role="img"
+              :aria-label="t('chat.runNav.running')" :title="t('chat.runNav.running')"><Loading /></el-icon>
+            <img v-else-if="panel.iconUrl && !failedIconUrls.has(panel.iconUrl)" class="sd-tab-icon"
               :src="panel.iconUrl" alt="" referrerpolicy="no-referrer" draggable="false"
               @error="markIconFailed(panel.iconUrl)" />
             <el-icon v-else><component :is="iconMap[panel.icon]" /></el-icon>
@@ -58,13 +60,13 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
 import { shouldMountDockPanel } from "../../composables/stableMountPolicy";
-import { FolderOpened, Compass, Close, Plus, ChatLineSquare } from "../../icons/element";
+import { FolderOpened, Compass, Close, Plus, Loading, ChatLineSquare } from "../../icons/element";
 import { useLocale } from "../../composables/useLocale";
 import ChatIcon from "../chat/ChatIcon.vue";
 import type { WorkbenchPanel } from "../../composables/workbenchPanels";
 
 const props = defineProps<{
-  panels: Array<WorkbenchPanel & { title: string; icon: string; iconUrl?: string | null; stable?: boolean }>;
+  panels: Array<WorkbenchPanel & { title: string; icon: string; iconUrl?: string | null; stable?: boolean; running?: boolean }>;
   modelValue: string;
   suspended?: boolean;
   scopeKey?: string | null;

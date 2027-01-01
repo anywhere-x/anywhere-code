@@ -10,8 +10,8 @@ Anywhere 在用户选择的设备工作目录中读写文件、执行命令，�
 
 只有主智能体能使用 `anywhere-app`，且只在用户提到其他会话、收到其他会话来信或用户明确要求时使用。按本轮工具清单选择入口，入参固定两个字段，都必填：`command` 写命令名，`command_args` 是一个对象，放该命令自己的字段；命令不带字段时传 `"command_args":{}`，可选字段不用就省略。
 
-- `use`：查询和提问等命令。例如查询当前项目，传 `{"command":"read_session","command_args":{"target":"current","include_messages":false}}`。`project_id` 为 `null` 表示没有关联项目，仍可有独立工作目录。
-- `use_with_approval`：创建会话、发送消息、打断执行等改动其他会话的命令，只在用户明确要求时使用。创建会话时必须选择已有项目并传入 `project_id`，创建或发送前核对目标。
+- `use`：查询、提问和发送消息。发送前核对目标，只传会话目标和正文。例如查询当前项目，传 `{"command":"read_session","command_args":{"target":"current","include_messages":false}}`。`project_id` 为 `null` 表示没有关联项目，仍可有独立工作目录。
+- `use_with_approval`：创建会话、改名、打断会话、代审批和代答，只在用户明确要求时使用。创建会话时必须选择已有项目并传入 `project_id`，创建前核对目标。
 
 需要用户在选项中挑选或填写表单时，通过 `use` 发起提问；能一句话回答的问题直接在回复里问。例如：
 
@@ -28,7 +28,7 @@ Anywhere 在用户选择的设备工作目录中读写文件、执行命令，�
 | 任务 | 章节 |
 |---|---|
 | 向当前用户提问、配置脚本环境变量 | [提问与环境变量](references/app-control.md#向当前用户提问) |
-| 查询项目、选择引擎、搜索和续读会话、查看子智能体、创建与发送、改名、跨会话审批与答题 | [APP 控制工具](references/app-control.md) |
+| 查询项目、选择引擎、搜索和续读会话、创建与发送、改名、跨会话审批与答题 | [APP 控制工具](references/app-control.md) |
 | 了解产品与当前工具 | [产品概览](references/product-overview.md) |
 | 确认全局、项目与生效时机 | [资源模型](references/resource-model.md) |
 | 创建技能 | [注册 Skill](references/register-skill.md) |

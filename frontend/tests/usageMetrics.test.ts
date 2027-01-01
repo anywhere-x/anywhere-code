@@ -22,19 +22,19 @@ test("the strip keeps agent session totals and falls back to the last measured s
   assert.equal(agent.sessionUsage?.cacheHitRate, 0.75);
   assert.equal(contextSnapshot(agent)?.sessionUsage?.promptTokens, 300);
   assert.equal(contextSnapshot(agent)?.used, null);
-  const last = { running: true, cacheHitRate: 0.75, tps: 17.7 };
-  assert.deepEqual(runningMetrics(agent, live), last);
+  const last = { cacheHitRate: 0.75, tps: 17.7, firstTokenMs: 380, totalTokens: 340 };
+  assert.deepEqual(runningMetrics(agent, live), { ...last, firstTokenMs: 140 });
   thinking.stats = { estimated: true, output_tokens: 1, first_token_ms: 4900, tokens_per_s: 0.2 };
-  assert.deepEqual(runningMetrics(agent, live), { ...last, tps: 0.2 });
+  assert.deepEqual(runningMetrics(agent, live), { ...last, firstTokenMs: 4900, tps: 0.2 });
   thinking.stats = { estimated: true, output_tokens: 100, first_token_ms: 4900, tokens_per_s: 20 };
   live.items.y = { ...thinking, key: "y", run_id: "old", started_at: 200, stats: null };
-  assert.deepEqual(runningMetrics(agent, live), { ...last, tps: 20 });
+  assert.deepEqual(runningMetrics(agent, live), { ...last, firstTokenMs: 4900, tps: 20 });
   thinking.ended_at = 101;
   assert.deepEqual(runningMetrics(agent, live), last);
   thinking.ended_at = null;
-  assert.deepEqual(runningMetrics({ ...agent, status: "idle" }, live), { ...last, running: false });
+  assert.deepEqual(runningMetrics({ ...agent, status: "idle" }, live), last);
   assert.deepEqual(runningMetrics({ ...agent, runId: "next", runUsage: null }, live), last);
-  assert.deepEqual(runningMetrics(null, live), { running: false, cacheHitRate: null, tps: null });
+  assert.deepEqual(runningMetrics(null, live), { cacheHitRate: null, tps: null, firstTokenMs: null, totalTokens: null });
   assert.equal(runningMetrics({ ...agent, sessionUsage: null }, live).cacheHitRate, null);
 });
 

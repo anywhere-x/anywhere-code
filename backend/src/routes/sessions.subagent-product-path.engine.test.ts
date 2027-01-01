@@ -384,7 +384,7 @@ it.each([
   expect(restored.body).toEqual(detail.body);
 }, 120_000);
 
-it.each(["approval", "interrupt"])("another main agent can discover and resolve a child's %s through APP tools", async action => {
+it.each(["approval", "interrupt"])("APP tools discover child approvals while the owning session retains stop control (%s)", async action => {
   const kind = "approval";
   state.auditTool = true;
   childTurn.tool = { call_id: "child-review", name: "fixture__review", arguments: {} };
@@ -412,21 +412,33 @@ it.each(["approval", "interrupt"])("another main agent can discover and resolve 
     const target = { product_session_id: sid };
     const pending = await vi.waitFor(async () => {
       const summary = await invoke("list_pending_requests", {});
-      expect(summary.items).toMatchObject([{ session_id: sid, requests: [{ role: "subagent", kind }] }]);
+      expect(summary.items).toMatchObject([{ session_id: sid, requests: [{ block_id: expect.any(String), kind }] }]);
+      expect(summary.items[0].requests[0]).toEqual({ block_id: expect.any(String), kind });
       return summary.items[0].requests[0];
     }, { timeout: 10000, interval: 50 });
     const summary = (await invoke("list_sessions", {})).items.find((row: { session_id: string }) => row.session_id === sid);
-    expect(summary.subagents).toMatchObject([{ agent_id: pending.agent_id, name: "explore", awaits_product: true }]);
-    const [child] = (await invoke("list_session_subagents", { ...target, limit: 1 })).items;
-    expect(child).toMatchObject({ agent_id: pending.agent_id, status: "running", awaits_product: true });
-    const coordinate = { ...target, agent_id: pending.agent_id, block_id: pending.block_id };
-    expect((await invoke("list_pending_requests", target)).items).toMatchObject([{ agent_id: pending.agent_id, block_id: pending.block_id,
+    expect(summary).not.toHaveProperty("subagents");
+    const context = services.resolver.resolveForSession(principal, { product_session_id: sid, request_id: "internal-check" });
+    const raw = services.clients.get(context);
+    const directory = () => raw.readSessionSubagents(binding.engine_session_id, {});
+    const [child] = (await directory()).items;
+    expect(child).toMatchObject({ status: "running", awaits_product: true });
+    const coordinate = { ...target, block_id: pending.block_id };
+    const details = (await invoke("list_pending_requests", target)).items;
+    expect(details[0]).not.toHaveProperty("agent_id");
+    expect(details[0]).not.toHaveProperty("role");
+    expect(details).toMatchObject([{ block_id: pending.block_id,
       request: { tool: { name: "fixture.review" } } }]);
     if (action === "interrupt") {
-      expect(await invoke("interrupt_subagent", { ...target, agent_id: child.agent_id }))
-        .toMatchObject({ agent_id: child.agent_id, status: "stopping" });
+      const blocked = await controller.callTool({ name: "use_with_approval",
+        arguments: { command: "interrupt_subagent", command_args: { ...target, agent_id: child.agent_id } },
+        _meta: { role: "main", session_id: source.engine_session_id, agent_id: source.main_agent_id, call_id: "stop-child" },
+      });
+      expect(blocked.isError).toBe(true);
+      expect((await invoke("list_pending_requests", target)).items).toHaveLength(1);
+      await request(app).post("/api/sessions/subagents/stop").send({ session_id: sid, agent_id: child.agent_id }).expect(200);
       await vi.waitFor(async () => {
-        const page = await invoke("list_session_subagents", target);
+        const page = await directory();
         expect(page.items).toMatchObject([{ agent_id: child.agent_id, last_outcome: "interrupted", awaits_product: false }]);
       }, { timeout: 10000, interval: 50 });
       return;
@@ -439,10 +451,10 @@ it.each(["approval", "interrupt"])("another main agent can discover and resolve 
       expect(JSON.stringify(followup?.input)).toContain("Declined by coordinator");
     }, { timeout: 10000, interval: 50 });
     await vi.waitFor(async () => {
-      const page = await invoke("list_session_subagents", target);
-      expect(page.items).toMatchObject([{ agent_id: pending.agent_id, last_outcome: "completed", awaits_product: false }]);
+      const page = await directory();
+      expect(page.items).toMatchObject([{ agent_id: child.agent_id, last_outcome: "completed", awaits_product: false }]);
     }, { timeout: 10000, interval: 50 });
-    const history = await invoke("read_session", { ...target, agent_id: child.agent_id });
-    expect(history.messages).toContainEqual(expect.objectContaining({ kind: "assistant_message", text: CHILD_RESULT }));
+    const history = await raw.readSessionTimeline(binding.engine_session_id, { agent_id: child.agent_id, expand_recent: 5 });
+    expect(history.items).toContainEqual(expect.objectContaining({ kind: "assistant_message", text: CHILD_RESULT }));
   } finally { await controller.close(); }
 }, 40000);

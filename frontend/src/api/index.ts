@@ -396,6 +396,7 @@ export interface SessionConfig extends Partial<CreateProductEngineSessionSelecti
   /** The Side Chat panel's current selections, consumed once by its first-message creation. */
   side_chat_captured?: SideChatCapturedChoices;
   title?: string;
+  generate_title?: boolean;
   group_name?: string;
   project_path?: string;
   project_id?: string;
@@ -987,16 +988,14 @@ export const settings = {
   update: (data: Record<string, unknown>) => post("/settings", data),
 };
 
-/** The account's AI approval model. `model_id: null` is the default: the session's selected model reviews.
- *  `available` lists the models the account may choose; a saved id missing from it can no longer be used. */
-export interface AiReviewModelPreference {
+export interface ModelPreference {
   model_id: string | null;
   available: Array<{ id: string; model: string }>;
 }
-export const aiReviewModel = {
-  get: (signal?: AbortSignal) => get<AiReviewModelPreference>("/permission/ai-review-model", undefined, signal),
-  save: async (preference: { model_id: string | null }, signal?: AbortSignal): Promise<AiReviewModelPreference> => {
-    const response = await authedFetch(`${BASE}/permission/ai-review-model`, {
+const modelPreference = (path: string) => ({
+  get: (signal?: AbortSignal) => get<ModelPreference>(path, undefined, signal),
+  save: async (preference: { model_id: string | null }, signal?: AbortSignal): Promise<ModelPreference> => {
+    const response = await authedFetch(`${BASE}${path}`, {
       method: "PUT",
       signal,
       headers: { "Content-Type": "application/json" },
@@ -1005,9 +1004,11 @@ export const aiReviewModel = {
     const data = await response.json().catch(() => ({}));
     assertResponseScope(response);
     if (!response.ok) raiseApiError(response, data);
-    return data as AiReviewModelPreference;
+    return data as ModelPreference;
   },
-};
+});
+export const aiReviewModel = modelPreference("/permission/ai-review-model");
+export const sessionTitleModel = modelPreference("/models/session-title-model");
 
 // ===== Product-side resource management (independent CRUD for models/tools/skills) =====
 
